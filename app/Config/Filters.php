@@ -154,6 +154,7 @@ class Filters extends BaseFilters
                 'except' => [
                     'login',
                     'register',
+                    'register/parishes',
                     'logout',
                     'forgot-password',
                     'reset-password',
@@ -174,6 +175,7 @@ class Filters extends BaseFilters
                     'login',
                     'login/*',
                     'register',
+                    'register/parishes',
                     'logout',
                     'auth/a/*',
                     'assets/*',
@@ -188,6 +190,7 @@ class Filters extends BaseFilters
                 'except' => [
                     'login',
                     'register',
+                    'register/parishes',
                     'logout',
                     'forgot-password',
                     'reset-password',
@@ -208,6 +211,7 @@ class Filters extends BaseFilters
                     'login/magic-link',
                     'login/verify-magic-link',
                     'register',
+                    'register/parishes',
                     'logout',
                     'forgot-password',
                     'reset-password',

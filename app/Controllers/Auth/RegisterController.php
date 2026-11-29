@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace App\Controllers\Auth;
 
+use App\Services\RegistrationParishLookupService;
 use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\Shield\Authentication\Authenticators\Session;
 use CodeIgniter\Shield\Controllers\RegisterController as ShieldRegisterController;
 
 class RegisterController extends ShieldRegisterController
 {
+    private const SEARCH_DEFAULT_MAX_ATTEMPTS = 60;
+    private const SEARCH_DEFAULT_WINDOW_SECONDS = 60;
+
     public function registerView(): RedirectResponse|string
     {
         if (auth()->loggedIn()) {
@@ -28,11 +33,82 @@ class RegisterController extends ShieldRegisterController
             return redirect()->route('auth-action-show');
         }
 
-        $parishes = $this->fetchValidParishesForRegistration();
+        $lookup = $this->parishLookup();
+        $selectedParish = null;
+        $oldParishId = (int) (old('parish_id') ?? 0);
+
+        if ($oldParishId > 0) {
+            $selectedParish = $lookup->findValidById($oldParishId);
+        }
+
+        if ($selectedParish === null) {
+            $parishToken = trim((string) ($this->request->getGet('parish') ?? ''));
+            if ($parishToken !== '') {
+                $selectedParish = $lookup->findValidByPublicToken($parishToken);
+            }
+        }
+
+        try {
+            $parishSearchUrl = url_to('register-parishes');
+        } catch (\Throwable) {
+            $parishSearchUrl = site_url('register/parishes');
+        }
 
         return $this->view(setting('Auth.views')['register'], [
-            'parishes'          => $parishes,
-            'parishLookupItems' => $this->buildParishLookupItems($parishes),
+            'selectedParish'  => $selectedParish,
+            'initialParishes' => $lookup->getInitialParishesForView(),
+            'dioceses'        => $lookup->getDioceseOptions(),
+            'parishSearchUrl' => $parishSearchUrl,
+            'minQueryChars'   => RegistrationParishLookupService::MIN_QUERY_CHARS,
+        ]);
+    }
+
+    public function searchParishes(): ResponseInterface
+    {
+        if (! setting('Auth.allowRegistration')) {
+            $message = (string) lang('Auth.registerDisabled');
+
+            return $this->response->setStatusCode(403)->setJSON([
+                'success' => false,
+                'status'  => 'error',
+                'message' => $message,
+                'error'   => [
+                    'code'    => 'REGISTRATION_DISABLED',
+                    'message' => $message,
+                    'details' => [],
+                ],
+                'errors'  => [],
+                'meta'    => [
+                    'http_status' => 403,
+                    'ts'          => date('c'),
+                ],
+            ]);
+        }
+
+        $rateLimitResponse = $this->enforceSearchRateLimit();
+        if ($rateLimitResponse !== null) {
+            return $rateLimitResponse;
+        }
+
+        $q = (string) ($this->request->getGet('q') ?? '');
+        $rawDioceseId = $this->request->getGet('diocese_id');
+        $dioceseId = (is_numeric($rawDioceseId) && (int) $rawDioceseId > 0) ? (int) $rawDioceseId : null;
+        $limit = (int) ($this->request->getGet('limit') ?? RegistrationParishLookupService::DEFAULT_SEARCH_LIMIT);
+
+        $result = $this->parishLookup()->search($q, $dioceseId, $limit);
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'success'       => true,
+            'status'        => 'success',
+            'message'       => 'Parishes loaded.',
+            'parishes'      => $result['parishes'],
+            'total_matches' => $result['total_matches'],
+            'truncated'     => $result['truncated'],
+            'min_chars'     => $result['min_chars'],
+            'meta'          => [
+                'http_status' => 200,
+                'ts'          => date('c'),
+            ],
         ]);
     }
 
@@ -40,7 +116,7 @@ class RegisterController extends ShieldRegisterController
     {
         $parishId = (int) ($this->request->getPost('parish_id') ?? 0);
 
-        if ($parishId <= 0 || !$this->parishHierarchyValid($parishId)) {
+        if ($parishId <= 0 || ! $this->parishHierarchyValid($parishId)) {
             return redirect()->back()->withInput()->with('errors', [
                 'parish_id' => lang('Auth.parishSelectionRequired'),
             ]);
@@ -61,97 +137,68 @@ class RegisterController extends ShieldRegisterController
         return $rules;
     }
 
-    private function buildParishLookupItems(array $parishes): array
+    private function parishLookup(): RegistrationParishLookupService
     {
-        $items = [];
-
-        foreach ($parishes as $parish) {
-            $parishUeid = trim((string) ($parish['parish_ueid'] ?? ''));
-            $dioceseName = trim((string) ($parish['diocese_name'] ?? ''));
-            $provinceName = trim((string) ($parish['province_name'] ?? ''));
-            $label = (string) $parish['name'];
-
-            if ($parishUeid !== '') {
-                $label .= ' [' . $parishUeid . ']';
-            }
-
-            if ($dioceseName !== '') {
-                $label .= ' - ' . $dioceseName;
-            }
-
-            if ($provinceName !== '') {
-                $label .= ' (' . $provinceName . ')';
-            }
-
-            $items[] = [
-                'id'          => (int) $parish['id'],
-                'name'        => (string) $parish['name'],
-                'parish_ueid' => $parishUeid,
-                'label'       => $label,
-            ];
-        }
-
-        return $items;
+        return new RegistrationParishLookupService();
     }
 
-    /**
-     * Fetch parishes eligible for registration using the same hierarchy rule
-     * enforced by parishHierarchyValid() on submission.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function fetchValidParishesForRegistration(): array
+    private function buildParishLookupItems(array $parishes): array
     {
-        $db = db_connect();
-
-        // Fallback for minimal test fixtures where parent hierarchy tables are absent.
-        if (! $db->tableExists('diocese') || ! $db->tableExists('province')) {
-            return $db->table('parish p')
-                ->select('p.id, p.name, p.parish_ueid')
-                ->orderBy('p.name', 'ASC')
-                ->get()
-                ->getResultArray();
-        }
-
-        return $db->table('parish p')
-            ->select('p.id, p.name, p.parish_ueid, d.name as diocese_name, pr.name as province_name')
-            ->join('diocese d', 'd.id = p.diocese_id', 'inner')
-            ->join('province pr', 'pr.id = d.province_id', 'inner')
-            ->orderBy('pr.name', 'ASC')
-            ->orderBy('d.name', 'ASC')
-            ->orderBy('p.name', 'ASC')
-            ->get()
-            ->getResultArray();
+        return $this->parishLookup()->formatItems($parishes);
     }
 
     private function parishHierarchyValid(int $parishId): bool
     {
-        if ($parishId <= 0) {
-            return false;
-        }
-
-        $db = db_connect();
-
-        // If hierarchy tables do not exist in the current environment (e.g. minimal test fixtures),
-        // fallback to checking whether the parish exists.
-        if (! $db->tableExists('diocese') || ! $db->tableExists('province')) {
-            return $this->parishExists($parishId);
-        }
-
-        $row = $db->table('parish p')
-            ->select('p.id, d.id AS diocese_id, pr.id AS province_id')
-            ->join('diocese d', 'd.id = p.diocese_id', 'inner')
-            ->join('province pr', 'pr.id = d.province_id', 'inner')
-            ->where('p.id', $parishId)
-            ->limit(1)
-            ->get()
-            ->getRow();
-
-        return $row !== null;
+        return $this->parishLookup()->isValidForRegistration($parishId);
     }
 
-    private function parishExists(int $parishId): bool
+    private function enforceSearchRateLimit(): ?ResponseInterface
     {
-        return db_connect()->table('parish')->where('id', $parishId)->limit(1)->get()->getRow() !== null;
+        $maxAttempts = (int) (env('security.registerParishSearchRateLimitPerWindow') ?: self::SEARCH_DEFAULT_MAX_ATTEMPTS);
+        $windowSeconds = (int) (env('security.registerParishSearchRateLimitWindowSeconds') ?: self::SEARCH_DEFAULT_WINDOW_SECONDS);
+        if ($maxAttempts <= 0) {
+            $maxAttempts = self::SEARCH_DEFAULT_MAX_ATTEMPTS;
+        }
+        if ($windowSeconds <= 0) {
+            $windowSeconds = self::SEARCH_DEFAULT_WINDOW_SECONDS;
+        }
+
+        $cache = \Config\Services::cache();
+        $key = 'reg_parish_search_rl_' . md5((string) $this->request->getIPAddress());
+        $attempts = (int) ($cache->get($key) ?? 0);
+
+        if ($attempts >= $maxAttempts) {
+            $message = (string) lang('Auth.parishRateLimited');
+
+            return $this->response
+                ->setStatusCode(429)
+                ->setHeader('Retry-After', (string) $windowSeconds)
+                ->setHeader('X-RateLimit-Limit', (string) $maxAttempts)
+                ->setJSON([
+                    'success' => false,
+                    'status'  => 'error',
+                    'message' => $message,
+                    'error'   => [
+                        'code'    => 'RATE_LIMITED',
+                        'message' => $message,
+                        'details' => [],
+                    ],
+                    'errors'  => [],
+                    'meta'    => [
+                        'http_status' => 429,
+                        'retry_after' => $windowSeconds,
+                        'ts'          => date('c'),
+                    ],
+                ]);
+        }
+
+        if ($attempts === 0) {
+            $cache->save($key, 1, $windowSeconds);
+        } else {
+            $ttl = $cache->getMetaData($key)['expire'] ?? (time() + $windowSeconds);
+            $cache->save($key, $attempts + 1, max(1, (int) $ttl - time()));
+        }
+
+        return null;
     }
 }
