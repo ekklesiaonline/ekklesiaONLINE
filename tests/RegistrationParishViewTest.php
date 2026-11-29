@@ -23,6 +23,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => 'Massachusetts',
                 'county'        => 'Middlesex',
                 'zip'           => '01852',
+                'country'       => 'United States',
                 'diocese_id'    => '10',
                 'diocese_name'  => 'Massachusetts',
                 'province_name' => 'Province I',
@@ -36,6 +37,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Peravia',
                 'zip'           => '',
+                'country'       => 'Dominican Republic',
                 'diocese_id'    => '12',
                 'diocese_name'  => 'Dominican Republic',
                 'province_name' => 'Province IX',
@@ -49,9 +51,29 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Tortola',
                 'zip'           => '',
+                'country'       => '',
                 'diocese_id'    => '15',
                 'diocese_name'  => 'Virgin Islands',
                 'province_name' => 'Province II',
+            ],
+            [
+                'id'             => '45',
+                'name'           => 'Cathedral of the Holy Trinity',
+                'parish_ueid'    => '7762-9483',
+                'street'         => '',
+                'city'           => '',
+                'state'          => '',
+                'county'         => '',
+                'zip'            => '',
+                'mailing_street' => '23 Avenue George V',
+                'mailing_city'   => 'Paris',
+                'mailing_state'  => '',
+                'mailing_county' => '',
+                'mailing_zip'    => '75008',
+                'country'        => 'France',
+                'diocese_id'     => '16',
+                'diocese_name'   => 'Convocation of Episcopal Churches in Europe',
+                'province_name'  => 'Province II',
             ],
         ]);
 
@@ -65,6 +87,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => 'Massachusetts',
                 'county'        => 'Middlesex',
                 'zip'           => '01852',
+                'country'       => 'United States',
                 'diocese_id'    => 10,
                 'diocese_name'  => 'Massachusetts',
                 'province_name' => 'Province I',
@@ -81,6 +104,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Peravia',
                 'zip'           => '',
+                'country'       => 'Dominican Republic',
                 'diocese_id'    => 12,
                 'diocese_name'  => 'Dominican Republic',
                 'province_name' => 'Province IX',
@@ -97,6 +121,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Tortola',
                 'zip'           => '',
+                'country'       => '',
                 'diocese_id'    => 15,
                 'diocese_name'  => 'Virgin Islands',
                 'province_name' => 'Province II',
@@ -104,10 +129,27 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'address_line'  => 'Tortola',
                 'label'         => "St Paul's Episcopal Church — Tortola (Virgin Islands)",
             ],
+            [
+                'id'            => 45,
+                'name'          => 'Cathedral of the Holy Trinity',
+                'parish_ueid'   => '7762-9483',
+                'street'        => '23 Avenue George V',
+                'city'          => 'Paris',
+                'state'         => '',
+                'county'        => '',
+                'zip'           => '75008',
+                'country'       => 'France',
+                'diocese_id'    => 16,
+                'diocese_name'  => 'Convocation of Episcopal Churches in Europe',
+                'province_name' => 'Province II',
+                'location'      => 'Paris, France',
+                'address_line'  => '23 Avenue George V, Paris, France 75008',
+                'label'         => 'Cathedral of the Holy Trinity — Paris, France (Convocation of Episcopal Churches in Europe)',
+            ],
         ], $items);
     }
 
-    public function testRegistrationViewContainsNoDatabaseQuery(): void
+    public function testRegistrationViewContainsNoDatabaseQueryAndUsesAccessibleCombobox(): void
     {
         $view = file_get_contents(APPPATH . 'Views/auth/register.php');
 
@@ -117,6 +159,11 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString('$selectedParish', $view);
         $this->assertStringContainsString('$parishSearchUrl', $view);
         $this->assertStringContainsString('role="combobox"', $view);
+        $this->assertStringContainsString('role="status"', $view);
+        $this->assertStringContainsString('aria-live="polite"', $view);
+        $this->assertStringContainsString('.list-group-item.active .text-body-secondary', $view);
+        $this->assertStringContainsString('formatProvince', $view);
+        $this->assertStringContainsString('cancelPendingSearch', $view);
     }
 
     public function testRegisterGetRouteUsesApplicationController(): void

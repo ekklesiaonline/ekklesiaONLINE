@@ -6,10 +6,11 @@ namespace App\Services;
 
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
+use Config\Services;
 
 /**
  * Provides parish eligibility checks, public-safe formatting, and
- * accent/punctuation-insensitive search for self-registration.
+ * accent/punctuation/abbreviation-aware search for self-registration.
  */
 class RegistrationParishLookupService
 {
@@ -17,6 +18,66 @@ class RegistrationParishLookupService
     public const DEFAULT_SEARCH_LIMIT = 20;
     public const MAX_SEARCH_LIMIT = 25;
     public const MIN_QUERY_CHARS = 2;
+    private const INDEX_CACHE_TTL_SECONDS = 300;
+
+    private const US_STATE_TO_CODE = [
+        'alabama'                  => 'al',
+        'alaska'                   => 'ak',
+        'arizona'                  => 'az',
+        'arkansas'                 => 'ar',
+        'california'               => 'ca',
+        'colorado'                 => 'co',
+        'connecticut'              => 'ct',
+        'delaware'                 => 'de',
+        'district of columbia'     => 'dc',
+        'florida'                  => 'fl',
+        'georgia'                  => 'ga',
+        'hawaii'                   => 'hi',
+        'idaho'                    => 'id',
+        'illinois'                 => 'il',
+        'indiana'                  => 'in',
+        'iowa'                     => 'ia',
+        'kansas'                   => 'ks',
+        'kentucky'                 => 'ky',
+        'louisiana'                => 'la',
+        'maine'                    => 'me',
+        'maryland'                 => 'md',
+        'massachusetts'            => 'ma',
+        'michigan'                 => 'mi',
+        'minnesota'                => 'mn',
+        'mississippi'              => 'ms',
+        'missouri'                 => 'mo',
+        'montana'                  => 'mt',
+        'nebraska'                 => 'ne',
+        'nevada'                   => 'nv',
+        'new hampshire'            => 'nh',
+        'new jersey'               => 'nj',
+        'new mexico'               => 'nm',
+        'new york'                 => 'ny',
+        'north carolina'           => 'nc',
+        'north dakota'             => 'nd',
+        'ohio'                     => 'oh',
+        'oklahoma'                 => 'ok',
+        'oregon'                   => 'or',
+        'pennsylvania'             => 'pa',
+        'rhode island'             => 'ri',
+        'south carolina'           => 'sc',
+        'south dakota'             => 'sd',
+        'tennessee'                => 'tn',
+        'texas'                    => 'tx',
+        'utah'                     => 'ut',
+        'vermont'                  => 'vt',
+        'virginia'                 => 'va',
+        'washington'               => 'wa',
+        'west virginia'            => 'wv',
+        'wisconsin'                => 'wi',
+        'wyoming'                  => 'wy',
+        'puerto rico'              => 'pr',
+        'virgin islands'           => 'vi',
+        'guam'                     => 'gu',
+        'american samoa'           => 'as',
+        'northern mariana islands' => 'mp',
+    ];
 
     private BaseConnection $db;
 
@@ -117,24 +178,24 @@ class RegistrationParishLookupService
     }
 
     /**
-     * Inline-preload parishes only for small/test directories; large directories
-     * use the AJAX search endpoint instead of embedding ~1 MB in HTML.
+     * Inline-preload parishes only for small/test directories in a single query;
+     * large directories use the AJAX search endpoint instead of embedding ~1 MB in HTML.
      *
      * @return list<array<string, mixed>>
      */
     public function getInitialParishesForView(): array
     {
-        if ($this->countEligibleParishes() > self::INLINE_PRELOAD_THRESHOLD) {
-            return [];
-        }
-
         $builder = $this->baseParishBuilder();
         $builder->orderBy('p.name', 'ASC');
         if ($this->hasHierarchyTables()) {
             $builder->orderBy('d.name', 'ASC');
         }
+        $builder->limit(self::INLINE_PRELOAD_THRESHOLD + 1);
 
         $rows = $builder->get()->getResultArray();
+        if (count($rows) > self::INLINE_PRELOAD_THRESHOLD) {
+            return [];
+        }
 
         return $this->formatItems($rows);
     }
@@ -148,6 +209,12 @@ class RegistrationParishLookupService
     {
         if (! $this->hasHierarchyTables()) {
             return [];
+        }
+
+        $cacheKey = 'reg_parish_dioceses_v2_' . md5($this->directoryFingerprint());
+        $cached = $this->cacheGet($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
         }
 
         $fields = $this->parishFields();
@@ -178,6 +245,8 @@ class RegistrationParishLookupService
             ];
         }
 
+        $this->cacheSave($cacheKey, $options, self::INDEX_CACHE_TTL_SECONDS);
+
         return $options;
     }
 
@@ -207,15 +276,37 @@ class RegistrationParishLookupService
     {
         $name = trim((string) ($parish['name'] ?? ''));
         $parishUeid = trim((string) ($parish['parish_ueid'] ?? ''));
+
         $street = trim((string) ($parish['street'] ?? ''));
+        if ($street === '') {
+            $street = trim((string) ($parish['mailing_street'] ?? ''));
+        }
+
         $city = trim((string) ($parish['city'] ?? ''));
+        if ($city === '') {
+            $city = trim((string) ($parish['mailing_city'] ?? ''));
+        }
+
         $state = trim((string) ($parish['state'] ?? ''));
+        if ($state === '') {
+            $state = trim((string) ($parish['mailing_state'] ?? ''));
+        }
+
         $county = trim((string) ($parish['county'] ?? ''));
+        if ($county === '') {
+            $county = trim((string) ($parish['mailing_county'] ?? ''));
+        }
+
         $zip = trim((string) ($parish['zip'] ?? ''));
+        if ($zip === '') {
+            $zip = trim((string) ($parish['mailing_zip'] ?? ''));
+        }
+
+        $country = trim((string) ($parish['country'] ?? ''));
         $dioceseName = trim((string) ($parish['diocese_name'] ?? ''));
         $provinceName = trim((string) ($parish['province_name'] ?? ''));
 
-        $location = $this->buildLocation($city, $state, $county);
+        $location = $this->buildLocation($city, $state, $county, $country, $dioceseName);
         $addressLine = $this->buildAddressLine($street, $location, $zip);
         $label = $this->buildLabel($name, $location, $dioceseName, $parishUeid);
 
@@ -228,6 +319,7 @@ class RegistrationParishLookupService
             'state'         => $state,
             'county'        => $county,
             'zip'           => $zip,
+            'country'       => $country,
             'diocese_id'    => isset($parish['diocese_id']) && $parish['diocese_id'] !== '' ? (int) $parish['diocese_id'] : null,
             'diocese_name'  => $dioceseName,
             'province_name' => $provinceName,
@@ -250,21 +342,23 @@ class RegistrationParishLookupService
 
         $normalizedQuery = self::normalizeText($query);
         $queryDigits = self::normalizeDigits($query);
-        $isUeidLike = $query !== '' && preg_match('/^[\d\-\s]+$/', $query) === 1 && strlen($queryDigits) >= 2;
+        $isNumericOnly = $query !== '' && preg_match('/^[\d\-\s]+$/', $query) === 1;
+        $minUeidDigits = $dioceseId !== null ? 2 : 3;
+        $isUeidLike = $isNumericOnly && strlen($queryDigits) >= $minUeidDigits;
+
+        $index = $this->loadSearchIndex();
 
         if ($dioceseId === null && $normalizedQuery === '') {
-            if ($this->countEligibleParishes() <= self::INLINE_PRELOAD_THRESHOLD) {
-                $rows = $this->baseParishBuilder()
-                    ->orderBy('p.name', 'ASC')
-                    ->get()
-                    ->getResultArray();
-                $totalMatches = count($rows);
-                $sliced = array_slice($rows, 0, $limit);
+            if (count($index) <= self::INLINE_PRELOAD_THRESHOLD) {
+                $items = array_map(
+                    static fn(array $entry): array => $entry['item'],
+                    array_slice($index, 0, $limit)
+                );
 
                 return [
-                    'parishes'      => $this->formatItems($sliced),
-                    'total_matches' => $totalMatches,
-                    'truncated'     => $totalMatches > $limit,
+                    'parishes'      => $items,
+                    'total_matches' => count($index),
+                    'truncated'     => count($index) > $limit,
                     'min_chars'     => self::MIN_QUERY_CHARS,
                 ];
             }
@@ -277,7 +371,7 @@ class RegistrationParishLookupService
             ];
         }
 
-        if ($dioceseId === null && ! $isUeidLike && mb_strlen($normalizedQuery) < self::MIN_QUERY_CHARS) {
+        if ($dioceseId === null && ! $isUeidLike && ($isNumericOnly || mb_strlen($normalizedQuery) < self::MIN_QUERY_CHARS)) {
             return [
                 'parishes'      => [],
                 'total_matches' => 0,
@@ -286,20 +380,19 @@ class RegistrationParishLookupService
             ];
         }
 
-        $rows = $this->baseParishBuilder($dioceseId)->get()->getResultArray();
-
         if ($normalizedQuery === '') {
-            usort($rows, static function (array $a, array $b): int {
-                return strcasecmp((string) ($a['name'] ?? ''), (string) ($b['name'] ?? ''))
-                    ?: strcasecmp((string) ($a['city'] ?? ''), (string) ($b['city'] ?? ''))
-                    ?: ((int) ($a['id'] ?? 0) <=> (int) ($b['id'] ?? 0));
-            });
+            $filtered = [];
+            foreach ($index as $entry) {
+                if ($dioceseId !== null && $entry['diocese_id'] !== $dioceseId) {
+                    continue;
+                }
+                $filtered[] = $entry['item'];
+            }
 
-            $totalMatches = count($rows);
-            $sliced = array_slice($rows, 0, $limit);
+            $totalMatches = count($filtered);
 
             return [
-                'parishes'      => $this->formatItems($sliced),
+                'parishes'      => array_slice($filtered, 0, $limit),
                 'total_matches' => $totalMatches,
                 'truncated'     => $totalMatches > $limit,
                 'min_chars'     => self::MIN_QUERY_CHARS,
@@ -309,38 +402,20 @@ class RegistrationParishLookupService
         $tokens = array_values(array_filter(explode(' ', $normalizedQuery), static fn(string $token): bool => $token !== ''));
         $scored = [];
 
-        foreach ($rows as $row) {
-            $normName = self::normalizeText((string) ($row['name'] ?? ''));
-            $normCity = self::normalizeText((string) ($row['city'] ?? ''));
-            $normState = self::normalizeText((string) ($row['state'] ?? ''));
-            $normCounty = self::normalizeText((string) ($row['county'] ?? ''));
-            $normStreet = self::normalizeText((string) ($row['street'] ?? ''));
-            $normZip = self::normalizeText((string) ($row['zip'] ?? ''));
-            $normDiocese = self::normalizeText((string) ($row['diocese_name'] ?? ''));
-            $normProvince = self::normalizeText((string) ($row['province_name'] ?? ''));
-            $ueidDigits = self::normalizeDigits((string) ($row['parish_ueid'] ?? ''));
-
-            $haystack = trim(implode(' ', array_filter([
-                $normName,
-                $normCity,
-                $normState,
-                $normCounty,
-                $normStreet,
-                $normZip,
-                $normDiocese,
-                $normProvince,
-                $ueidDigits,
-            ], static fn(string $part): bool => $part !== '')));
+        foreach ($index as $entry) {
+            if ($dioceseId !== null && $entry['diocese_id'] !== $dioceseId) {
+                continue;
+            }
 
             $allTokensMatch = true;
             foreach ($tokens as $token) {
-                if (! str_contains($haystack, $token)) {
+                if (! $this->matchesToken($token, $entry['full_haystack'], $entry['full_words'])) {
                     $allTokensMatch = false;
                     break;
                 }
             }
 
-            $ueidPartialMatch = $isUeidLike && $ueidDigits !== '' && str_contains($ueidDigits, $queryDigits);
+            $ueidPartialMatch = $isUeidLike && $entry['ueid_digits'] !== '' && str_contains($entry['ueid_digits'], $queryDigits);
             if (! $allTokensMatch && ! $ueidPartialMatch) {
                 continue;
             }
@@ -349,20 +424,13 @@ class RegistrationParishLookupService
                 $normalizedQuery,
                 $queryDigits,
                 $tokens,
-                $normName,
-                $normCity,
-                $normState,
-                $normCounty,
-                $normStreet,
-                $normZip,
-                $normDiocese,
-                $ueidDigits,
+                $entry,
                 $isUeidLike
             );
 
             $scored[] = [
                 'score' => $score,
-                'row'   => $row,
+                'item'  => $entry['item'],
             ];
         }
 
@@ -371,23 +439,23 @@ class RegistrationParishLookupService
                 return $b['score'] <=> $a['score'];
             }
 
-            $rowA = $a['row'];
-            $rowB = $b['row'];
+            $itemA = $a['item'];
+            $itemB = $b['item'];
 
-            return strcasecmp((string) ($rowA['name'] ?? ''), (string) ($rowB['name'] ?? ''))
-                ?: strcasecmp((string) ($rowA['city'] ?? ''), (string) ($rowB['city'] ?? ''))
-                ?: strcasecmp((string) ($rowA['diocese_name'] ?? ''), (string) ($rowB['diocese_name'] ?? ''))
-                ?: ((int) ($rowA['id'] ?? 0) <=> (int) ($rowB['id'] ?? 0));
+            return strcasecmp((string) $itemA['name'], (string) $itemB['name'])
+                ?: strcasecmp((string) $itemA['city'], (string) $itemB['city'])
+                ?: strcasecmp((string) $itemA['diocese_name'], (string) $itemB['diocese_name'])
+                ?: ((int) $itemA['id'] <=> (int) $itemB['id']);
         });
 
         $totalMatches = count($scored);
-        $topRows = array_map(
-            static fn(array $entry): array => $entry['row'],
+        $topItems = array_map(
+            static fn(array $entry): array => $entry['item'],
             array_slice($scored, 0, $limit)
         );
 
         return [
-            'parishes'      => $this->formatItems($topRows),
+            'parishes'      => $topItems,
             'total_matches' => $totalMatches,
             'truncated'     => $totalMatches > $limit,
             'min_chars'     => self::MIN_QUERY_CHARS,
@@ -395,8 +463,7 @@ class RegistrationParishLookupService
     }
 
     /**
-     * Lowercase UTF-8, fold diacritics, and strip punctuation so variants like
-     * "St. John's" and "St Johns" or "Transfiguración" and "transfiguracion" match.
+     * Lowercase UTF-8, fold diacritics, strip punctuation, and normalize "saint" -> "st".
      */
     public static function normalizeText(string $value): string
     {
@@ -411,6 +478,8 @@ class RegistrationParishLookupService
 
         $value = str_replace(["'", '’', '`', '.'], '', $value);
         $value = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $value) ?? $value;
+        $value = preg_replace('/\bsaint\b/u', 'st', $value) ?? $value;
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
 
         return trim($value);
     }
@@ -420,12 +489,149 @@ class RegistrationParishLookupService
         return preg_replace('/\D+/', '', $value) ?? '';
     }
 
+    public static function stateCodeFor(string $normalizedState): string
+    {
+        return self::US_STATE_TO_CODE[$normalizedState] ?? '';
+    }
+
+    /**
+     * Load pre-normalized search index, cached per directory fingerprint.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function loadSearchIndex(): array
+    {
+        $cacheKey = 'reg_parish_idx_v2_' . md5($this->directoryFingerprint());
+        $cached = $this->cacheGet($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $builder = $this->baseParishBuilder();
+        $builder->orderBy('p.name', 'ASC');
+        if ($this->hasHierarchyTables()) {
+            $builder->orderBy('d.name', 'ASC');
+        }
+        $builder->orderBy('p.id', 'ASC');
+
+        $rows = $builder->get()->getResultArray();
+        $index = [];
+
+        foreach ($rows as $row) {
+            $item = $this->formatItem($row);
+
+            $normName = self::normalizeText($item['name']);
+            $normCity = self::normalizeText($item['city']);
+            $normState = self::normalizeText($item['state']);
+            $stateCode = self::stateCodeFor($normState);
+            $normCounty = self::normalizeText($item['county']);
+            $normStreet = self::normalizeText($item['street']);
+            $normZip = self::normalizeText($item['zip']);
+            $normCountry = self::normalizeText($item['country']);
+            $normDiocese = self::normalizeText($item['diocese_name']);
+            $normProvince = self::normalizeText($item['province_name']);
+            $ueidDigits = self::normalizeDigits($item['parish_ueid']);
+
+            $geoHaystack = trim(implode(' ', array_filter([
+                $normCity,
+                $normState,
+                $stateCode,
+                $normCounty,
+                $normStreet,
+                $normZip,
+                $normCountry,
+                $normDiocese,
+                $normProvince,
+            ], static fn(string $part): bool => $part !== '')));
+
+            $fullHaystack = trim(implode(' ', array_filter([
+                $normName,
+                $geoHaystack,
+                $ueidDigits,
+            ], static fn(string $part): bool => $part !== '')));
+
+            $index[] = [
+                'item'          => $item,
+                'diocese_id'    => (int) ($item['diocese_id'] ?? 0),
+                'norm_name'     => $normName,
+                'name_words'    => $this->wordSetFor($normName),
+                'geo_haystack'  => $geoHaystack,
+                'geo_words'     => $this->wordSetFor($geoHaystack),
+                'full_haystack' => $fullHaystack,
+                'full_words'    => $this->wordSetFor($fullHaystack),
+                'ueid_digits'   => $ueidDigits,
+            ];
+        }
+
+        $this->cacheSave($cacheKey, $index, self::INDEX_CACHE_TTL_SECONDS);
+
+        return $index;
+    }
+
+    private function directoryFingerprint(): string
+    {
+        $fields = $this->parishFields();
+        $selectParts = ['COUNT(*) AS total_cnt'];
+
+        if (in_array('is_active', $fields, true)) {
+            $selectParts[] = 'SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active_cnt';
+        }
+        if (in_array('deleted_at', $fields, true)) {
+            $selectParts[] = 'SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS live_cnt';
+        }
+        if (in_array('updated_at', $fields, true)) {
+            $selectParts[] = 'MAX(updated_at) AS max_updated';
+        }
+
+        $parishStats = $this->db->table('parish')
+            ->select(implode(', ', $selectParts), false)
+            ->get()
+            ->getRowArray() ?? [];
+
+        $dioceseStats = [];
+        if ($this->hasHierarchyTables()) {
+            $dParts = ['COUNT(*) AS total_cnt'];
+            try {
+                if (in_array('updated_at', $this->db->getFieldNames('diocese'), true)) {
+                    $dParts[] = 'MAX(updated_at) AS max_updated';
+                }
+            } catch (\Throwable) {
+            }
+            $dioceseStats = $this->db->table('diocese')
+                ->select(implode(', ', $dParts), false)
+                ->get()
+                ->getRowArray() ?? [];
+        }
+
+        return json_encode([
+            'db'       => $this->db->getDatabase(),
+            'prefix'   => $this->db->getPrefix(),
+            'parish'   => $parishStats,
+            'diocese'  => $dioceseStats,
+            'hier'     => $this->hasHierarchyTables(),
+        ]) ?: 'default';
+    }
+
     private function baseParishBuilder(?int $dioceseId = null): BaseBuilder
     {
         $fields = $this->parishFields();
         $select = ['p.id', 'p.name', 'p.parish_ueid'];
 
-        foreach (['diocese_id', 'street', 'city', 'state', 'county', 'zip'] as $col) {
+        $optionalCols = [
+            'diocese_id',
+            'street',
+            'city',
+            'state',
+            'county',
+            'zip',
+            'country',
+            'mailing_street',
+            'mailing_city',
+            'mailing_state',
+            'mailing_county',
+            'mailing_zip',
+        ];
+        foreach ($optionalCols as $col) {
             if (in_array($col, $fields, true)) {
                 $select[] = 'p.' . $col;
             }
@@ -485,25 +691,35 @@ class RegistrationParishLookupService
         return $this->cachedHasHierarchyTables;
     }
 
-    private function buildLocation(string $city, string $state, string $county): string
+    private function buildLocation(string $city, string $state, string $county, string $country = '', string $dioceseName = ''): string
     {
+        $base = '';
         if ($city !== '' && $state !== '') {
-            return $city . ', ' . $state;
-        }
-        if ($city !== '' && $county !== '' && mb_strtolower($county) !== mb_strtolower($city)) {
-            return $city . ', ' . $county;
-        }
-        if ($city !== '') {
-            return $city;
-        }
-        if ($county !== '' && $state !== '') {
-            return $county . ', ' . $state;
-        }
-        if ($county !== '') {
-            return $county;
+            $base = $city . ', ' . $state;
+        } elseif ($city !== '' && $county !== '' && mb_strtolower($county) !== mb_strtolower($city)) {
+            $base = $city . ', ' . $county;
+        } elseif ($city !== '') {
+            $base = $city;
+        } elseif ($county !== '' && $state !== '') {
+            $base = $county . ', ' . $state;
+        } elseif ($county !== '') {
+            $base = $county;
+        } else {
+            $base = $state;
         }
 
-        return $state;
+        if ($country !== '') {
+            $normCountry = self::normalizeText($country);
+            $isUsDefault = in_array($normCountry, ['united states', 'united states of america', 'usa', 'us'], true);
+            $sameAsState = $state !== '' && $normCountry === self::normalizeText($state);
+            $sameAsDiocese = $dioceseName !== '' && $normCountry === self::normalizeText($dioceseName);
+
+            if (! $isUsDefault && ! $sameAsState && ! $sameAsDiocese) {
+                $base = $base !== '' ? ($base . ', ' . $country) : $country;
+            }
+        }
+
+        return $base;
     }
 
     private function buildAddressLine(string $street, string $location, string $zip): string
@@ -538,22 +754,65 @@ class RegistrationParishLookupService
     }
 
     /**
-     * @param list<string> $tokens
+     * @return array<string, true>
+     */
+    private function wordSetFor(string $normalized): array
+    {
+        if ($normalized === '') {
+            return [];
+        }
+
+        $set = [];
+        foreach (explode(' ', $normalized) as $word) {
+            if ($word !== '') {
+                $set[$word] = true;
+            }
+        }
+
+        return $set;
+    }
+
+    /**
+     * @param array<string, true> $wordSet
+     */
+    private function matchesToken(string $token, string $haystack, array $wordSet): bool
+    {
+        if ($token === '') {
+            return true;
+        }
+
+        if (mb_strlen($token) <= 2) {
+            return isset($wordSet[$token]);
+        }
+
+        if (str_contains($haystack, $token)) {
+            return true;
+        }
+
+        if (mb_strlen($token) >= 4 && str_ends_with($token, 's')) {
+            return isset($wordSet[substr($token, 0, -1)]);
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<string>         $tokens
+     * @param array<string, mixed> $entry
      */
     private function scoreMatch(
         string $normalizedQuery,
         string $queryDigits,
         array $tokens,
-        string $normName,
-        string $normCity,
-        string $normState,
-        string $normCounty,
-        string $normStreet,
-        string $normZip,
-        string $normDiocese,
-        string $ueidDigits,
+        array $entry,
         bool $isUeidLike
     ): int {
+        $ueidDigits = (string) $entry['ueid_digits'];
+        $normName = (string) $entry['norm_name'];
+        $nameWords = $entry['name_words'];
+        $geoHaystack = (string) $entry['geo_haystack'];
+        $geoWords = $entry['geo_words'];
+
         if ($queryDigits !== '' && $ueidDigits !== '' && $ueidDigits === $queryDigits) {
             return 1000;
         }
@@ -566,29 +825,28 @@ class RegistrationParishLookupService
             return 600;
         }
 
-        $allTokensInName = true;
+        $nameMatchCount = 0;
+        $hasNamePrefixOrExactWord = false;
+        $allRemainingMatchNameOrGeo = true;
+
         foreach ($tokens as $token) {
-            if (! str_contains($normName, $token)) {
-                $allTokensInName = false;
-                break;
+            $inName = $this->matchesToken($token, $normName, $nameWords);
+            if ($inName) {
+                $nameMatchCount++;
+                if (str_starts_with($normName, $token) || isset($nameWords[$token])) {
+                    $hasNamePrefixOrExactWord = true;
+                }
+            } elseif (! $this->matchesToken($token, $geoHaystack, $geoWords)) {
+                $allRemainingMatchNameOrGeo = false;
             }
         }
-        if ($allTokensInName) {
+
+        if ($tokens !== [] && $nameMatchCount === count($tokens)) {
             return 400;
         }
 
-        if ($tokens !== [] && str_contains($normName, $tokens[0])) {
-            $geoDioceseHaystack = trim(implode(' ', [$normCity, $normState, $normCounty, $normStreet, $normZip, $normDiocese]));
-            $remainingMatchGeo = true;
-            foreach (array_slice($tokens, 1) as $token) {
-                if (! str_contains($normName, $token) && ! str_contains($geoDioceseHaystack, $token)) {
-                    $remainingMatchGeo = false;
-                    break;
-                }
-            }
-            if ($remainingMatchGeo) {
-                return str_starts_with($normName, $tokens[0]) ? 300 : 250;
-            }
+        if ($nameMatchCount >= 1 && $allRemainingMatchNameOrGeo) {
+            return $hasNamePrefixOrExactWord ? 320 : 250;
         }
 
         if ($isUeidLike && $ueidDigits !== '' && str_contains($ueidDigits, $queryDigits)) {
@@ -596,5 +854,22 @@ class RegistrationParishLookupService
         }
 
         return 100;
+    }
+
+    private function cacheGet(string $key): mixed
+    {
+        try {
+            return Services::cache()->get($key);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function cacheSave(string $key, mixed $value, int $ttl): void
+    {
+        try {
+            Services::cache()->save($key, $value, $ttl);
+        } catch (\Throwable) {
+        }
     }
 }

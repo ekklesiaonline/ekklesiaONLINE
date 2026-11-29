@@ -86,7 +86,7 @@ return [
     'province'            => 'Provincia',
     'chooseParish'            => 'Elige una parroquia',
     'parish'                  => 'Parroquia',
-    'parishSelectionRequired' => 'Selecciona una parroquia valida de la lista.',
+    'parishSelectionRequired' => 'Selecciona una parroquia válida de la lista.',
     'parishSearchPlaceholder' => 'Buscar por nombre de parroquia, ciudad, estado, diócesis o UEID',
     'parishSearchHelp'        => 'Escribe al menos 2 caracteres para buscar por nombre, ciudad, estado, diócesis o UEID de 8 dígitos.',
     'parishFilterDiocese'     => 'Filtrar por diócesis (opcional)',

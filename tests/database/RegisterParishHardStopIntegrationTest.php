@@ -664,6 +664,200 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         }
     }
 
+    public function testSearchParishesSupportsSaintStPossessiveStateAbbrevOrderAndCacheInvalidation(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304, 9601, 9602, 9603, 9604, 9605])->delete();
+        $this->db->table('diocese')->whereIn('id', [31, 32, 9601, 9602, 9603, 9604])->delete();
+        $this->db->table('province')->whereIn('id', [4, 9601])->delete();
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('province')->insert([
+            'id'         => 9601,
+            'name'       => 'Province I',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('diocese')->insertBatch([
+            ['id' => 9601, 'province_id' => 9601, 'name' => 'Massachusetts', 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 9602, 'province_id' => 9601, 'name' => 'Alabama', 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 9603, 'province_id' => 9601, 'name' => 'Michigan', 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 9604, 'province_id' => 9601, 'name' => 'Texas', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $this->db->table('parish')->insertBatch([
+            [
+                'id'          => 9601,
+                'diocese_id'  => 9601,
+                'name'        => 'St Johns Episcopal Church',
+                'parish_ueid' => '4004-4174',
+                'city'        => 'Lowell',
+                'state'       => 'Massachusetts',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 9602,
+                'diocese_id'  => 9602,
+                'name'        => 'St Johns Episcopal Church',
+                'parish_ueid' => '9602-0001',
+                'city'        => 'Montgomery',
+                'state'       => 'Alabama',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 9603,
+                'diocese_id'  => 9603,
+                'name'        => 'St Paul Episcopal Church',
+                'parish_ueid' => '9520-1653',
+                'city'        => 'Corunna',
+                'state'       => 'Michigan',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 9604,
+                'diocese_id'  => 9604,
+                'name'        => 'Trinity Episcopal Church',
+                'parish_ueid' => '9604-0001',
+                'city'        => 'Fort Worth',
+                'state'       => 'Texas',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 9605,
+                'diocese_id'  => 9601,
+                'name'        => 'Lowell Memorial Chapel',
+                'parish_ueid' => '9605-0001',
+                'city'        => 'Boston',
+                'state'       => 'Massachusetts',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+        ]);
+
+        $runSearch = static function (string $q) {
+            $req = service('request');
+            $req->setMethod('get');
+            $req->setGlobal('get', ['q' => $q]);
+            $ctrl = new \App\Controllers\Auth\RegisterController();
+            $ctrl->initController($req, service('response'), service('logger'));
+
+            return $ctrl->searchParishes();
+        };
+
+        // 1. Saint <-> St equivalence + Cache-Control header
+        $resSaint = $runSearch('Saint Johns Lowell');
+        $this->assertStringContainsString('max-age=60', $resSaint->getHeaderLine('Cache-Control'));
+        $bodySaint = json_decode((string) $resSaint->getBody(), true);
+        $this->assertCount(1, $bodySaint['parishes']);
+        $this->assertSame(9601, $bodySaint['parishes'][0]['id']);
+
+        // 2. Possessive 's matches singular "St Paul"
+        $bodyPaul = json_decode((string) $runSearch("St. Paul's Corunna")->getBody(), true);
+        $this->assertCount(1, $bodyPaul['parishes']);
+        $this->assertSame(9603, $bodyPaul['parishes'][0]['id']);
+
+        // 3. US 2-letter state abbreviation ("TX", "MA") without substring false positives ("AlabaMA")
+        $bodyTx = json_decode((string) $runSearch('Trinity TX')->getBody(), true);
+        $this->assertCount(1, $bodyTx['parishes']);
+        $this->assertSame(9604, $bodyTx['parishes'][0]['id']);
+
+        $bodyMa = json_decode((string) $runSearch('St Johns MA')->getBody(), true);
+        $maIds = array_column($bodyMa['parishes'], 'id');
+        $this->assertSame([9601], $maIds);
+
+        // 4. City-first query ranks parish in Lowell above unrelated matches
+        $bodyCityFirst = json_decode((string) $runSearch('Lowell St Johns')->getBody(), true);
+        $this->assertSame(9601, $bodyCityFirst['parishes'][0]['id']);
+
+        // 5. Cache invalidation when a parish is deactivated (even without touching updated_at)
+        $this->db->table('parish')->where('id', 9601)->update(['is_active' => 0]);
+        $bodyAfterDeactivate = json_decode((string) $runSearch('Saint Johns Lowell')->getBody(), true);
+        $this->assertCount(0, $bodyAfterDeactivate['parishes']);
+
+        // Clean up rows so subsequent tests see a clean parish table.
+        $this->db->table('parish')->whereIn('id', [9601, 9602, 9603, 9604, 9605])->delete();
+        $this->db->table('diocese')->whereIn('id', [9601, 9602, 9603, 9604])->delete();
+        $this->db->table('province')->where('id', 9601)->delete();
+    }
+
+    public function testRegisterViewDoesNotDuplicateProvinceAndRespectsClearedTokenPost(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $this->db->table('parish')->where('id', 9701)->delete();
+        $this->db->table('diocese')->where('id', 9701)->delete();
+        $this->db->table('province')->where('id', 9701)->delete();
+
+        $now = date('Y-m-d H:i:s');
+        $token = str_repeat('d', 32);
+
+        $this->db->table('province')->insert([
+            'id'         => 9701,
+            'name'       => 'Province I',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('diocese')->insert([
+            'id'          => 9701,
+            'province_id' => 9701,
+            'name'        => 'Massachusetts',
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $this->db->table('parish')->insert([
+            'id'           => 9701,
+            'diocese_id'   => 9701,
+            'name'         => 'Token Guard Parish',
+            'parish_ueid'  => '9701-0001',
+            'city'         => 'Boston',
+            'state'        => 'Massachusetts',
+            'public_token' => $token,
+            'is_active'    => 1,
+            'created_at'   => $now,
+            'updated_at'   => $now,
+        ]);
+
+        $routes = Services::routes();
+        $routes->get('register', 'App\Controllers\Auth\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\Controllers\Auth\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\Shield\Controllers\LoginController::loginView', ['as' => 'login']);
+
+        // Fresh GET with ?parish=token preselects parish and avoids "Province: Province I".
+        $reqFresh = service('request');
+        $reqFresh->setMethod('get');
+        $reqFresh->setGlobal('get', ['parish' => $token]);
+        $ctrlFresh = new \App\Controllers\Auth\RegisterController();
+        $ctrlFresh->initController($reqFresh, service('response'), service('logger'));
+        $htmlFresh = (string) $ctrlFresh->registerView();
+
+        $this->assertStringContainsString('name="parish_id" value="9701"', $htmlFresh);
+        $this->assertStringNotContainsString('Province: Province I', $htmlFresh);
+        $this->assertStringContainsString('>Province I</span>', $htmlFresh);
+
+        // Simulated validation redirect where user cleared parish_id (old('parish_id') === ''):
+        // ?parish=token must NOT override the explicitly cleared submission.
+        session()->setFlashdata('_ci_old_input', ['post' => ['parish_id' => '']]);
+
+        $reqCleared = service('request');
+        $reqCleared->setMethod('get');
+        $reqCleared->setGlobal('get', ['parish' => $token]);
+        $ctrlCleared = new \App\Controllers\Auth\RegisterController();
+        $ctrlCleared->initController($reqCleared, service('response'), service('logger'));
+        $htmlCleared = (string) $ctrlCleared->registerView();
+
+        $this->assertStringContainsString('name="parish_id" value=""', $htmlCleared);
+        $this->assertStringNotContainsString('name="parish_id" value="9701"', $htmlCleared);
+    }
+
     private function ensureUsersTable(): void
     {
         $table = $this->createTableName('users');
