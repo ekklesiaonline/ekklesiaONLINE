@@ -1,0 +1,762 @@
+<?php
+
+use App\Commands\SyncUeidDirectory;
+use App\Database\Migrations\AlignSusquehannaDioceseReunion;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Test\CIUnitTestCase;
+use Config\Database;
+use Config\Services;
+
+/**
+ * Rehearses AlignSusquehannaDioceseReunion against a real MySQL 8 InnoDB schema
+ * with production foreign keys, unique constraints, ON DELETE RESTRICT checks,
+ * non-destructive rollback, and bundled 117-parish UEID directory sync.
+ *
+ * @internal
+ */
+final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
+{
+    private ?BaseConnection $mysqlConnection = null;
+
+    /** @var list<string> */
+    private array $tempFiles = [];
+
+    /** @var list<string> */
+    private array $generatedReports = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (array_unique($this->tempFiles) as $file) {
+            if ($file !== '' && is_file($file)) {
+                @unlink($file);
+            }
+        }
+
+        foreach (array_unique($this->generatedReports) as $report) {
+            if ($report !== '' && is_file($report)) {
+                @unlink($report);
+            }
+        }
+
+        if ($this->mysqlConnection !== null) {
+            $this->dropTestTables($this->mysqlConnection);
+            $this->mysqlConnection->close();
+            $this->mysqlConnection = null;
+        }
+
+        Services::reset(true);
+        parent::tearDown();
+    }
+
+    public function testPopulatedMySqlSusquehannaReunionReparentsEnforcesRestrictDeletesRollsBackSafelyAndSyncsBundledUeids(): void
+    {
+        $db = $this->getIsolatedMySqlConnection();
+        $this->dropTestTables($db);
+        $this->createProductionLikeTables($db);
+
+        $now = date('Y-m-d H:i:s');
+
+        // Seed Province III + legacy Bethlehem & Central Pennsylvania dioceses.
+        $db->table('province')->insert([
+            'id'              => 3,
+            'province_number' => 'III',
+            'name'            => 'Province III',
+            'sort_order'      => 3,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+
+        $db->table('diocese')->insertBatch([
+            [
+                'id'          => 31,
+                'province_id' => 3,
+                'name'        => 'Bethlehem',
+                'alias_norm'  => 'bethlehem',
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 32,
+                'province_id' => 3,
+                'name'        => 'Central Pennsylvania',
+                'alias_norm'  => 'central pennsylvania',
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+        ]);
+
+        // Seed active + soft-deleted parishes (with real Susquehanna UEIDs).
+        $db->table('parish')->insertBatch([
+            [
+                'id'                => 101,
+                'name'              => 'All Saints Church',
+                'parish_ueid'       => '7577-1931',
+                'is_active'         => 1,
+                'diocese_id'        => 32,
+                'city'              => 'Hanover',
+                'state'             => 'Pennsylvania',
+                'county'            => 'York',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+                'deleted_at'        => null,
+            ],
+            [
+                'id'                => 102,
+                'name'              => 'All Saints Episcopal Church',
+                'parish_ueid'       => '2777-3753',
+                'is_active'         => 1,
+                'diocese_id'        => 31,
+                'city'              => 'Lehighton',
+                'state'             => 'Pennsylvania',
+                'county'            => 'Carbon',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+                'deleted_at'        => null,
+            ],
+            [
+                'id'                => 103,
+                'name'              => 'Archived Bethlehem Chapel',
+                'parish_ueid'       => null,
+                'is_active'         => 0,
+                'diocese_id'        => 31,
+                'city'              => 'Bethlehem',
+                'state'             => 'Pennsylvania',
+                'county'            => 'Northampton',
+                'public_token'      => null,
+                'congregation_type' => 'mission',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+                'deleted_at'        => $now,
+            ],
+        ]);
+
+        // Seed colliding deaneries + deanery_parish_membership (RESTRICT on deanery_id).
+        $db->table('deanery')->insertBatch([
+            ['id' => 201, 'diocese_id' => 31, 'code' => 'NORTH', 'name' => 'Northern Convocation', 'active' => 1],
+            ['id' => 202, 'diocese_id' => 32, 'code' => 'NORTH', 'name' => 'Northern Tier Deanery', 'active' => 1],
+        ]);
+        $db->table('deanery_parish_membership')->insert([
+            'id'         => 301,
+            'deanery_id' => 201,
+            'parish_id'  => 102,
+            'started_at' => '2024-01-01',
+        ]);
+
+        // Seed colliding + distinct diocese_setting and diocese_admin_primary rows.
+        $db->table('diocese_setting')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'key' => 'email.from_name', 'value' => 'Bethlehem Office'],
+            ['id' => 2, 'diocese_id' => 32, 'key' => 'email.from_name', 'value' => 'Central PA Office'],
+            ['id' => 3, 'diocese_id' => 32, 'key' => 'report.notice_email', 'value' => 'reports@centralpa.example'],
+        ]);
+        $db->table('diocese_admin_primary')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'user_id' => 1001],
+            ['id' => 2, 'diocese_id' => 32, 'user_id' => 1002],
+        ]);
+
+        // Seed operational, governance, and clergy rows across both predecessors.
+        $db->table('profile')->insert([
+            'id'         => 1,
+            'user_id'    => 1001,
+            'diocese_id' => 31,
+            'parish_id'  => 102,
+        ]);
+        $db->table('user_registration_requests')->insert([
+            'id'         => 1,
+            'user_id'    => 1002,
+            'diocese_id' => 32,
+            'parish_id'  => 101,
+        ]);
+        $db->table('leadership_position')->insert([
+            'id'         => 1,
+            'user_id'    => 1001,
+            'scope_type' => 'diocese',
+            'diocese_id' => 31,
+            'active'     => 1,
+        ]);
+        $db->table('event_calendar')->insert([
+            'id'         => 1,
+            'scope_level' => 'diocese',
+            'diocese_id' => 32,
+            'name'       => 'Diocesan Convention',
+        ]);
+        $db->table('event')->insert([
+            'id'                   => 1,
+            'calendar_id'          => 1,
+            'scope_level'          => 'diocese',
+            'scope_diocese_id'     => 32,
+            'organizer_diocese_id' => 32,
+            'title'                => 'Annual Convention',
+        ]);
+        $db->table('followup_sequence')->insert([
+            'id'         => 1,
+            'diocese_id' => 31,
+            'name'       => 'Diocesan Welcome',
+        ]);
+        $db->table('followup_template')->insert([
+            'id'         => 1,
+            'diocese_id' => 32,
+            'name'       => 'Diocesan Email',
+        ]);
+        $db->table('liturgical_calendar_entries')->insert([
+            'id'               => 1,
+            'owner_diocese_id' => 31,
+            'title'            => 'Diocesan Feast',
+        ]);
+        $db->table('clergy_canonical_status')->insert([
+            'id'             => 1,
+            'person_id'      => 501,
+            'diocese_id'     => 31,
+            'status_code'    => 'active',
+            'effective_from' => '2025-01-01',
+        ]);
+        $db->table('clergy_appointment_request')->insert([
+            'id'         => 1,
+            'person_id'  => 501,
+            'diocese_id' => 32,
+        ]);
+        $db->table('clergy_access_grant')->insert([
+            'id'         => 1,
+            'user_id'    => 1001,
+            'permission' => 'clergy.appointment.manage',
+            'scope_type' => 'diocese',
+            'scope_id'   => 31,
+        ]);
+        $db->table('clergy_transition_candidate')->insert([
+            'id'         => 1,
+            'user_id'    => 1002,
+            'scope_type' => 'diocese',
+            'scope_id'   => 32,
+        ]);
+        $db->table('parish_report_signature')->insert([
+            'id'         => 1,
+            'report_id'  => 1,
+            'diocese_id' => 32,
+            'stage_code' => 'diocese',
+        ]);
+
+        // Seed colliding & non-colliding derived diocesan metrics.
+        $db->table('diocesan_attendance_monthly')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'parish_id' => 102, 'period_month' => '2026-01-01'],
+            ['id' => 2, 'diocese_id' => 32, 'parish_id' => 101, 'period_month' => '2026-01-01'],
+        ]);
+        $db->table('diocesan_sunday_monthly_metrics')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'period_month' => '2026-01-01'],
+            ['id' => 2, 'diocese_id' => 32, 'period_month' => '2026-01-01'],
+        ]);
+        $db->table('diocesan_sunday_service_metrics')->insert([
+            'id'           => 1,
+            'diocese_id'   => 32,
+            'parish_id'    => 101,
+            'service_id'   => 9001,
+            'service_date' => '2026-01-04',
+        ]);
+        $db->table('diocesan_sunday_weekly_metrics')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'period_start' => '2026-01-05'],
+            ['id' => 2, 'diocese_id' => 32, 'period_start' => '2026-01-05'],
+        ]);
+
+        // 1. Forward migration rehearsal under real MySQL FOREIGN_KEY_CHECKS=1.
+        $migration = new AlignSusquehannaDioceseReunion(Database::forge($db));
+        $migration->up();
+
+        $susquehanna = $db->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray();
+        $this->assertIsArray($susquehanna);
+        $susquehannaId = (int) $susquehanna['id'];
+        $this->assertSame(3, (int) $susquehanna['province_id']);
+        $this->assertSame('susquehanna', $susquehanna['alias_norm']);
+        $this->assertSame(0, $db->table('diocese')->whereIn('id', [31, 32])->countAllResults());
+
+        // Parishes (active + soft-deleted) preserve IDs and UEIDs and move to Susquehanna.
+        $p101 = $db->table('parish')->where('id', 101)->get()->getRowArray();
+        $p102 = $db->table('parish')->where('id', 102)->get()->getRowArray();
+        $p103 = $db->table('parish')->where('id', 103)->get()->getRowArray();
+        $this->assertSame($susquehannaId, (int) $p101['diocese_id']);
+        $this->assertSame('7577-1931', $p101['parish_ueid']);
+        $this->assertSame($susquehannaId, (int) $p102['diocese_id']);
+        $this->assertSame('2777-3753', $p102['parish_ueid']);
+        $this->assertSame($susquehannaId, (int) $p103['diocese_id']);
+        $this->assertNotNull($p103['deleted_at']);
+
+        // Colliding deanery codes disambiguated and membership preserved.
+        $deaneries = $db->table('deanery')->where('diocese_id', $susquehannaId)->orderBy('id', 'ASC')->get()->getResultArray();
+        $this->assertCount(2, $deaneries);
+        $this->assertNotSame($deaneries[0]['code'], $deaneries[1]['code']);
+        $membership = $db->table('deanery_parish_membership')->where('id', 301)->get()->getRowArray();
+        $this->assertSame(201, (int) $membership['deanery_id']);
+
+        // Settings, primary admin, clergy, operational, and metrics rows reparented cleanly.
+        $this->assertSame(2, $db->table('diocese_setting')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('clergy_canonical_status')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('clergy_appointment_request')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('clergy_access_grant')->where('scope_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('clergy_transition_candidate')->where('scope_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('profile')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('leadership_position')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('event')->where('scope_diocese_id', $susquehannaId)->where('organizer_diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('event_calendar')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('followup_sequence')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('followup_template')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('liturgical_calendar_entries')->where('owner_diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('user_registration_requests')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('parish_report_signature')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(2, $db->table('diocesan_attendance_monthly')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('diocesan_sunday_monthly_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1, $db->table('diocesan_sunday_weekly_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+
+        // 2. Idempotency rehearsal.
+        $migration->up();
+        $this->assertSame(1, $db->table('diocese')->countAllResults());
+        $this->assertSame(3, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
+
+        // 3. Deletion rehearsal: MySQL ON DELETE RESTRICT must block deleting Susquehanna or Province III.
+        $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
+        $this->assertDeleteBlocked($db, 'DELETE FROM `province` WHERE `id` = 3');
+        $this->assertNotNull($db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray());
+
+        // 4. Rollback rehearsal: down() must be non-destructive and keep FKs/data intact.
+        $migration->down();
+        $this->assertNotNull($db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray());
+        $this->assertSame(3, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
+
+        // 5. Bundled 117-parish Susquehanna sync rehearsal against MySQL 8.
+        $allBundled = json_decode((string) file_get_contents(ROOTPATH . 'docs/UEID.json'), true, 512, JSON_THROW_ON_ERROR);
+        $susquehannaRows = array_values(array_filter(
+            $allBundled,
+            static fn(array $row): bool => ($row['Diocese'] ?? '') === 'Susquehanna'
+        ));
+        $this->assertCount(117, $susquehannaRows);
+
+        $susquehannaJsonPath = WRITEPATH . 'ueid_mysql_susquehanna_' . uniqid('', true) . '.json';
+        $this->tempFiles[]   = $susquehannaJsonPath;
+        file_put_contents($susquehannaJsonPath, json_encode($susquehannaRows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
+        $dryExit = $this->runSyncCommand($db, ['source' => $susquehannaJsonPath]);
+        $this->assertSame(0, $dryExit);
+
+        $applyExit = $this->runSyncCommand($db, [
+            'source'            => $susquehannaJsonPath,
+            'apply'             => null,
+            'preserve-inactive' => null,
+        ]);
+        $this->assertSame(0, $applyExit);
+
+        $this->assertSame(
+            117,
+            $db->table('parish')->where('diocese_id', $susquehannaId)->where('is_active', 1)->countAllResults()
+        );
+        $this->assertSame(101, (int) $db->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['id']);
+        $this->assertSame(102, (int) $db->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['id']);
+        $this->assertSame(1, $db->table('parish')->where('id', 103)->where('is_active', 0)->countAllResults());
+    }
+
+    private function runSyncCommand(BaseConnection $db, array $params): int
+    {
+        $cmd = new class($db, Services::logger(), Services::commands()) extends SyncUeidDirectory {
+            public function __construct(
+                private readonly BaseConnection $mysqlDb,
+                \Psr\Log\LoggerInterface $logger,
+                \CodeIgniter\CLI\Commands $commands,
+            ) {
+                parent::__construct($logger, $commands);
+            }
+
+            protected function getConnection(): BaseConnection
+            {
+                return $this->mysqlDb;
+            }
+        };
+
+        $exitCode = (int) $cmd->run($params);
+        $reportPath = $cmd->getLastReportPath();
+        if ($reportPath !== '') {
+            $this->generatedReports[] = $reportPath;
+        }
+
+        return $exitCode;
+    }
+
+    private function getIsolatedMySqlConnection(): BaseConnection
+    {
+        $db = Database::connect('tests', false);
+        if ($db->DBDriver !== 'MySQLi') {
+            $db->close();
+            $this->markTestSkipped('Susquehanna reunion MySQL rehearsal requires MySQLi fixture');
+        }
+
+        $dbName = (string) $db->getDatabase();
+        $this->assertStringContainsString(
+            'upgrade_test',
+            $dbName,
+            'Refusing to run destructive upgrade test outside an isolated *upgrade_test* database.'
+        );
+
+        $this->mysqlConnection = $db;
+
+        return $db;
+    }
+
+    private function createProductionLikeTables(BaseConnection $db): void
+    {
+        $db->query(
+            'CREATE TABLE `province` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `province_number` varchar(10) NOT NULL,
+                `name` varchar(150) NOT NULL,
+                `sort_order` tinyint unsigned DEFAULT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `province_number` (`province_number`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocese` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `province_id` int unsigned NOT NULL,
+                `name` varchar(255) NOT NULL,
+                `alias_norm` varchar(255) DEFAULT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `province_id_name` (`province_id`,`name`),
+                KEY `idx_dioceses_province_id` (`province_id`),
+                KEY `idx_dioceses_alias_norm` (`alias_norm`),
+                CONSTRAINT `fk_diocese_province` FOREIGN KEY (`province_id`) REFERENCES `province` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            "CREATE TABLE `parish` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `name` varchar(255) NOT NULL,
+                `parish_ueid` varchar(32) DEFAULT NULL,
+                `is_active` tinyint(1) NOT NULL DEFAULT '1',
+                `diocese_id` int unsigned DEFAULT NULL,
+                `city` varchar(100) DEFAULT NULL,
+                `state` varchar(50) DEFAULT NULL,
+                `county` varchar(100) DEFAULT NULL,
+                `public_token` varchar(64) DEFAULT NULL,
+                `congregation_type` varchar(16) NOT NULL DEFAULT 'parish',
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
+                `deleted_at` datetime DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `idx_parish_parish_ueid` (`parish_ueid`),
+                UNIQUE KEY `uniq_parish_public_token` (`public_token`),
+                KEY `idx_parish_diocese_id` (`diocese_id`),
+                CONSTRAINT `fk_parish_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            "CREATE TABLE `deanery` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `code` varchar(64) NOT NULL,
+                `name` varchar(150) NOT NULL,
+                `active` tinyint(1) NOT NULL DEFAULT '1',
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_deanery_diocese_code` (`diocese_id`,`code`),
+                CONSTRAINT `fk_deanery_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            'CREATE TABLE `deanery_parish_membership` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `deanery_id` int unsigned NOT NULL,
+                `parish_id` int unsigned NOT NULL,
+                `started_at` date NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_dpm_deanery` FOREIGN KEY (`deanery_id`) REFERENCES `deanery` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+                CONSTRAINT `fk_dpm_parish` FOREIGN KEY (`parish_id`) REFERENCES `parish` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocese_setting` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `key` varchar(255) NOT NULL,
+                `value` text NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uk_diocese_setting_diocese_id_key` (`diocese_id`,`key`),
+                CONSTRAINT `diocese_setting_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocese_admin_primary` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `user_id` int unsigned NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_diocese_admin_primary` (`diocese_id`),
+                CONSTRAINT `fk_dap_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `profile` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `diocese_id` int unsigned DEFAULT NULL,
+                `parish_id` int unsigned DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `profiles_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `user_registration_requests` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `diocese_id` int unsigned DEFAULT NULL,
+                `parish_id` int unsigned DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `user_registration_requests_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            "CREATE TABLE `leadership_position` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `scope_type` varchar(16) NOT NULL DEFAULT 'diocese',
+                `diocese_id` int unsigned DEFAULT NULL,
+                `active` tinyint(1) NOT NULL DEFAULT '1',
+                PRIMARY KEY (`id`),
+                CONSTRAINT `leadership_positions_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            "CREATE TABLE `event_calendar` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `scope_level` varchar(16) NOT NULL DEFAULT 'diocese',
+                `diocese_id` int unsigned DEFAULT NULL,
+                `name` varchar(150) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `event_calendars_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            "CREATE TABLE `event` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `calendar_id` int unsigned DEFAULT NULL,
+                `scope_level` varchar(16) NOT NULL DEFAULT 'diocese',
+                `scope_diocese_id` int unsigned DEFAULT NULL,
+                `organizer_diocese_id` int unsigned DEFAULT NULL,
+                `title` varchar(200) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_events_scope_diocese_id` FOREIGN KEY (`scope_diocese_id`) REFERENCES `diocese` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+                CONSTRAINT `fk_events_organizer_diocese_id` FOREIGN KEY (`organizer_diocese_id`) REFERENCES `diocese` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            'CREATE TABLE `followup_sequence` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned DEFAULT NULL,
+                `name` varchar(150) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `followup_sequences_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `followup_template` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned DEFAULT NULL,
+                `name` varchar(150) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `followup_templates_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `liturgical_calendar_entries` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `owner_diocese_id` int unsigned DEFAULT NULL,
+                `title` varchar(150) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_liturgical_owner_diocese` FOREIGN KEY (`owner_diocese_id`) REFERENCES `diocese` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `clergy_canonical_status` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `person_id` int unsigned NOT NULL,
+                `diocese_id` int unsigned NOT NULL,
+                `status_code` varchar(20) NOT NULL,
+                `effective_from` date NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_ccs_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `clergy_appointment_request` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `person_id` int unsigned NOT NULL,
+                `diocese_id` int unsigned NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_car_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `clergy_access_grant` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `permission` varchar(100) NOT NULL,
+                `scope_type` varchar(16) NOT NULL,
+                `scope_id` int unsigned NOT NULL,
+                PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `clergy_transition_candidate` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `scope_type` varchar(16) DEFAULT NULL,
+                `scope_id` int unsigned DEFAULT NULL,
+                PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `parish_report_signature` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `report_id` int unsigned NOT NULL,
+                `diocese_id` int unsigned NOT NULL,
+                `stage_code` varchar(24) NOT NULL,
+                PRIMARY KEY (`id`),
+                CONSTRAINT `fk_prs_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocesan_attendance_monthly` (
+                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `parish_id` int unsigned DEFAULT NULL,
+                `period_month` date NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_da_diocese_parish_month` (`diocese_id`,`parish_id`,`period_month`),
+                CONSTRAINT `diocesan_attendance_monthly_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocesan_sunday_monthly_metrics` (
+                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `period_month` date NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_dsmm_diocese_period` (`diocese_id`,`period_month`),
+                CONSTRAINT `diocesan_sunday_monthly_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocesan_sunday_service_metrics` (
+                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `parish_id` int unsigned DEFAULT NULL,
+                `service_id` int unsigned NOT NULL,
+                `service_date` date NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_dssm_service` (`service_id`),
+                CONSTRAINT `diocesan_sunday_service_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `diocesan_sunday_weekly_metrics` (
+                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+                `diocese_id` int unsigned NOT NULL,
+                `period_start` date NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_dswm_diocese_period` (`diocese_id`,`period_start`),
+                CONSTRAINT `diocesan_sunday_weekly_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+    }
+
+    private function dropTestTables(BaseConnection $db): void
+    {
+        $tables = [
+            'diocesan_sunday_weekly_metrics',
+            'diocesan_sunday_service_metrics',
+            'diocesan_sunday_monthly_metrics',
+            'diocesan_attendance_monthly',
+            'parish_report_signature',
+            'clergy_transition_candidate',
+            'clergy_access_grant',
+            'clergy_appointment_request',
+            'clergy_canonical_status',
+            'liturgical_calendar_entries',
+            'followup_template',
+            'followup_sequence',
+            'event',
+            'event_calendar',
+            'leadership_position',
+            'user_registration_requests',
+            'profile',
+            'diocese_admin_primary',
+            'diocese_setting',
+            'deanery_parish_membership',
+            'deanery',
+            'parish',
+            'diocese',
+            'province',
+        ];
+
+        $db->query('SET FOREIGN_KEY_CHECKS = 0');
+        try {
+            foreach ($tables as $table) {
+                $db->query("DROP TABLE IF EXISTS `{$table}`");
+            }
+        } finally {
+            $db->query('SET FOREIGN_KEY_CHECKS = 1');
+        }
+    }
+
+    private function assertDeleteBlocked(BaseConnection $db, string $sql): void
+    {
+        $thrown = null;
+        try {
+            $db->query($sql);
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+
+        $this->assertInstanceOf(\Throwable::class, $thrown, "Expected FK RESTRICT to block: {$sql}");
+        $code = (int) $thrown->getCode();
+        if ($code === 0 && $thrown->getPrevious() !== null) {
+            $code = (int) $thrown->getPrevious()->getCode();
+        }
+        if ($code === 0) {
+            $code = (int) ($db->error()['code'] ?? 0);
+        }
+        $this->assertSame(1451, $code);
+    }
+}

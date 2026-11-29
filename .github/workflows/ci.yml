@@ -214,6 +214,11 @@ jobs:
             --testdox-text build/logs/hierarchy-upgrade-testdox.txt \
             --testdox-html build/logs/hierarchy-upgrade-testdox.html \
             tests/database/HierarchyAlignmentMySqlUpgradeTest.php
+          vendor/bin/phpunit --no-coverage --fail-on-skipped --no-logging \
+            --log-junit build/logs/susquehanna-reunion-junit.xml \
+            --testdox-text build/logs/susquehanna-reunion-testdox.txt \
+            --testdox-html build/logs/susquehanna-reunion-testdox.html \
+            tests/database/SusquehannaReunionMySqlUpgradeTest.php
 
       - name: Upload MySQL evidence
         if: always()
