@@ -46,6 +46,7 @@ $routes->post('auth/set-password', '\\App\\Controllers\\Auth\\SetPasswordControl
 
 // Explicit register routes: keep named GET route and custom POST validation flow.
 $routes->get('register', '\\App\\Controllers\\Auth\\RegisterController::registerView', ['as' => 'register']);
+$routes->get('register/parishes', '\\App\\Controllers\\Auth\\RegisterController::searchParishes', ['as' => 'register-parishes']);
 $routes->post('register', '\\App\\Controllers\\Auth\\RegisterController::registerAction');
 
 // System-level email settings.

@@ -20,6 +20,7 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         parent::setUp();
         helper('auth');
         Services::reset(true);
+        Services::cache()->clean();
         $this->ensureUsersTable();
         $this->ensureParishesTable();
         $this->ensureSettingsTable();
@@ -27,6 +28,7 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        Services::cache()->clean();
         Services::reset(true);
         parent::tearDown();
     }
@@ -234,6 +236,432 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $this->assertStringContainsString('Valid Lookup Parish', $html);
         $this->assertStringNotContainsString('Unlinked Lookup Parish', $html);
         $this->assertStringNotContainsString('Orphaned Diocese Parish', $html);
+    }
+
+    public function testRegisterRejectsSoftDeletedAndInactiveParishes(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $this->db->table('parish')->whereIn('id', [201, 202, 203])->delete();
+        $this->db->table('diocese')->where('id', 21)->delete();
+        $this->db->table('province')->where('id', 3)->delete();
+
+        $this->db->table('province')->insert([
+            'id'         => 3,
+            'name'       => 'Active Check Province',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('diocese')->insert([
+            'id'          => 21,
+            'province_id' => 3,
+            'name'        => 'Active Check Diocese',
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('parish')->insert([
+            'id'         => 201,
+            'diocese_id' => 21,
+            'name'       => 'Active Open Parish',
+            'is_active'  => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('parish')->insert([
+            'id'         => 202,
+            'diocese_id' => 21,
+            'name'       => 'Closed Inactive Parish',
+            'is_active'  => 0,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('parish')->insert([
+            'id'         => 203,
+            'diocese_id' => 21,
+            'name'       => 'Soft Deleted Parish',
+            'is_active'  => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+            'deleted_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $before = $this->db->table($this->resolveTableName('users'))->countAllResults();
+
+        foreach ([202, 203] as $blockedId) {
+            $request = service('request');
+            $request->setMethod('post');
+            $postData = [
+                'username'         => 'blocked.' . $blockedId,
+                'email'            => 'blocked.' . $blockedId . '@example.org',
+                'password'         => 'T7vL!pQz9$rWk2mX',
+                'password_confirm' => 'T7vL!pQz9$rWk2mX',
+                'parish_id'        => $blockedId,
+            ];
+            $request->setGlobal('post', $postData);
+            $request->setGlobal('request', $postData);
+
+            $controller = new \App\Controllers\Auth\RegisterController();
+            $controller->initController($request, service('response'), service('logger'));
+            $result = $controller->registerAction();
+
+            $this->assertInstanceOf(RedirectResponse::class, $result);
+        }
+
+        $after = $this->db->table($this->resolveTableName('users'))->countAllResults();
+        $this->assertSame($before, $after);
+
+        $routes = Services::routes();
+        $routes->get('register', 'App\Controllers\Auth\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\Controllers\Auth\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\Shield\Controllers\LoginController::loginView', ['as' => 'login']);
+
+        $viewController = new \App\Controllers\Auth\RegisterController();
+        $viewController->initController(service('request'), service('response'), service('logger'));
+        $html = $viewController->registerView();
+
+        $this->assertIsString($html);
+        $this->assertStringContainsString('Active Open Parish', $html);
+        $this->assertStringNotContainsString('Closed Inactive Parish', $html);
+        $this->assertStringNotContainsString('Soft Deleted Parish', $html);
+
+        $searchRequest = service('request');
+        $searchRequest->setMethod('get');
+        $searchRequest->setGlobal('get', ['q' => 'Parish']);
+        $searchController = new \App\Controllers\Auth\RegisterController();
+        $searchController->initController($searchRequest, service('response'), service('logger'));
+        $response = $searchController->searchParishes();
+        $payload = json_decode((string) $response->getBody(), true);
+
+        $names = array_column($payload['parishes'] ?? [], 'name');
+        $this->assertContains('Active Open Parish', $names);
+        $this->assertNotContains('Closed Inactive Parish', $names);
+        $this->assertNotContains('Soft Deleted Parish', $names);
+    }
+
+    public function testSearchParishesDisambiguatesByCityStateAndSupportsPunctuationAccentAndUeid(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304])->delete();
+        $this->db->table('diocese')->whereIn('id', [31, 32])->delete();
+        $this->db->table('province')->where('id', 4)->delete();
+
+        $this->db->table('province')->insert([
+            'id'         => 4,
+            'name'       => 'Province I',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('diocese')->insertBatch([
+            [
+                'id'          => 31,
+                'province_id' => 4,
+                'name'        => 'Massachusetts',
+                'created_at'  => date('Y-m-d H:i:s'),
+                'updated_at'  => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'          => 32,
+                'province_id' => 4,
+                'name'        => 'Dominican Republic',
+                'created_at'  => date('Y-m-d H:i:s'),
+                'updated_at'  => date('Y-m-d H:i:s'),
+            ],
+        ]);
+        $this->db->table('parish')->insertBatch([
+            [
+                'id'           => 301,
+                'diocese_id'   => 31,
+                'name'         => 'St Johns Episcopal Church',
+                'parish_ueid'  => '4004-4174',
+                'street'       => '260 Gorham St',
+                'city'         => 'Lowell',
+                'state'        => 'Massachusetts',
+                'county'       => 'Middlesex',
+                'zip'          => '01852',
+                'tax_id'       => '04-1234567',
+                'email'        => 'secret@lowell.example.org',
+                'phone'        => '555-0101',
+                'public_token' => str_repeat('a', 32),
+                'is_active'    => 1,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'           => 302,
+                'diocese_id'   => 31,
+                'name'         => 'St Johns Episcopal Church',
+                'parish_ueid'  => '7808-7863',
+                'street'       => '159 Main St',
+                'city'         => 'Sandwich',
+                'state'        => 'Massachusetts',
+                'county'       => 'Barnstable',
+                'zip'          => '02563',
+                'tax_id'       => null,
+                'email'        => null,
+                'phone'        => null,
+                'public_token' => null,
+                'is_active'    => 1,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'           => 303,
+                'diocese_id'   => 32,
+                'name'         => 'Iglesia Episcopal La Transfiguración',
+                'parish_ueid'  => '9911-2200',
+                'street'       => null,
+                'city'         => 'Baní',
+                'state'        => '',
+                'county'       => 'Peravia',
+                'zip'          => null,
+                'tax_id'       => null,
+                'email'        => null,
+                'phone'        => null,
+                'public_token' => null,
+                'is_active'    => 1,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'           => 304,
+                'diocese_id'   => 31,
+                'name'         => 'St Johns Closed Mission',
+                'parish_ueid'  => '1111-2222',
+                'street'       => null,
+                'city'         => 'Lowell',
+                'state'        => 'Massachusetts',
+                'county'       => null,
+                'zip'          => null,
+                'tax_id'       => null,
+                'email'        => null,
+                'phone'        => null,
+                'public_token' => null,
+                'is_active'    => 0,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+        ]);
+
+        // 1. Punctuation-insensitive + city disambiguation ("St. John's, Lowell")
+        $req1 = service('request');
+        $req1->setMethod('get');
+        $req1->setGlobal('get', ['q' => "St. John's, Lowell"]);
+        $ctrl1 = new \App\Controllers\Auth\RegisterController();
+        $ctrl1->initController($req1, service('response'), service('logger'));
+        $res1 = $ctrl1->searchParishes();
+        $this->assertSame(200, $res1->getStatusCode());
+        $body1 = json_decode((string) $res1->getBody(), true);
+        $this->assertTrue($body1['success']);
+        $this->assertSame('success', $body1['status']);
+        $this->assertSame(200, $body1['meta']['http_status']);
+        $this->assertCount(1, $body1['parishes']);
+        $this->assertSame(301, $body1['parishes'][0]['id']);
+        $this->assertSame('Lowell, Massachusetts', $body1['parishes'][0]['location']);
+        $this->assertArrayNotHasKey('tax_id', $body1['parishes'][0]);
+        $this->assertArrayNotHasKey('public_token', $body1['parishes'][0]);
+        $this->assertArrayNotHasKey('email', $body1['parishes'][0]);
+        $this->assertArrayNotHasKey('phone', $body1['parishes'][0]);
+
+        // 2. Accent-insensitive search
+        $req2 = service('request');
+        $req2->setMethod('get');
+        $req2->setGlobal('get', ['q' => 'transfiguracion bani']);
+        $ctrl2 = new \App\Controllers\Auth\RegisterController();
+        $ctrl2->initController($req2, service('response'), service('logger'));
+        $body2 = json_decode((string) $ctrl2->searchParishes()->getBody(), true);
+        $this->assertCount(1, $body2['parishes']);
+        $this->assertSame(303, $body2['parishes'][0]['id']);
+        $this->assertSame('Baní, Peravia', $body2['parishes'][0]['location']);
+
+        // 3. Hyphenless UEID search
+        $req3 = service('request');
+        $req3->setMethod('get');
+        $req3->setGlobal('get', ['q' => '78087863']);
+        $ctrl3 = new \App\Controllers\Auth\RegisterController();
+        $ctrl3->initController($req3, service('response'), service('logger'));
+        $body3 = json_decode((string) $ctrl3->searchParishes()->getBody(), true);
+        $this->assertCount(1, $body3['parishes']);
+        $this->assertSame(302, $body3['parishes'][0]['id']);
+
+        // 4. Diocese filter with empty query
+        $req4 = service('request');
+        $req4->setMethod('get');
+        $req4->setGlobal('get', ['q' => '', 'diocese_id' => '32']);
+        $ctrl4 = new \App\Controllers\Auth\RegisterController();
+        $ctrl4->initController($req4, service('response'), service('logger'));
+        $body4 = json_decode((string) $ctrl4->searchParishes()->getBody(), true);
+        $this->assertCount(1, $body4['parishes']);
+        $this->assertSame(303, $body4['parishes'][0]['id']);
+    }
+
+    public function testRegisterViewDoesNotInlineAllParishesWhenDirectoryExceedsThreshold(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $bulkParishIds = array_map(static fn(int $i): int => 9400 + $i, range(1, 30));
+        $this->db->table('parish')->whereIn('id', $bulkParishIds)->delete();
+        $this->db->table('diocese')->where('id', 9041)->delete();
+        $this->db->table('province')->where('id', 9005)->delete();
+
+        $this->db->table('province')->insert([
+            'id'         => 9005,
+            'name'       => 'Bulk Province',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('diocese')->insert([
+            'id'          => 9041,
+            'province_id' => 9005,
+            'name'        => 'Bulk Diocese',
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $batch = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $batch[] = [
+                'id'          => 9400 + $i,
+                'diocese_id'  => 9041,
+                'name'        => 'Bulk Parish ' . str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+                'parish_ueid' => sprintf('4%03d-0001', $i),
+                'city'        => 'City ' . $i,
+                'state'       => 'State',
+                'is_active'   => 1,
+                'created_at'  => date('Y-m-d H:i:s'),
+                'updated_at'  => date('Y-m-d H:i:s'),
+            ];
+        }
+        $this->db->table('parish')->insertBatch($batch);
+
+        $routes = Services::routes();
+        $routes->get('register', 'App\Controllers\Auth\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\Controllers\Auth\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\Shield\Controllers\LoginController::loginView', ['as' => 'login']);
+
+        $controller = new \App\Controllers\Auth\RegisterController();
+        $controller->initController(service('request'), service('response'), service('logger'));
+        $html = $controller->registerView();
+
+        $this->assertIsString($html);
+        $this->assertStringContainsString('const initialParishes = [];', $html);
+        $this->assertStringNotContainsString('Bulk Parish 01', $html);
+    }
+
+    public function testRegisterViewPreselectsParishFromPublicToken(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $this->db->table('parish')->whereIn('id', [9501, 9502])->delete();
+        $this->db->table('diocese')->where('id', 9051)->delete();
+        $this->db->table('province')->where('id', 9006)->delete();
+
+        $this->db->table('province')->insert([
+            'id'         => 9006,
+            'name'       => 'Token Province',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('diocese')->insert([
+            'id'          => 9051,
+            'province_id' => 9006,
+            'name'        => 'Token Diocese',
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $activeToken = str_repeat('b', 32);
+        $inactiveToken = str_repeat('c', 32);
+
+        $this->db->table('parish')->insertBatch([
+            [
+                'id'           => 9501,
+                'diocese_id'   => 9051,
+                'name'         => 'Token Preselected Parish',
+                'parish_ueid'  => '5010-5010',
+                'city'         => 'Albany',
+                'state'        => 'New York',
+                'public_token' => $activeToken,
+                'is_active'    => 1,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'           => 9502,
+                'diocese_id'   => 9051,
+                'name'         => 'Token Inactive Parish',
+                'parish_ueid'  => '5020-5020',
+                'city'         => 'Troy',
+                'state'        => 'New York',
+                'public_token' => $inactiveToken,
+                'is_active'    => 0,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
+        ]);
+
+        $routes = Services::routes();
+        $routes->get('register', 'App\Controllers\Auth\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\Controllers\Auth\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\Shield\Controllers\LoginController::loginView', ['as' => 'login']);
+
+        $req = service('request');
+        $req->setMethod('get');
+        $req->setGlobal('get', ['parish' => $activeToken]);
+        $controller = new \App\Controllers\Auth\RegisterController();
+        $controller->initController($req, service('response'), service('logger'));
+        $html = $controller->registerView();
+
+        $this->assertIsString($html);
+        $this->assertStringContainsString('name="parish_id" value="9501"', $html);
+        $this->assertStringContainsString('Token Preselected Parish', $html);
+
+        $reqBad = service('request');
+        $reqBad->setMethod('get');
+        $reqBad->setGlobal('get', ['parish' => $inactiveToken]);
+        $controllerBad = new \App\Controllers\Auth\RegisterController();
+        $controllerBad->initController($reqBad, service('response'), service('logger'));
+        $htmlBad = $controllerBad->registerView();
+
+        $this->assertIsString($htmlBad);
+        $this->assertStringContainsString('name="parish_id" value=""', $htmlBad);
+        $this->assertStringNotContainsString('Token Inactive Parish', $htmlBad);
+    }
+
+    public function testSearchParishesEnforcesRateLimitAndDisabledRegistration(): void
+    {
+        $request = service('request');
+        $request->setMethod('get');
+        $request->setGlobal('get', ['q' => 'Saint']);
+
+        $key = 'reg_parish_search_rl_' . md5((string) $request->getIPAddress());
+        Services::cache()->save($key, 60, 60);
+
+        $controller = new \App\Controllers\Auth\RegisterController();
+        $controller->initController($request, service('response'), service('logger'));
+        $rateLimited = $controller->searchParishes();
+
+        $this->assertSame(429, $rateLimited->getStatusCode());
+        $this->assertNotEmpty($rateLimited->getHeaderLine('Retry-After'));
+        $rateBody = json_decode((string) $rateLimited->getBody(), true);
+        $this->assertFalse($rateBody['success']);
+        $this->assertSame('RATE_LIMITED', $rateBody['error']['code']);
+
+        Services::cache()->clean();
+        setting('Auth.allowRegistration', false);
+
+        try {
+            $controller2 = new \App\Controllers\Auth\RegisterController();
+            $controller2->initController($request, service('response'), service('logger'));
+            $disabled = $controller2->searchParishes();
+
+            $this->assertSame(403, $disabled->getStatusCode());
+            $disabledBody = json_decode((string) $disabled->getBody(), true);
+            $this->assertFalse($disabledBody['success']);
+            $this->assertSame('REGISTRATION_DISABLED', $disabledBody['error']['code']);
+        } finally {
+            setting('Auth.allowRegistration', true);
+        }
     }
 
     private function ensureUsersTable(): void
