@@ -1,0 +1,527 @@
+<?php
+
+namespace App\Database\Migrations;
+
+use CodeIgniter\Database\Migration;
+use RuntimeException;
+
+/**
+ * Aligns legacy Bethlehem + Central Pennsylvania diocesan records into
+ * the reunited Diocese of the Susquehanna (Canon I.10.6, eff. Jan 1, 2026)
+ * under Province III while preserving every parish.id and parish.parish_ueid.
+ */
+class AlignSusquehannaDioceseReunion extends Migration
+{
+    private const TARGET_ALIASES = [
+        'susquehanna',
+        'diocese of the susquehanna',
+        'episcopal diocese of the susquehanna',
+    ];
+
+    private const PREDECESSOR_ALIASES = [
+        'bethlehem',
+        'diocese of bethlehem',
+        'episcopal diocese of bethlehem',
+        'central pennsylvania',
+        'diocese of central pennsylvania',
+        'episcopal diocese of central pennsylvania',
+    ];
+
+    public function up()
+    {
+        if (! $this->db->tableExists('diocese') || ! $this->db->tableExists('province')) {
+            return;
+        }
+
+        $hasAliasNorm = $this->db->fieldExists('alias_norm', 'diocese');
+        $select = $hasAliasNorm ? 'id, province_id, name, alias_norm' : 'id, province_id, name';
+        $dioceses = $this->db->table('diocese')->select($select)->orderBy('id', 'ASC')->get()->getResultArray();
+
+        $target = null;
+        foreach ($dioceses as $row) {
+            $normName = $this->normalizeName((string) ($row['name'] ?? ''));
+            $normAlias = $hasAliasNorm ? $this->normalizeName((string) ($row['alias_norm'] ?? '')) : '';
+            if (in_array($normName, self::TARGET_ALIASES, true) || in_array($normAlias, self::TARGET_ALIASES, true)) {
+                $target = $row;
+                break;
+            }
+        }
+
+        $targetIdFound = $target !== null ? (int) $target['id'] : 0;
+        $predecessors = [];
+        foreach ($dioceses as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if ($id <= 0 || $id === $targetIdFound) {
+                continue;
+            }
+            $normName = $this->normalizeName((string) ($row['name'] ?? ''));
+            $normAlias = $hasAliasNorm ? $this->normalizeName((string) ($row['alias_norm'] ?? '')) : '';
+            if (in_array($normName, self::PREDECESSOR_ALIASES, true) || in_array($normAlias, self::PREDECESSOR_ALIASES, true)) {
+                $predecessors[] = $row;
+            }
+        }
+
+        if ($target === null && $predecessors === []) {
+            return;
+        }
+
+        $provinceId = $this->resolveProvinceThreeId($predecessors, $target);
+        if ($provinceId <= 0) {
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $hasCreatedAt = $this->db->fieldExists('created_at', 'diocese');
+        $hasUpdatedAt = $this->db->fieldExists('updated_at', 'diocese');
+
+        $this->db->transBegin();
+
+        try {
+            if ($target === null) {
+                $insert = [
+                    'province_id' => $provinceId,
+                    'name'        => 'Susquehanna',
+                ];
+                if ($hasAliasNorm) {
+                    $insert['alias_norm'] = 'susquehanna';
+                }
+                if ($hasCreatedAt) {
+                    $insert['created_at'] = $now;
+                }
+                if ($hasUpdatedAt) {
+                    $insert['updated_at'] = $now;
+                }
+
+                $this->db->table('diocese')->insert($insert);
+                $targetId = (int) $this->db->insertID();
+            } else {
+                $targetId = (int) $target['id'];
+                if ($hasAliasNorm) {
+                    $normName = $this->normalizeName((string) ($target['name'] ?? ''));
+                    $normAlias = $this->normalizeName((string) ($target['alias_norm'] ?? ''));
+                    if ($normAlias === '' || ($normName !== 'susquehanna' && $normAlias !== 'susquehanna')) {
+                        $update = ['alias_norm' => 'susquehanna'];
+                        if ($hasUpdatedAt) {
+                            $update['updated_at'] = $now;
+                        }
+                        $this->db->table('diocese')->where('id', $targetId)->update($update);
+                    }
+                }
+            }
+
+            if ($targetId <= 0) {
+                throw new RuntimeException('Unable to resolve target Susquehanna diocese ID.');
+            }
+
+            $this->ensureDioceseAlias($targetId, $now);
+
+            $predecessorIds = array_values(array_map(static fn(array $row): int => (int) $row['id'], $predecessors));
+            sort($predecessorIds);
+
+            if ($predecessorIds !== []) {
+                $this->reparentSimpleReferences($predecessorIds, $targetId);
+                $this->reparentPolymorphicReferences($predecessorIds, $targetId);
+                $this->reparentDioceseSettings($predecessorIds, $targetId);
+                $this->reparentDioceseAdminPrimary($predecessorIds, $targetId);
+                $this->reparentDeaneries($predecessorIds, $targetId);
+                $this->reparentDerivedMetrics($predecessorIds, $targetId);
+                $this->dissolveEmptyPredecessors($predecessorIds);
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Susquehanna diocese reunion transaction failed.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function down()
+    {
+        // Intentional no-op: dissolved predecessor dioceses cannot be safely split back automatically.
+    }
+
+    /**
+     * @param list<array<string, mixed>> $predecessors
+     * @param array<string, mixed>|null  $target
+     */
+    private function resolveProvinceThreeId(array $predecessors, ?array $target): int
+    {
+        $builder = $this->db->table('province')->select('id');
+        if ($this->db->fieldExists('province_number', 'province')) {
+            $builder->groupStart()
+                ->whereIn('province_number', ['III', '3'])
+                ->orWhere('LOWER(TRIM(name))', 'province iii')
+                ->groupEnd();
+        } else {
+            $builder->where('LOWER(TRIM(name))', 'province iii');
+        }
+
+        $row = $builder->orderBy('id', 'ASC')->get()->getRowArray();
+        if (is_array($row) && (int) ($row['id'] ?? 0) > 0) {
+            return (int) $row['id'];
+        }
+
+        if ($predecessors !== [] && (int) ($predecessors[0]['province_id'] ?? 0) > 0) {
+            return (int) $predecessors[0]['province_id'];
+        }
+
+        if ($target !== null && (int) ($target['province_id'] ?? 0) > 0) {
+            return (int) $target['province_id'];
+        }
+
+        return 0;
+    }
+
+    private function ensureDioceseAlias(int $targetId, string $now): void
+    {
+        if (! $this->db->tableExists('diocese_alias')) {
+            return;
+        }
+
+        $existing = $this->db->table('diocese_alias')
+            ->select('id')
+            ->where('diocese_id', $targetId)
+            ->groupStart()
+            ->where('alias_norm', 'susquehanna')
+            ->orWhere('LOWER(TRIM(alias))', 'susquehanna')
+            ->groupEnd()
+            ->get()
+            ->getRowArray();
+
+        if ($existing !== null) {
+            return;
+        }
+
+        $payload = [
+            'diocese_id' => $targetId,
+            'alias'      => 'Susquehanna',
+            'alias_norm' => 'susquehanna',
+        ];
+        if ($this->db->fieldExists('created_at', 'diocese_alias')) {
+            $payload['created_at'] = $now;
+        }
+        if ($this->db->fieldExists('updated_at', 'diocese_alias')) {
+            $payload['updated_at'] = $now;
+        }
+
+        $this->db->table('diocese_alias')->insert($payload);
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentSimpleReferences(array $predecessorIds, int $targetId): void
+    {
+        $targets = [
+            ['parish', 'diocese_id'],
+            ['profile', 'diocese_id'],
+            ['user_registration_requests', 'diocese_id'],
+            ['leadership_position', 'diocese_id'],
+            ['event', 'scope_diocese_id'],
+            ['event', 'organizer_diocese_id'],
+            ['event_calendar', 'diocese_id'],
+            ['followup_sequence', 'diocese_id'],
+            ['followup_template', 'diocese_id'],
+            ['liturgical_calendar_entries', 'owner_diocese_id'],
+            ['clergy_canonical_status', 'diocese_id'],
+            ['clergy_appointment_request', 'diocese_id'],
+            ['parish_report_signature', 'diocese_id'],
+            ['diocesan_sunday_service_metrics', 'diocese_id'],
+        ];
+
+        foreach ($targets as [$table, $column]) {
+            if ($this->db->tableExists($table) && $this->db->fieldExists($column, $table)) {
+                $this->db->table($table)
+                    ->whereIn($column, $predecessorIds)
+                    ->update([$column => $targetId]);
+            }
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentPolymorphicReferences(array $predecessorIds, int $targetId): void
+    {
+        foreach (['clergy_access_grant', 'clergy_transition_candidate'] as $table) {
+            if ($this->db->tableExists($table)
+                && $this->db->fieldExists('scope_type', $table)
+                && $this->db->fieldExists('scope_id', $table)
+            ) {
+                $this->db->table($table)
+                    ->where('scope_type', 'diocese')
+                    ->whereIn('scope_id', $predecessorIds)
+                    ->update(['scope_id' => $targetId]);
+            }
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentDioceseSettings(array $predecessorIds, int $targetId): void
+    {
+        if (! $this->db->tableExists('diocese_setting')
+            || ! $this->db->fieldExists('diocese_id', 'diocese_setting')
+            || ! $this->db->fieldExists('key', 'diocese_setting')
+        ) {
+            return;
+        }
+
+        $knownKeys = [];
+        $existingRows = $this->db->table('diocese_setting')
+            ->select('key')
+            ->where('diocese_id', $targetId)
+            ->get()
+            ->getResultArray();
+        foreach ($existingRows as $row) {
+            $knownKeys[(string) ($row['key'] ?? '')] = true;
+        }
+
+        $candidateRows = $this->db->table('diocese_setting')
+            ->select('id, diocese_id, key')
+            ->whereIn('diocese_id', $predecessorIds)
+            ->orderBy('diocese_id', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($candidateRows as $row) {
+            $key = (string) ($row['key'] ?? '');
+            if ($key === '' || isset($knownKeys[$key])) {
+                continue;
+            }
+
+            $this->db->table('diocese_setting')
+                ->where('id', (int) $row['id'])
+                ->update(['diocese_id' => $targetId]);
+            $knownKeys[$key] = true;
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentDioceseAdminPrimary(array $predecessorIds, int $targetId): void
+    {
+        if (! $this->db->tableExists('diocese_admin_primary')
+            || ! $this->db->fieldExists('diocese_id', 'diocese_admin_primary')
+        ) {
+            return;
+        }
+
+        $existing = $this->db->table('diocese_admin_primary')
+            ->select('id')
+            ->where('diocese_id', $targetId)
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if ($existing !== null) {
+            return;
+        }
+
+        $candidate = $this->db->table('diocese_admin_primary')
+            ->select('id')
+            ->whereIn('diocese_id', $predecessorIds)
+            ->orderBy('diocese_id', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if ($candidate !== null) {
+            $this->db->table('diocese_admin_primary')
+                ->where('id', (int) $candidate['id'])
+                ->update(['diocese_id' => $targetId]);
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentDeaneries(array $predecessorIds, int $targetId): void
+    {
+        if (! $this->db->tableExists('deanery') || ! $this->db->fieldExists('diocese_id', 'deanery')) {
+            return;
+        }
+
+        $hasCode = $this->db->fieldExists('code', 'deanery');
+        if (! $hasCode) {
+            $this->db->table('deanery')->whereIn('diocese_id', $predecessorIds)->update(['diocese_id' => $targetId]);
+            return;
+        }
+
+        $knownCodes = [];
+        $existingRows = $this->db->table('deanery')
+            ->select('code')
+            ->where('diocese_id', $targetId)
+            ->get()
+            ->getResultArray();
+        foreach ($existingRows as $row) {
+            $knownCodes[strtolower((string) ($row['code'] ?? ''))] = true;
+        }
+
+        $rows = $this->db->table('deanery')
+            ->select('id, diocese_id, code')
+            ->whereIn('diocese_id', $predecessorIds)
+            ->orderBy('diocese_id', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as $row) {
+            $id = (int) $row['id'];
+            $oldDioceseId = (int) $row['diocese_id'];
+            $code = (string) ($row['code'] ?? '');
+            $finalCode = $code;
+
+            if (isset($knownCodes[strtolower($finalCode)])) {
+                $suffix = '-d' . $oldDioceseId;
+                $finalCode = substr($code, 0, max(1, 64 - strlen($suffix))) . $suffix;
+                if (isset($knownCodes[strtolower($finalCode)])) {
+                    $idSuffix = '-' . $id;
+                    $finalCode = substr($finalCode, 0, max(1, 64 - strlen($idSuffix))) . $idSuffix;
+                }
+            }
+
+            $this->db->table('deanery')
+                ->where('id', $id)
+                ->update([
+                    'diocese_id' => $targetId,
+                    'code'       => $finalCode,
+                ]);
+            $knownCodes[strtolower($finalCode)] = true;
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function reparentDerivedMetrics(array $predecessorIds, int $targetId): void
+    {
+        $specs = [
+            ['diocesan_attendance_monthly', ['parish_id', 'period_month']],
+            ['diocesan_sunday_monthly_metrics', ['period_month']],
+            ['diocesan_sunday_weekly_metrics', ['period_start']],
+        ];
+
+        foreach ($specs as [$table, $keyCols]) {
+            if (! $this->db->tableExists($table) || ! $this->db->fieldExists('diocese_id', $table)) {
+                continue;
+            }
+
+            $allExist = true;
+            foreach ($keyCols as $col) {
+                if (! $this->db->fieldExists($col, $table)) {
+                    $allExist = false;
+                    break;
+                }
+            }
+            if (! $allExist) {
+                continue;
+            }
+
+            $makeKey = static function (array $row) use ($keyCols): string {
+                return implode('|', array_map(static fn(string $c): string => (string) ($row[$c] ?? ''), $keyCols));
+            };
+
+            $known = [];
+            $existingRows = $this->db->table($table)
+                ->select(implode(', ', $keyCols))
+                ->where('diocese_id', $targetId)
+                ->get()
+                ->getResultArray();
+            foreach ($existingRows as $row) {
+                $known[$makeKey($row)] = true;
+            }
+
+            $candidates = $this->db->table($table)
+                ->select('id, ' . implode(', ', $keyCols))
+                ->whereIn('diocese_id', $predecessorIds)
+                ->orderBy('diocese_id', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            foreach ($candidates as $row) {
+                $k = $makeKey($row);
+                if (! isset($known[$k])) {
+                    $this->db->table($table)
+                        ->where('id', (int) $row['id'])
+                        ->update(['diocese_id' => $targetId]);
+                    $known[$k] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     */
+    private function dissolveEmptyPredecessors(array $predecessorIds): void
+    {
+        $blockingChecks = [
+            ['parish', 'diocese_id'],
+            ['deanery', 'diocese_id'],
+            ['profile', 'diocese_id'],
+            ['leadership_position', 'diocese_id'],
+            ['event', 'scope_diocese_id'],
+            ['event', 'organizer_diocese_id'],
+            ['event_calendar', 'diocese_id'],
+            ['followup_sequence', 'diocese_id'],
+            ['followup_template', 'diocese_id'],
+            ['liturgical_calendar_entries', 'owner_diocese_id'],
+            ['user_registration_requests', 'diocese_id'],
+            ['clergy_canonical_status', 'diocese_id'],
+            ['clergy_appointment_request', 'diocese_id'],
+            ['parish_report_signature', 'diocese_id'],
+        ];
+
+        $cleanupTables = [
+            'diocese_setting',
+            'diocese_admin_primary',
+            'diocese_alias',
+            'diocesan_attendance_monthly',
+            'diocesan_sunday_monthly_metrics',
+            'diocesan_sunday_weekly_metrics',
+        ];
+
+        foreach ($predecessorIds as $oldId) {
+            $hasRemaining = false;
+            foreach ($blockingChecks as [$table, $column]) {
+                if ($this->db->tableExists($table) && $this->db->fieldExists($column, $table)) {
+                    $cnt = (int) $this->db->table($table)->where($column, $oldId)->countAllResults();
+                    if ($cnt > 0) {
+                        $hasRemaining = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($hasRemaining) {
+                continue;
+            }
+
+            foreach ($cleanupTables as $table) {
+                if ($this->db->tableExists($table) && $this->db->fieldExists('diocese_id', $table)) {
+                    $this->db->table($table)->where('diocese_id', $oldId)->delete();
+                }
+            }
+
+            $this->db->table('diocese')->where('id', $oldId)->delete();
+        }
+    }
+
+    private function normalizeName(string $value): string
+    {
+        $value = strtolower(trim($value));
+        $value = preg_replace('/[^a-z0-9]+/', ' ', $value) ?? $value;
+
+        return trim((string) (preg_replace('/\s+/', ' ', $value) ?? $value));
+    }
+}

@@ -1,6 +1,7 @@
 <?php
 
 use App\Commands\SyncUeidDirectory;
+use App\Database\Migrations\AlignSusquehannaDioceseReunion;
 use App\Services\DirectoryReadinessService;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -13,6 +14,13 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
 {
     private BaseConnection $connection;
     private string $tempCsvPath = '';
+    private string $lastReportPath = '';
+
+    /** @var list<string> */
+    private array $tempFiles = [];
+
+    /** @var list<string> */
+    private array $generatedReports = [];
 
     protected function setUp(): void
     {
@@ -69,10 +77,24 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             @unlink($this->tempCsvPath);
         }
 
-        $parish   = $this->connection->prefixTable('parish');
-        $diocese  = $this->connection->prefixTable('diocese');
-        $province = $this->connection->prefixTable('province');
+        foreach (array_unique($this->tempFiles) as $tempFile) {
+            if ($tempFile !== '' && is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+        }
 
+        foreach (array_unique($this->generatedReports) as $reportPath) {
+            if ($reportPath !== '' && is_file($reportPath)) {
+                @unlink($reportPath);
+            }
+        }
+
+        $dioceseSetting = $this->connection->prefixTable('diocese_setting');
+        $parish         = $this->connection->prefixTable('parish');
+        $diocese        = $this->connection->prefixTable('diocese');
+        $province       = $this->connection->prefixTable('province');
+
+        $this->connection->query("DROP TABLE IF EXISTS {$dioceseSetting}");
         $this->connection->query("DROP TABLE IF EXISTS {$parish}");
         $this->connection->query("DROP TABLE IF EXISTS {$diocese}");
         $this->connection->query("DROP TABLE IF EXISTS {$province}");
@@ -117,7 +139,13 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             }
         };
 
-        return (int) $cmd->run($params);
+        $exitCode = (int) $cmd->run($params);
+        $this->lastReportPath = $cmd->getLastReportPath();
+        if ($this->lastReportPath !== '') {
+            $this->generatedReports[] = $this->lastReportPath;
+        }
+
+        return $exitCode;
     }
 
     public function testSyncGeneratesUniqueTokensResolvesEuropeAliasAndIsIdempotent(): void
@@ -230,6 +258,223 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             'source' => $this->tempCsvPath,
         ]);
         $this->assertSame(1, $exitCode);
+    }
+
+    public function testDeactivateMissingDryRunAndApplyListsAffectedParishIdentifiersInReport(): void
+    {
+        $this->seedCanonicalParentDioceses();
+        $alabamaId = (int) $this->connection->table('diocese')->where('name', 'Alabama')->get()->getRowArray()['id'];
+        $now       = date('Y-m-d H:i:s');
+
+        $this->connection->table('parish')->insertBatch([
+            [
+                'name'              => 'Kept Parish',
+                'parish_ueid'       => '1111-2222',
+                'is_active'         => 1,
+                'diocese_id'        => $alabamaId,
+                'city'              => 'Montgomery',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+            [
+                'name'              => 'Missing UEID Parish',
+                'parish_ueid'       => '8888-7777',
+                'is_active'         => 1,
+                'diocese_id'        => $alabamaId,
+                'city'              => 'Mobile',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+            [
+                'name'              => 'Custom Non-UEID Parish',
+                'parish_ueid'       => null,
+                'is_active'         => 1,
+                'diocese_id'        => $alabamaId,
+                'city'              => 'Auburn',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+        ]);
+
+        $missingRow = $this->connection->table('parish')->where('parish_ueid', '8888-7777')->get()->getRowArray();
+        $this->assertIsArray($missingRow);
+        $missingId = (int) $missingRow['id'];
+        $expectedEntry = sprintf('8888-7777 (Missing UEID Parish) [id=%d]', $missingId);
+
+        $this->tempCsvPath = WRITEPATH . 'ueid_deactivate_' . uniqid('', true) . '.csv';
+        file_put_contents(
+            $this->tempCsvPath,
+            implode("\n", [
+                'ParishUEID,Diocese,Name,City,State,County',
+                '1111-2222,Alabama,"Kept Parish",Montgomery,Alabama,Montgomery',
+            ]) . "\n"
+        );
+
+        $dryExit = $this->runSyncCommand([
+            'source'             => $this->tempCsvPath,
+            'deactivate-missing' => null,
+        ]);
+        $this->assertSame(0, $dryExit);
+        $this->assertFileExists($this->lastReportPath);
+
+        $stillActive = $this->connection->table('parish')->where('id', $missingId)->get()->getRowArray();
+        $this->assertSame(1, (int) $stillActive['is_active']);
+
+        $dryReport = (string) file_get_contents($this->lastReportPath);
+        $this->assertStringContainsString('- Deactivate Missing: yes', $dryReport);
+        $this->assertStringContainsString('- Parishes Deactivated: 1', $dryReport);
+        $this->assertStringContainsString('## Parishes Deactivated (1)', $dryReport);
+        $this->assertStringContainsString($expectedEntry, $dryReport);
+        $this->assertStringNotContainsString('Kept Parish', $dryReport);
+        $this->assertStringNotContainsString('Custom Non-UEID Parish', $dryReport);
+
+        $applyExit = $this->runSyncCommand([
+            'source'             => $this->tempCsvPath,
+            'apply'              => null,
+            'deactivate-missing' => null,
+        ]);
+        $this->assertSame(0, $applyExit);
+        $this->assertFileExists($this->lastReportPath);
+
+        $deactivatedRow = $this->connection->table('parish')->where('id', $missingId)->get()->getRowArray();
+        $keptRow        = $this->connection->table('parish')->where('parish_ueid', '1111-2222')->get()->getRowArray();
+        $customRow      = $this->connection->table('parish')->where('name', 'Custom Non-UEID Parish')->get()->getRowArray();
+
+        $this->assertSame(0, (int) $deactivatedRow['is_active']);
+        $this->assertSame(1, (int) $keptRow['is_active']);
+        $this->assertSame(1, (int) $customRow['is_active']);
+
+        $applyReport = (string) file_get_contents($this->lastReportPath);
+        $this->assertStringContainsString('## Parishes Deactivated (1)', $applyReport);
+        $this->assertStringContainsString($expectedEntry, $applyReport);
+    }
+
+    public function testSusquehannaReunionMigrationAlignsPredecessorDiocesesAndUnblocksBundledSync(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insert([
+            'province_number' => 'III',
+            'name'            => 'Province III',
+            'sort_order'      => 3,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provIII, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Central Pennsylvania', 'alias_norm' => 'central pennsylvania', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $bethlehemId  = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+        $centralPaId  = (int) $this->connection->table('diocese')->where('name', 'Central Pennsylvania')->get()->getRowArray()['id'];
+
+        $this->connection->table('parish')->insertBatch([
+            [
+                'name'              => 'All Saints Church',
+                'parish_ueid'       => '7577-1931',
+                'is_active'         => 1,
+                'diocese_id'        => $centralPaId,
+                'city'              => 'Hanover',
+                'state'             => 'Pennsylvania',
+                'county'            => 'York',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+            [
+                'name'              => 'All Saints Episcopal Church',
+                'parish_ueid'       => '2777-3753',
+                'is_active'         => 1,
+                'diocese_id'        => $bethlehemId,
+                'city'              => 'Lehighton',
+                'state'             => 'Pennsylvania',
+                'county'            => 'Carbon',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+        ]);
+
+        $hanoverOriginalId   = (int) $this->connection->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['id'];
+        $lehightonOriginalId = (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['id'];
+
+        $dioceseSetting = $this->connection->prefixTable('diocese_setting');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$dioceseSetting} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            diocese_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NULL,
+            UNIQUE(diocese_id, key)
+        )");
+        $this->connection->table('diocese_setting')->insertBatch([
+            ['diocese_id' => $bethlehemId, 'key' => 'email.from_name', 'value' => 'Bethlehem Office'],
+            ['diocese_id' => $centralPaId, 'key' => 'email.from_name', 'value' => 'Central PA Office'],
+            ['diocese_id' => $bethlehemId, 'key' => 'custom.key', 'value' => 'Keep Me'],
+        ]);
+
+        $allBundled = json_decode((string) file_get_contents(ROOTPATH . 'docs/UEID.json'), true, 512, JSON_THROW_ON_ERROR);
+        $susquehannaRows = array_values(array_filter(
+            $allBundled,
+            static fn(array $row): bool => ($row['Diocese'] ?? '') === 'Susquehanna'
+        ));
+        $this->assertCount(117, $susquehannaRows);
+
+        $susquehannaJsonPath = WRITEPATH . 'ueid_susquehanna_' . uniqid('', true) . '.json';
+        $this->tempFiles[]   = $susquehannaJsonPath;
+        file_put_contents($susquehannaJsonPath, json_encode($susquehannaRows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
+        // Before the migration, bundled Susquehanna rows cannot resolve against the two legacy dioceses.
+        $preMigrationExit = $this->runSyncCommand(['source' => $susquehannaJsonPath]);
+        $this->assertSame(1, $preMigrationExit);
+
+        // Run the migration twice to verify idempotency.
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+        $migration->up();
+        $migration->up();
+
+        $susquehannaDiocese = $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray();
+        $this->assertIsArray($susquehannaDiocese);
+        $susquehannaId = (int) $susquehannaDiocese['id'];
+        $this->assertSame($provIII, (int) $susquehannaDiocese['province_id']);
+        $this->assertSame('susquehanna', $susquehannaDiocese['alias_norm']);
+
+        $this->assertSame(0, $this->connection->table('diocese')->whereIn('id', [$bethlehemId, $centralPaId])->countAllResults());
+
+        $hanoverMoved   = $this->connection->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray();
+        $lehightonMoved = $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray();
+        $this->assertSame($hanoverOriginalId, (int) $hanoverMoved['id']);
+        $this->assertSame($susquehannaId, (int) $hanoverMoved['diocese_id']);
+        $this->assertSame($lehightonOriginalId, (int) $lehightonMoved['id']);
+        $this->assertSame($susquehannaId, (int) $lehightonMoved['diocese_id']);
+
+        $migratedSettings = $this->connection->table('diocese_setting')->where('diocese_id', $susquehannaId)->get()->getResultArray();
+        $this->assertCount(2, $migratedSettings);
+        $this->assertSame(0, $this->connection->table('diocese_setting')->whereIn('diocese_id', [$bethlehemId, $centralPaId])->countAllResults());
+
+        // Dry-run and apply with all 117 bundled Susquehanna records must now succeed cleanly.
+        $dryExit = $this->runSyncCommand(['source' => $susquehannaJsonPath]);
+        $this->assertSame(0, $dryExit);
+
+        $applyExit = $this->runSyncCommand([
+            'source'            => $susquehannaJsonPath,
+            'apply'             => null,
+            'preserve-inactive' => null,
+        ]);
+        $this->assertSame(0, $applyExit);
+
+        $this->assertSame(117, $this->connection->table('parish')->where('diocese_id', $susquehannaId)->where('is_active', 1)->countAllResults());
+        $this->assertSame($hanoverOriginalId, (int) $this->connection->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['id']);
+        $this->assertSame($lehightonOriginalId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['id']);
     }
 
     public function testShippedUeidJsonParsesAndMatchesCsv(): void

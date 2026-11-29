@@ -11,7 +11,7 @@ This is the canonical go/no-go, deployment, validation, and rollback procedure f
 - Composer 2.10.3+ with verification keys configured on the deployment host.
 - PHP extensions: `intl`, `mbstring`, `mysqli`/`mysqlnd`, `gd`, `curl`, `dom`, `xml`, and `zip`.
 - Nginx or Apache document root set to `public/`.
-- The web-service account must own or have group write access to required `writable/` subdirectories. Do not use world-writable permissions.
+- The web-service account must own or have group write access to required `writable/` subdirectories. Do not use world-writable permissions. For `writable/backups`, keep backup archives owner-only (`0600`) and either assign directory ownership to the designated runtime account (`0700`, `EKKLESIA_BACKUP_OWNER`) or scope the directory to a dedicated, trusted service group (`0770`/`2770`, `EKKLESIA_BACKUP_GROUP`, preserved automatically by `fix-permissions.sh` across Composer runs).
 - `.env` must be created from `.env.example`; never deploy the example placeholders.
 
 Host-specific exception: when a shared-hosting control panel does not provide
@@ -348,7 +348,7 @@ Do not run `php spark config:check Email`; it prints resolved secrets.
 - [ ] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values.
 - [ ] Confirm staging and production keep `security.disableDeviceVerificationForTesting` absent or `0`/`false`, `CI_ENVIRONMENT = production`, and `app.baseURL` on `https://`; confirm the production log contains no critical `ProductionSecurityPosture` warning after boot.
 - [ ] Repeat the environment review with production-specific secrets and confirm no `CHANGE_ME` values remain.
-- [ ] Confirm production `.env` is untracked and writable directories have service-account ownership/group access without world-writable permissions.
+- [ ] Confirm production `.env` is untracked, writable directories have service-account ownership/group access without world-writable permissions, and `GET /health/ready` succeeds under the web-service identity (`writable.status = ready`).
 - [ ] Audit and remediate multiple family memberships where necessary.
 - [ ] Decide and document whether `families.enforceSingleFamilyMembership = 1`.
 
@@ -399,7 +399,7 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 
 ### Session 7 — Validate backups and isolated restoration
 
-- [ ] Run `sh build/backup_database.sh --check` and confirm connectivity and writable output.
+- [ ] Run `sh build/backup_database.sh --check` under the scheduled backup service identity and confirm connectivity and writable output (`writable/backups` or `backup.outputDir`).
 - [ ] Run `sh build/restore_database.sh --check` and confirm prerequisites.
 - [ ] Create a staging backup and record its reported filename.
 - [ ] Confirm the backup is non-empty, passes `gzip -t`, has a recorded checksum, and uses the intended retention settings.

@@ -65,6 +65,7 @@ The raw legacy TablePress export (`docs/UEID.md`) contained **6,752 rows across 
 
 When future General Conventions or diocesan agreements of union merge or rename dioceses:
 1. Ensure the target `diocese` row (and `diocese.alias_norm`) exists under the proper `province_id` in the database, reparent any `parish.diocese_id` and active references inside a single transaction, and clean up dissolved zero-parish `diocese` rows (along with any orphaned `diocese_setting` rows).
+   - **Existing installations upgrading to the Canon I.10.6 `Susquehanna` reunion**: run `php spark migrate --all` **before** running `php spark directory:sync-ueid`. The idempotent `AlignSusquehannaDioceseReunion` migration creates or aligns `Susquehanna` under Province III, reparents `Bethlehem` and `Central Pennsylvania` parishes and diocesan references while preserving every `parish.id` and `parish.parish_ueid`, and dissolves the empty predecessor rows.
 2. Update the `Diocese` column for the affected congregations in **both** `docs/UEID.csv` and `docs/UEID.json` while keeping every `ParishUEID` untouched.
 3. Run `php spark directory:sync-ueid` (dry-run), verify `writable/reports/ueid_directory_sync_*.md` shows zero errors, then apply with `php spark directory:sync-ueid --apply --preserve-inactive` and confirm `php spark directory:verify-readiness --strict`.
 
@@ -101,8 +102,12 @@ Do not treat these upstream TablePress artifacts as sync bugs unless intentional
 `App\Commands\SyncUeidDirectory` (`php spark directory:sync-ueid`) uses `ParishUEID` as the stable upsert key:
 
 ```bash
-# 1. Always dry-run first (defaults to docs/UEID.json, falling back to docs/UEID.csv)
+# 1. Always dry-run first (defaults to docs/UEID.json, falling back to docs/UEID.csv).
+#    Add --deactivate-missing here if you plan to deactivate missing UEID parishes so the
+#    report previews every affected parish under "Parishes Deactivated".
 php spark directory:sync-ueid
+# Optional deactivation preview:
+# php spark directory:sync-ueid --deactivate-missing --preserve-inactive
 
 # 2. Inspect the generated report
 ls -lt writable/reports/ueid_directory_sync_*.md | head -n 1
@@ -116,7 +121,7 @@ php spark directory:verify-readiness --strict
 
 **Important operational rules**:
 - Never pass `--default-province-id=1` in production unless you immediately reconcile newly created dioceses to their true provinces (`Provinces I–IX`).
-- Only pass `--deactivate-missing` after reviewing the dry-run report to ensure intentional non-UEID or custom parishes will not be unexpectedly deactivated (the flag only targets rows where `parish_ueid IS NOT NULL AND parish_ueid != ''`).
+- Only pass `--deactivate-missing` with `--apply` after first running a dry-run **with `--deactivate-missing`** and reviewing the `## Parishes Deactivated` section of the generated report (each row lists `parish_ueid`, name, and `id`) to ensure no active UEID parish will be unexpectedly deactivated. The flag only targets active rows where `parish_ueid IS NOT NULL AND parish_ueid != ''` (non-UEID custom parishes are never targeted).
 - Never use `mysqldump --replace` against a live database: `REPLACE INTO` deletes and re-inserts conflicting `parish_ueid` rows, changing `parish.id` or failing foreign-key checks. Use `build/parish_hierarchy_transfer.sh` only for fresh empty-destination cutovers (Path A in `docs/HOSTGATOR_DEPLOY.md` §4.1), and `directory:sync-ueid --apply` for live updates (Path B).
 
 ### B. Refreshing `docs/UEID.csv` & `docs/UEID.json` from Upstream
