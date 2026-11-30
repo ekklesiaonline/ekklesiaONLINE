@@ -163,6 +163,108 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         // status transition and audit assertions above.
     }
 
+    public function testCompleteSubmitPreservesElevatedAdminScopeWhileAffiliatingParish(): void
+    {
+        [$userId, $provinceId, $dioceseId, $parishId] = $this->seedRegistrationContext();
+        $adminProvinceId = $this->insertProvince('Completion Admin Province', 'P-CADMIN');
+
+        $profileTable = $this->resolveTableName('profile');
+        $this->db->table($profileTable)->where('user_id', $userId)->update([
+            'province_id' => $adminProvinceId,
+            'diocese_id' => null,
+            'parish_id' => null,
+        ]);
+        $this->db->table($this->resolveTableName('auth_groups_users'))->insert([
+            'user_id' => $userId,
+            'group' => 'provinceadmin',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->injectAuthUser($userId, ['member', 'provinceadmin']);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $postData = [
+            'first_name' => 'Province',
+            'last_name' => 'Admin',
+            'phone_country_code' => '+1',
+            'phone' => '4155552671',
+            'province_id' => $provinceId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishId,
+        ];
+        $request->setGlobal('post', $postData);
+        $request->setGlobal('request', $postData);
+
+        $controller = new \MemberPortal\Controllers\ProfileOnboarding();
+        $controller->initController($request, service('response'), service('logger'));
+        $result = $controller->completeSubmit();
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result);
+
+        $profile = $this->db->table($profileTable)->where('user_id', $userId)->get()->getRowArray();
+        $this->assertNotNull($profile);
+        $this->assertSame($adminProvinceId, (int) ($profile['province_id'] ?? 0));
+        $this->assertSame(0, (int) ($profile['diocese_id'] ?? 0));
+        $this->assertSame($parishId, (int) ($profile['parish_id'] ?? 0));
+
+        $registration = $this->db->table($this->resolveTableName('user_registration_request'))
+            ->where('user_id', $userId)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('approved', (string) ($registration['status'] ?? ''));
+    }
+
+    public function testJoinParishSubmitPreservesElevatedAdminScopeWhileAffiliatingParish(): void
+    {
+        [$userId, $provinceId, $dioceseId, $parishId] = $this->seedRegistrationContext();
+        $adminProvinceId = $this->insertProvince('Admin Home Province', 'P-ADMIN');
+
+        $profileTable = $this->resolveTableName('profile');
+        $this->db->table($profileTable)->where('user_id', $userId)->update([
+            'province_id' => $adminProvinceId,
+            'diocese_id' => null,
+            'parish_id' => null,
+        ]);
+        $this->db->table($this->resolveTableName('auth_groups_users'))->insert([
+            'user_id' => $userId,
+            'group' => 'provinceadmin',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->injectAuthUser($userId, ['member', 'provinceadmin']);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $postData = [
+            'first_name' => 'Province',
+            'last_name' => 'Admin',
+            'phone_country_code' => '+1',
+            'phone' => '4155552671',
+            'province_id' => $provinceId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishId,
+        ];
+        $request->setGlobal('post', $postData);
+        $request->setGlobal('request', $postData);
+
+        $controller = new \MemberPortal\Controllers\ProfileOnboarding();
+        $controller->initController($request, service('response'), service('logger'));
+        $result = $controller->joinParishSubmit();
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result);
+
+        $profile = $this->db->table($profileTable)->where('user_id', $userId)->get()->getRowArray();
+        $this->assertNotNull($profile);
+        $this->assertSame($adminProvinceId, (int) ($profile['province_id'] ?? 0));
+        $this->assertSame(0, (int) ($profile['diocese_id'] ?? 0));
+        $this->assertSame($parishId, (int) ($profile['parish_id'] ?? 0));
+
+        $registration = $this->db->table($this->resolveTableName('user_registration_request'))
+            ->where('user_id', $userId)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('approved', (string) ($registration['status'] ?? ''));
+    }
+
     public function testRegisterEventMapsPostedParishToDerivedScopeAndRequestRow(): void
     {
         $eventsContent = file_get_contents(APPPATH . 'Config/Events.php');
@@ -310,10 +412,10 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         $this->db->table($identitiesTable)->insert($identity);
     }
 
-    private function injectAuthUser(int $userId): void
+    private function injectAuthUser(int $userId, array $groupsForTest = ['member']): void
     {
-        $fakeUser = new class($userId) extends User {
-            public function __construct(private int $userIdForTest)
+        $fakeUser = new class($userId, $groupsForTest) extends User {
+            public function __construct(private int $userIdForTest, private array $groups)
             {
                 parent::__construct([
                     'id' => $userIdForTest,
@@ -329,7 +431,7 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
 
             public function inGroup(string ...$groups): bool
             {
-                return in_array('member', $groups, true);
+                return array_intersect($groups, $this->groups) !== [];
             }
         };
 
@@ -572,18 +674,20 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
 
     private function ensureAuditLogsTable(): void
     {
-        $table = $this->createTableName('parish_role_audit_logs');
-        if (!$this->tableExists('parish_role_audit_logs')) {
-            $this->db->query('CREATE TABLE IF NOT EXISTS ' . $table . ' (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                parish_id INTEGER NULL,
-                actor_user_id INTEGER NOT NULL,
-                target_user_id INTEGER NOT NULL,
-                action TEXT NOT NULL,
-                role TEXT NULL,
-                details TEXT NULL,
-                created_at TEXT NULL
-            )');
+        foreach (['parish_role_audit_logs', 'parish_role_audit_log'] as $baseTable) {
+            $table = $this->createTableName($baseTable);
+            if (!$this->tableExists($baseTable)) {
+                $this->db->query('CREATE TABLE IF NOT EXISTS ' . $table . ' (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    parish_id INTEGER NULL,
+                    actor_user_id INTEGER NOT NULL,
+                    target_user_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    role TEXT NULL,
+                    details TEXT NULL,
+                    created_at TEXT NULL
+                )');
+            }
         }
     }
 
@@ -655,14 +759,14 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         }
     }
 
-    private function insertProvince(): int
+    private function insertProvince(string $name = 'Test Province', string $provinceNumber = 'P-1'): int
     {
         $provinceTable = $this->resolveTableName('province');
         $columns = array_map('strtolower', $this->db->getFieldNames($provinceTable));
 
         $payload = [
-            'name' => 'Test Province',
-            'province_number' => 'P-1',
+            'name' => $name,
+            'province_number' => $provinceNumber,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ];

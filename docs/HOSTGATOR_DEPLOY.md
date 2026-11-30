@@ -97,7 +97,7 @@ git worktree remove --force "$BUILD_DIR"
    private `~/ekklesia/` root, excluding `.env`, tests, runtime logs/sessions,
    backups, reports, uploads, and local dev artifacts; and
 2. only `public/` contents to `~/public_html/` (preserving `.well-known/`,
-   `cgi-bin/`, and cPanel MultiPHP INI Editor's `php.ini`).
+   `cgi-bin/`, `.maintenance.flag`, and cPanel MultiPHP INI Editor's `php.ini`).
 
 While syncing, `hostgator_sync.sh` injects:
 
@@ -117,14 +117,19 @@ timestamped snapshot of the current code root (excluding `.env` and `writable/`)
 and public docroot so code-only rollback (§7) can restore an exact matched pair:
 
 ```bash
-ssh zhvdeqte@sh00162.hostgator.com '
-  STAMP=$(date +%Y%m%d-%H%M%S)
-  mkdir -p ~/release-backups
-  tar --exclude=".env" --exclude="writable" -czf ~/release-backups/ekklesia-${STAMP}.tar.gz -C ~ ekklesia
-  tar -czf ~/release-backups/public_html-${STAMP}.tar.gz -C ~ public_html
-  chmod 600 ~/release-backups/*-${STAMP}.tar.gz
-  ls -lh ~/release-backups/*-${STAMP}.tar.gz
-'
+ssh zhvdeqte@sh00162.hostgator.com <<'EOF'
+set -eu
+STAMP=$(date +%Y%m%d-%H%M%S)
+mkdir -p "$HOME/release-backups"
+APP_TAR="$HOME/release-backups/ekklesia-${STAMP}.tar.gz"
+PUB_TAR="$HOME/release-backups/public_html-${STAMP}.tar.gz"
+trap 'rm -f "$APP_TAR" "$PUB_TAR"' EXIT
+tar --exclude=".env" --exclude="writable" -czf "$APP_TAR" -C "$HOME" ekklesia
+tar -czf "$PUB_TAR" -C "$HOME" public_html
+chmod 600 "$APP_TAR" "$PUB_TAR"
+trap - EXIT
+ls -lh "$APP_TAR" "$PUB_TAR"
+EOF
 ```
 
 Prune old `~/release-backups/*.tar.gz` archives periodically to stay within shared
@@ -149,10 +154,17 @@ code and migrating, and disable it only after post-deploy checks pass:
     `login`, `logout`, `auth/a/*`, `auth/set-password`, `assets/*`, and
     `system/settings`, and allows signed-in `system.admin` users through while
     returning HTTP 503 (`errors/maintenance` or JSON for AJAX) to everyone else.
-- **Hard edge fallback (optional during large file syncs):** temporarily place a
-  `503` rewrite guard at the top of `~/public_html/.htaccess` (excluding
-  `^health$`) if you must block PHP entrypoints completely while files are in
-  flight, then remove it after `hostgator_sync.sh` finishes.
+- **Hard edge fallback (optional during large file syncs):** `public/.htaccess`
+  ships with a built-in `503` rewrite guard triggered by the sentinel file
+  `~/public_html/.maintenance.flag` (exempting `/health`), and
+  `build/hostgator_sync.sh` preserves `.maintenance.flag` across syncs (even
+  with `--delete-public`) so replacing `.htaccess` never lifts the guard
+  early. Touch `~/public_html/.maintenance.flag` before syncing, and remove it
+  (`rm -f ~/public_html/.maintenance.flag`) **only after** `hostgator_sync.sh`,
+  the guarded database release (§2.4), and post-deploy readiness checks succeed.
+  On a first deploy from an older `.htaccess` that does not yet contain the
+  sentinel rule, rely on application maintenance mode (`maintenance.enabled = 1`)
+  as the primary gate.
 
 ### 2.4 Environment setup and guarded database release
 
@@ -400,8 +412,11 @@ path `/opt/cpanel/ea-php85/root/usr/bin/php`.
 
 `fix-permissions.sh` sets `writable/cache`, `writable/logs`, `writable/session`,
 `writable/uploads`, `writable/debugbar`, and `writable/reports` to `775/664` and
-keeps `writable/backups` strictly owner-only (`700/600`) because backups and
-hierarchy exports contain PII and restricted tax IDs.
+defaults `writable/backups` to strictly owner-only (`700/600`) because backups
+and hierarchy exports contain PII and restricted tax IDs. On multi-account
+deployments that use a dedicated trusted service group (`0770`/`2770`) or pass
+`EKKLESIA_BACKUP_OWNER` / `EKKLESIA_BACKUP_GROUP`, `fix-permissions.sh`
+preserves that access across Composer runs while keeping backup files `0600`.
 
 On HostGator, PHP (`lsapi`) runs as the account user (`zhvdeqte`), so
 owner-write is sufficient and `writable/backups` must **never** be group- or

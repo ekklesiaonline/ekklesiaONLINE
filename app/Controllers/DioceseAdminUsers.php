@@ -36,10 +36,10 @@ class DioceseAdminUsers extends BaseController
             ->join('auth_identities ai', 'ai.user_id = agu.user_id AND ai.type = "email_password"', 'left')
             ->where('agu.group', 'dioceseadmin')
             ->where('p.diocese_id', $scope['diocese_id'])
-            ->when($search !== '', static fn ($query) => $query->groupStart()->like('p.first_name', $search)->orLike('p.last_name', $search)->orLike('ai.secret', $search)->groupEnd())
-            ->when($status === 'active', static fn ($query) => $query->where('u.active', 1))
-            ->when($status === 'disabled', static fn ($query) => $query->where('u.active', 0))
-            ->when($status === 'pending', static fn ($query) => $query->where('u.active', 1)->where('ai.force_reset', 1))
+            ->when($search !== '', static fn($query) => $query->groupStart()->like('p.first_name', $search)->orLike('p.last_name', $search)->orLike('ai.secret', $search)->groupEnd())
+            ->when($status === 'active', static fn($query) => $query->where('u.active', 1))
+            ->when($status === 'disabled', static fn($query) => $query->where('u.active', 0))
+            ->when($status === 'pending', static fn($query) => $query->where('u.active', 1)->where('ai.force_reset', 1))
             ->orderBy('p.last_name', 'ASC')
             ->orderBy('p.first_name', 'ASC');
 
@@ -102,7 +102,7 @@ class DioceseAdminUsers extends BaseController
             );
 
             $primaryModel = model('DioceseAdminPrimaryModel');
-            if ($primaryModel->getByDiocese($scope['diocese_id']) === null && ! $primaryModel->setPrimary($scope['diocese_id'], $createdId, (int) auth()->id())) {
+            if ($primaryModel->getByDiocese($scope['diocese_id']) === null && ! $primaryModel->setPrimary($scope['diocese_id'], $createdId, (int) auth()->id(), false)) {
                 throw new \RuntimeException('Failed to set diocese primary admin');
             }
 
@@ -328,12 +328,17 @@ class DioceseAdminUsers extends BaseController
             return $this->forbiddenResponse(lang('App.errorForbidden'));
         }
 
+        $userId    = (int) auth()->id();
         $dioceseId = $this->resolveDiocesanScopeId();
         if ($dioceseId <= 0) {
             return $this->forbiddenResponse(lang('Diocesan.accountDiocesanScopeFailed'));
         }
 
-        return ['user_id' => (int) auth()->id(), 'diocese_id' => $dioceseId];
+        if (! $this->isPrimaryDioceseUser($userId, $dioceseId)) {
+            return $this->forbiddenResponse(lang('App.errorForbidden'));
+        }
+
+        return ['user_id' => $userId, 'diocese_id' => $dioceseId];
     }
 
     private function targetIsInDiocese(int $userId, int $dioceseId): bool

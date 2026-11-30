@@ -29,10 +29,10 @@ class DioceseParishAdmins extends BaseController
             ->join('parish_admin_primary pap', 'pap.user_id = agu.user_id', 'left')
             ->where('agu.group', 'parishadmin')
             ->where('c.diocese_id', $scope['diocese_id'])
-            ->when($search !== '', static fn ($query) => $query->groupStart()->like('p.first_name', $search)->orLike('p.last_name', $search)->orLike('ai.secret', $search)->groupEnd())
-            ->when($status === 'active', static fn ($query) => $query->where('u.active', 1))
-            ->when($status === 'disabled', static fn ($query) => $query->where('u.active', 0))
-            ->when($status === 'pending', static fn ($query) => $query->where('u.active', 1)->where('ai.force_reset', 1))
+            ->when($search !== '', static fn($query) => $query->groupStart()->like('p.first_name', $search)->orLike('p.last_name', $search)->orLike('ai.secret', $search)->groupEnd())
+            ->when($status === 'active', static fn($query) => $query->where('u.active', 1))
+            ->when($status === 'disabled', static fn($query) => $query->where('u.active', 0))
+            ->when($status === 'pending', static fn($query) => $query->where('u.active', 1)->where('ai.force_reset', 1))
             ->orderBy('c.name', 'ASC')
             ->orderBy('p.last_name', 'ASC')
             ->orderBy('p.first_name', 'ASC');
@@ -371,12 +371,24 @@ class DioceseParishAdmins extends BaseController
             return $this->forbiddenResponse(lang('App.errorForbidden'));
         }
 
+        $userId    = (int) auth()->id();
         $dioceseId = $this->resolveDiocesanScopeId();
         if ($dioceseId <= 0) {
             return $this->forbiddenResponse(lang('Diocesan.accountDiocesanScopeFailed'));
         }
 
-        return ['user_id' => (int) auth()->id(), 'diocese_id' => $dioceseId];
+        if (! $this->isPrimaryDioceseUser($userId, $dioceseId)) {
+            return $this->forbiddenResponse(lang('App.errorForbidden'));
+        }
+
+        return ['user_id' => $userId, 'diocese_id' => $dioceseId];
+    }
+
+    private function isPrimaryDioceseUser(int $userId, int $dioceseId): bool
+    {
+        $primary = model('DioceseAdminPrimaryModel')->getByDiocese($dioceseId);
+
+        return $primary && (int) $primary['user_id'] === $userId;
     }
 
     /**
@@ -402,5 +414,4 @@ class DioceseParishAdmins extends BaseController
             ->get()
             ->getRow() !== null;
     }
-
 }

@@ -11,6 +11,13 @@ Options -Indexes
 	Options +FollowSymlinks
 	RewriteEngine On
 
+	# Hard edge maintenance guard: touch public_html/.maintenance.flag during
+	# deploys to return HTTP 503 for all requests except /health without
+	# editing .htaccess (which hostgator_sync.sh replaces on every sync).
+	RewriteCond %{DOCUMENT_ROOT}/.maintenance.flag -f
+	RewriteCond %{REQUEST_URI} !^/health/?$ [NC]
+	RewriteRule ^ - [R=503,L]
+
 	# If you installed CodeIgniter in a subfolder, you will need to
 	# change the following line to match the subfolder you need.
 	# http://httpd.apache.org/docs/current/mod/mod_rewrite.html#rewritebase
@@ -60,6 +67,16 @@ Options -Indexes
 		Deny from all
 	</IfModule>
 </FilesMatch>
+
+<Files ".maintenance.flag">
+	<IfModule mod_authz_core.c>
+		Require all denied
+	</IfModule>
+	<IfModule !mod_authz_core.c>
+		Order allow,deny
+		Deny from all
+	</IfModule>
+</Files>
 
 # Disable server signature start
 ServerSignature Off

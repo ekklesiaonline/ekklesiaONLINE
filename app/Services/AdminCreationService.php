@@ -19,7 +19,8 @@ class AdminCreationService
         string $lastName,
         ?string $phone,
         ?int $provinceId,
-        ?int $dioceseId
+        ?int $dioceseId,
+        bool $sendInvitation = true
     ): int {
         if (!$this->isSupportedGroup($group)) {
             throw new \RuntimeException('Unsupported admin group');
@@ -101,18 +102,27 @@ class AdminCreationService
             throw $e;
         }
 
-        // Send the invitation email only after the DB transaction commits,
-        // so a failure to send does not leave a partially-created account.
-        try {
-            (new AdminInvitationService())->send($email, (int) $created->id);
-        } catch (\Throwable $e) {
-            log_message('error', 'Admin invitation email failed for user {user_id}: {message}', [
-                'user_id' => (int) $created->id,
-                'message' => $e->getMessage(),
-            ]);
+        if ($sendInvitation) {
+            $this->sendInvitation($email, (int) $created->id);
         }
 
         return (int) $created->id;
+    }
+
+    /**
+     * Send the invitation without failing account creation when mail delivery fails.
+     * Callers with an outer transaction must invoke this only after that outer commit.
+     */
+    public function sendInvitation(string $email, int $userId): void
+    {
+        try {
+            (new AdminInvitationService())->send($email, $userId);
+        } catch (\Throwable $e) {
+            log_message('error', 'Admin invitation email failed for user {user_id}: {message}', [
+                'user_id' => $userId,
+                'message' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

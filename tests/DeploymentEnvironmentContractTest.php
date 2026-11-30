@@ -182,6 +182,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('.well-known/', $rsyncLines[1]);
             $this->assertStringContainsString('cgi-bin/', $rsyncLines[1]);
             $this->assertStringContainsString('php.ini', $rsyncLines[1]);
+            $this->assertStringContainsString('.maintenance.flag', $rsyncLines[1]);
             $this->assertStringContainsString(
                 'SetEnv EKKLESIA_APP_ROOT /home/cptest/ekklesia',
                 (string) file_get_contents($htaccessCapture),
@@ -208,6 +209,9 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
     public function testPublicWebConfigsHardenWwwRedirectIniExposureAndPhp85Directives(): void
     {
         $htaccess = (string) file_get_contents(ROOTPATH . 'public/.htaccess');
+        $this->assertStringContainsString('RewriteCond %{DOCUMENT_ROOT}/.maintenance.flag -f', $htaccess);
+        $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/health/?$ [NC]', $htaccess);
+        $this->assertStringContainsString('RewriteRule ^ - [R=503,L]', $htaccess);
         $this->assertStringContainsString('RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]', $htaccess);
         $this->assertStringContainsString('<FilesMatch "(^\.user\.ini$|^php\.ini$|\.(env|bak|sql|gz|log)$)">', $htaccess);
         $this->assertStringContainsString('Require all denied', $htaccess);
@@ -223,8 +227,81 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         $script = (string) file_get_contents(ROOTPATH . 'fix-permissions.sh');
         $this->assertStringContainsString('mkdir -p writable/backups', $script);
         $this->assertStringContainsString('mkdir -p writable/reports', $script);
-        $this->assertStringContainsString('find writable/backups -type d -exec chmod 700 {} \;', $script);
-        $this->assertStringContainsString('find writable/backups -type f -exec chmod 600 {} \;', $script);
+
+        $runInTempDir = function (callable $prepare, array $env = []): string {
+            $dir = sys_get_temp_dir() . '/ekk-perms-' . bin2hex(random_bytes(4));
+            mkdir($dir, 0777, true);
+            copy(ROOTPATH . 'fix-permissions.sh', $dir . '/fix-permissions.sh');
+            $prepare($dir);
+
+            $prefix = '';
+            foreach ($env as $key => $val) {
+                $prefix .= $key . '=' . escapeshellarg($val) . ' ';
+            }
+
+            $cmd = sprintf('cd %s && %sbash fix-permissions.sh 2>&1', escapeshellarg($dir), $prefix);
+            exec($cmd, $output, $exitCode);
+            $this->assertSame(0, $exitCode, implode("\n", $output));
+
+            return $dir;
+        };
+
+        // 1. Default run creates directories and sets writable/backups to 0700 and files to 0600.
+        $defaultDir = $runInTempDir(static function (string $dir): void {
+            mkdir($dir . '/writable/backups', 0755, true);
+            file_put_contents($dir . '/writable/backups/sample.sql.gz', 'dump');
+            chmod($dir . '/writable/backups/sample.sql.gz', 0644);
+        });
+        try {
+            $this->assertDirectoryExists($defaultDir . '/writable/reports');
+            $this->assertSame(0700, fileperms($defaultDir . '/writable/backups') & 0777);
+            $this->assertSame(0600, fileperms($defaultDir . '/writable/backups/index.html') & 0777);
+            $this->assertSame(0600, fileperms($defaultDir . '/writable/backups/sample.sql.gz') & 0777);
+        } finally {
+            $this->removeDirectory($defaultDir);
+        }
+
+        // 2. World-readable 0775 is tightened back to 0700.
+        $worldDir = $runInTempDir(static function (string $dir): void {
+            mkdir($dir . '/writable/backups', 0755, true);
+            chmod($dir . '/writable/backups', 0775);
+        });
+        try {
+            $this->assertSame(0700, fileperms($worldDir . '/writable/backups') & 0777);
+        } finally {
+            $this->removeDirectory($worldDir);
+        }
+
+        // 3. Dedicated trusted-group 0770 mode is preserved while files stay 0600.
+        $groupDir = $runInTempDir(static function (string $dir): void {
+            mkdir($dir . '/writable/backups', 0755, true);
+            chmod($dir . '/writable/backups', 0770);
+            file_put_contents($dir . '/writable/backups/nightly.sql.gz', 'dump');
+            chmod($dir . '/writable/backups/nightly.sql.gz', 0644);
+        });
+        try {
+            $this->assertSame(0770, fileperms($groupDir . '/writable/backups') & 0777);
+            $this->assertSame(0600, fileperms($groupDir . '/writable/backups/nightly.sql.gz') & 0777);
+            $this->assertSame(0600, fileperms($groupDir . '/writable/backups/index.html') & 0777);
+        } finally {
+            $this->removeDirectory($groupDir);
+        }
+
+        // 4. EKKLESIA_BACKUP_GROUP explicitly configures 0770 directory and 0600 files.
+        $primaryGroup = trim((string) shell_exec('id -gn'));
+        $this->assertNotSame('', $primaryGroup);
+        $envGroupDir = $runInTempDir(static function (string $dir): void {
+            mkdir($dir . '/writable/backups', 0755, true);
+            file_put_contents($dir . '/writable/backups/env.sql.gz', 'dump');
+            chmod($dir . '/writable/backups/env.sql.gz', 0644);
+        }, ['EKKLESIA_BACKUP_GROUP' => $primaryGroup]);
+        try {
+            $this->assertSame(0770, fileperms($envGroupDir . '/writable/backups') & 0777);
+            $this->assertSame(0600, fileperms($envGroupDir . '/writable/backups/env.sql.gz') & 0777);
+            $this->assertSame(0600, fileperms($envGroupDir . '/writable/backups/index.html') & 0777);
+        } finally {
+            $this->removeDirectory($envGroupDir);
+        }
     }
 
     public function testSparkVersionGateExitsNonZeroOnUnsupportedPhp(): void

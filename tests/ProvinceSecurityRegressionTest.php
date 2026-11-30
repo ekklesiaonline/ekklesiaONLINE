@@ -200,4 +200,12 @@ final class ProvinceSecurityRegressionTest extends CIUnitTestCase
         $this->assertStringContainsString("'phone' => 'permit_empty|max_length[50]'", $controller);
         $this->assertStringContainsString("'address' => 'permit_empty|max_length[500]'", $controller);
     }
+
+    public function testSystemAdminReassignmentReconcilesStalePrimaryScopes(): void
+    {
+        $controller = file_get_contents(APPPATH . 'Controllers/SystemAdminUsers.php');
+
+        $this->assertIsString($controller);
+        $this->assertStringContainsString('reconcileScopePrimaryAssignments(', $controller);
+    }
 }

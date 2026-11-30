@@ -175,11 +175,19 @@ class SystemAdminUserService
         return $this->primaryModelFor($scope)?->getByUser($userId) !== null;
     }
 
-    public function setScopePrimary(string $scope, int $scopeId, int $userId, ?int $actorId): bool
+    public function setScopePrimary(string $scope, int $scopeId, int $userId, ?int $actorId, bool $replaceExisting = true): bool
     {
         $model = $this->primaryModelFor($scope);
 
-        return $model !== null && $model->setPrimary($scopeId, $userId, $actorId);
+        if ($model === null) {
+            return false;
+        }
+
+        if ($scope === 'parish') {
+            return $model->setPrimary($scopeId, $userId, $actorId);
+        }
+
+        return $model->setPrimary($scopeId, $userId, $actorId, $replaceExisting);
     }
 
     /**
@@ -205,6 +213,154 @@ class SystemAdminUserService
     // ------------------------------------------------------------------
     // Writes
     // ------------------------------------------------------------------
+
+    /**
+     * Remove any province/diocese primary-admin assignments that no longer match
+     * the user's updated role group or scope, and revoke their primary-scoped
+     * permissions when no primary assignment remains for that tier.
+     *
+     * Intended to run inside a caller-managed transaction.
+     *
+     * @return array{province: list<int>, diocese: list<int>}
+     */
+    public function reconcileScopePrimaryAssignments(int $userId, string $newGroup, int $newProvinceId, int $newDioceseId): array
+    {
+        $cleared = ['province' => [], 'diocese' => []];
+
+        $tierSpecs = [
+            'province' => [
+                'table'       => 'province_admin_primary',
+                'column'      => 'province_id',
+                'group'       => 'provinceadmin',
+                'targetScope' => $newProvinceId,
+                'permissions' => [
+                    'province.primary',
+                    'province.admin.create',
+                    'province.admin.update',
+                    'province.admin.delete',
+                    'province.admin.reset_password',
+                ],
+            ],
+            'diocese' => [
+                'table'       => 'diocese_admin_primary',
+                'column'      => 'diocese_id',
+                'group'       => 'dioceseadmin',
+                'targetScope' => $newDioceseId,
+                'permissions' => [
+                    'diocese.primary',
+                    'diocese.admin.create',
+                    'diocese.admin.update',
+                    'diocese.admin.delete',
+                    'diocese.admin.reset_password',
+                ],
+            ],
+        ];
+
+        $hasPermsTable = $this->db->tableExists('auth_permissions_users');
+
+        $this->lockUserRowForUpdate($userId);
+
+        foreach ($tierSpecs as $tier => $spec) {
+            if (! $this->db->tableExists($spec['table'])) {
+                continue;
+            }
+
+            $rows = $this->primaryRowsForUserForUpdate($spec['table'], $spec['column'], $userId);
+
+            if ($rows === []) {
+                if ($hasPermsTable) {
+                    $this->db->table('auth_permissions_users')
+                        ->where('user_id', $userId)
+                        ->whereIn('permission', $spec['permissions'])
+                        ->delete();
+                }
+                continue;
+            }
+
+            $staleRows = [];
+            foreach ($rows as $row) {
+                $scopeId = (int) ($row[$spec['column']] ?? 0);
+                if ($newGroup !== $spec['group'] || $scopeId !== $spec['targetScope']) {
+                    $staleRows[] = [
+                        'id'       => (int) ($row['id'] ?? 0),
+                        'scope_id' => $scopeId,
+                    ];
+                }
+            }
+
+            if ($staleRows === []) {
+                continue;
+            }
+
+            foreach ($staleRows as $staleRow) {
+                // Re-check user_id at delete time so a primary row reassigned to another user
+                // (setPrimary keeps the row ID) after the read above is never deleted.
+                $this->db->table($spec['table'])
+                    ->where('id', $staleRow['id'])
+                    ->where('user_id', $userId)
+                    ->delete();
+
+                if ($this->db->affectedRows() > 0 && $staleRow['scope_id'] > 0) {
+                    $cleared[$tier][] = $staleRow['scope_id'];
+                }
+            }
+
+            if ($hasPermsTable) {
+                $stillPrimary = $this->db->table($spec['table'])
+                    ->where('user_id', $userId)
+                    ->countAllResults() > 0;
+
+                if (! $stillPrimary) {
+                    $this->db->table('auth_permissions_users')
+                        ->where('user_id', $userId)
+                        ->whereIn('permission', $spec['permissions'])
+                        ->delete();
+                }
+            }
+        }
+
+        return $cleared;
+    }
+
+    /**
+     * Read primary rows while serializing concurrent transfers on MySQL. The
+     * caller must already be inside a transaction for the row locks to be held.
+     * Values are bound and table/column names are fixed internal allowlist
+     * values escaped with protectIdentifiers(); CI4's query builder has no
+     * FOR UPDATE support.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function primaryRowsForUserForUpdate(string $table, string $scopeColumn, int $userId): array
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return $this->db->table($table)
+                ->select('id, ' . $scopeColumn)
+                ->where('user_id', $userId)
+                ->get()
+                ->getResultArray();
+        }
+
+        $tableName = $this->db->protectIdentifiers($this->db->prefixTable($table));
+        $columnName = $this->db->protectIdentifiers($scopeColumn);
+
+        return $this->db->query(
+            'SELECT id, ' . $columnName . ' FROM ' . $tableName . ' WHERE user_id = ? FOR UPDATE',
+            [$userId]
+        )->getResultArray();
+    }
+
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+    }
 
     /**
      * Update admin profile fields. Intended to run inside a caller-managed

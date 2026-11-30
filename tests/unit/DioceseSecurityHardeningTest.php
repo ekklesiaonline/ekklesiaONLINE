@@ -67,4 +67,23 @@ final class DioceseSecurityHardeningTest extends CIUnitTestCase
         $this->assertStringContainsString("'diocese'", $m[1]);
         $this->assertStringContainsString("'diocese/*'", $m[1]);
     }
+
+    public function testPrimaryDioceseAdminControllersVerifyDioceseAdminPrimaryRecord(): void
+    {
+        foreach ([
+            ROOTPATH . 'app/Controllers/DioceseAdminUsers.php',
+            ROOTPATH . 'app/Controllers/DioceseParishAdmins.php',
+        ] as $path) {
+            $src = file_get_contents($path);
+            $this->assertNotFalse($src);
+            $this->assertStringContainsString('function requirePrimaryDiocese', $src, $path);
+            $this->assertSame(
+                1,
+                preg_match('/function\s+requirePrimaryDiocese\b.*?\{(.*?)\n    \}/s', $src, $match),
+                'Could not parse requirePrimaryDiocese() in ' . $path
+            );
+            $this->assertStringContainsString('isPrimaryDioceseUser(', $match[1], $path);
+            $this->assertStringContainsString("model('DioceseAdminPrimaryModel')->getByDiocese(", $src, $path);
+        }
+    }
 }

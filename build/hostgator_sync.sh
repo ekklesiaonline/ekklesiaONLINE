@@ -26,7 +26,7 @@ Run this first from the repository root:
 The private sync uses --delete while protecting .env and writable runtime data.
 --delete-public removes files in the docroot that are not part of public/; use it
 only when that docroot is dedicated to this domain. .well-known/, cgi-bin/,
-and php.ini are preserved even when --delete-public is used.
+php.ini, and .maintenance.flag are preserved even when --delete-public is used.
 EOF
 }
 
@@ -119,6 +119,7 @@ PUBLIC_ARGS=(
     --exclude='.well-known/'
     --exclude='cgi-bin/'
     --exclude='php.ini'
+    --exclude='.maintenance.flag'
 )
 if [ "$DELETE_PUBLIC" -eq 1 ]; then
     PUBLIC_ARGS=(--delete "${PUBLIC_ARGS[@]}")
