@@ -91,7 +91,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             ],
         ]);
 
-        // Seed active + soft-deleted parishes (with real Susquehanna UEIDs).
+        // Seed active, inactive-with-UEID, and soft-deleted parishes (with real Susquehanna UEIDs).
         $db->table('parish')->insertBatch([
             [
                 'id'                => 101,
@@ -137,6 +137,21 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 'created_at'        => $now,
                 'updated_at'        => $now,
                 'deleted_at'        => $now,
+            ],
+            [
+                'id'                => 104,
+                'name'              => 'All Saints Episcopal Church',
+                'parish_ueid'       => '8283-3237',
+                'is_active'         => 0,
+                'diocese_id'        => 32,
+                'city'              => 'Old Hershey',
+                'state'             => 'Pennsylvania',
+                'county'            => 'Dauphin',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+                'deleted_at'        => null,
             ],
         ]);
 
@@ -276,16 +291,21 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame('susquehanna', $susquehanna['alias_norm']);
         $this->assertSame(0, $db->table('diocese')->whereIn('id', [31, 32])->countAllResults());
 
-        // Parishes (active + soft-deleted) preserve IDs and UEIDs and move to Susquehanna.
+        // Parishes (active, inactive-with-UEID, and soft-deleted) preserve IDs and UEIDs and move to Susquehanna.
         $p101 = $db->table('parish')->where('id', 101)->get()->getRowArray();
         $p102 = $db->table('parish')->where('id', 102)->get()->getRowArray();
         $p103 = $db->table('parish')->where('id', 103)->get()->getRowArray();
+        $p104 = $db->table('parish')->where('id', 104)->get()->getRowArray();
         $this->assertSame($susquehannaId, (int) $p101['diocese_id']);
         $this->assertSame('7577-1931', $p101['parish_ueid']);
         $this->assertSame($susquehannaId, (int) $p102['diocese_id']);
         $this->assertSame('2777-3753', $p102['parish_ueid']);
         $this->assertSame($susquehannaId, (int) $p103['diocese_id']);
         $this->assertNotNull($p103['deleted_at']);
+        $this->assertSame($susquehannaId, (int) $p104['diocese_id']);
+        $this->assertSame('8283-3237', $p104['parish_ueid']);
+        $this->assertSame(0, (int) $p104['is_active']);
+        $this->assertNull($p104['deleted_at']);
 
         // Colliding deanery codes disambiguated and membership preserved.
         $deaneries = $db->table('deanery')->where('diocese_id', $susquehannaId)->orderBy('id', 'ASC')->get()->getResultArray();
@@ -318,7 +338,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         // 2. Idempotency rehearsal.
         $migration->up();
         $this->assertSame(1, $db->table('diocese')->countAllResults());
-        $this->assertSame(3, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(4, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
 
         // 3. Deletion rehearsal: MySQL ON DELETE RESTRICT must block deleting Susquehanna or Province III.
         $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
@@ -328,7 +348,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         // 4. Rollback rehearsal: down() must be non-destructive and keep FKs/data intact.
         $migration->down();
         $this->assertNotNull($db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray());
-        $this->assertSame(3, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(4, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
 
         // 5. Bundled 117-parish Susquehanna sync rehearsal against MySQL 8.
@@ -354,11 +374,20 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame(0, $applyExit);
 
         $this->assertSame(
-            117,
+            116,
             $db->table('parish')->where('diocese_id', $susquehannaId)->where('is_active', 1)->countAllResults()
+        );
+        $this->assertSame(
+            118,
+            $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults()
         );
         $this->assertSame(101, (int) $db->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['id']);
         $this->assertSame(102, (int) $db->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['id']);
+        $synced104 = $db->table('parish')->where('parish_ueid', '8283-3237')->get()->getRowArray();
+        $this->assertIsArray($synced104);
+        $this->assertSame(104, (int) $synced104['id']);
+        $this->assertSame('Hershey', $synced104['city']);
+        $this->assertSame(0, (int) $synced104['is_active']);
         $this->assertSame(1, $db->table('parish')->where('id', 103)->where('is_active', 0)->countAllResults());
     }
 
