@@ -813,7 +813,7 @@ class AlignSusquehannaDioceseReunion extends Migration
                 ->getRowArray();
             if ($regRow !== null) {
                 $status = strtolower(trim((string) ($regRow['status'] ?? '')));
-                if (in_array($status, ['dismissed', 'banned', 'pending_profile'], true)) {
+                if (in_array($status, ['dismissed', 'banned'], true)) {
                     return false;
                 }
             }

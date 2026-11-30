@@ -999,11 +999,13 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             ['id' => 1001, 'username' => 'disabled.primary', 'status' => null, 'active' => 0, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
             ['id' => 1002, 'username' => 'active.primary', 'status' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
             ['id' => 1003, 'username' => 'replacement.primary', 'status' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
+            ['id' => 1004, 'username' => 'predecessor.approved', 'status' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
         ]);
         $this->connection->table('auth_groups_users')->insertBatch([
             ['user_id' => 1001, 'group' => 'dioceseadmin', 'created_at' => $now],
             ['user_id' => 1002, 'group' => 'dioceseadmin', 'created_at' => $now],
             ['user_id' => 1003, 'group' => 'dioceseadmin', 'created_at' => $now],
+            ['user_id' => 1004, 'group' => 'dioceseadmin', 'created_at' => $now],
         ]);
         $this->connection->table('diocese_admin_primary')->insertBatch([
             ['diocese_id' => $bethlehemId, 'user_id' => 1001],
@@ -1016,7 +1018,7 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             'diocese.admin.delete',
             'diocese.admin.reset_password',
         ];
-        foreach ([1001, 1002, 1003] as $uid) {
+        foreach ([1001, 1002, 1003, 1004] as $uid) {
             foreach (array_merge(['diocese.admin'], $primaryPerms) as $perm) {
                 $this->connection->table('auth_permissions_users')->insert([
                     'user_id'    => $uid,
@@ -1064,6 +1066,35 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $this->assertSame(1, $this->connection->table('diocese_admin_primary')->countAllResults());
         $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1003)->whereIn('permission', $primaryPerms)->countAllResults());
         $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
+
+        // Case 3: Active Susquehanna incumbent (1003) with a pending_profile registration request retains primary status and grants over an eligible approved predecessor (1004).
+        $this->connection->table('user_registration_requests')->insertBatch([
+            ['user_id' => 1003, 'diocese_id' => $susquehannaId, 'status' => 'pending_profile'],
+            ['user_id' => 1004, 'diocese_id' => null, 'status' => 'approved'],
+        ]);
+        $this->connection->table('diocese')->insert([
+            'province_id' => $provIII,
+            'name'        => 'Central Pennsylvania',
+            'alias_norm'  => 'central pennsylvania',
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $newCentralPaId = (int) $this->connection->insertID();
+        $this->connection->table('diocese_admin_primary')->insert([
+            'diocese_id' => $newCentralPaId,
+            'user_id'    => 1004,
+        ]);
+
+        $migration->up();
+
+        $incumbentKept = $this->connection->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray();
+        $this->assertIsArray($incumbentKept);
+        $this->assertSame(1003, (int) $incumbentKept['user_id']);
+        $this->assertSame(1, $this->connection->table('diocese_admin_primary')->countAllResults());
+        $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1003)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $this->connection->table('auth_permissions_users')->where('user_id', 1003)->where('permission', 'diocese.admin')->countAllResults());
+        $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1004)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $this->connection->table('auth_permissions_users')->where('user_id', 1004)->where('permission', 'diocese.admin')->countAllResults());
     }
 
     public function testSusquehannaReunionAlignsPendingRegistrationAndProfileProvinceToProvinceThree(): void

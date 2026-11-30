@@ -663,6 +663,15 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'parish_id'   => $duplicateParishId,
             'status'      => 'pending_profile',
         ]);
+        // Set incumbent primary (1002) registration to pending_profile while duplicate primary (2099) is approved; incumbent must still be retained.
+        $db->table('user_registration_requests')->where('user_id', 1002)->update(['status' => 'pending_profile']);
+        $db->table('user_registration_requests')->insert([
+            'user_id'     => 2099,
+            'province_id' => 1,
+            'diocese_id'  => $duplicateSusquehannaId,
+            'parish_id'   => $duplicateParishId,
+            'status'      => 'approved',
+        ]);
 
         $db->table('deanery')->insert([
             'diocese_id' => $duplicateSusquehannaId,
