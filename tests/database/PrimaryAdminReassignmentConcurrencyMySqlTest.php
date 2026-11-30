@@ -98,8 +98,17 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $connA->transComplete();
         $this->assertTrue($connA->transStatus());
 
-        $retryModel = new ProvinceAdminPrimaryModel($connB);
-        $this->assertTrue($retryModel->setPrimary($provinceOneId, $replacementUserId, null));
+        // A lock-wait timeout can leave the victim connection's transaction in
+        // a server-dependent state. Use a fresh connection for the post-commit
+        // ordering assertion, mirroring a later request/connection in production.
+        $connC = Database::connect('tests', false);
+        try {
+            $retryModel = new ProvinceAdminPrimaryModel($connC);
+            $this->assertTrue($retryModel->setPrimary($provinceOneId, $replacementUserId, null));
+        } finally {
+            $connC->close();
+        }
+
         $this->assertSame(
             $replacementUserId,
             (int) ($connA->table('province_admin_primary')->where('province_id', $provinceOneId)->get()->getRowArray()['user_id'] ?? 0)
