@@ -1,5 +1,6 @@
 <?php
 
+use App\Filters\ApiRateLimitFilter;
 use App\Filters\RequestMonitoringFilter;
 use App\Services\MonitoringService;
 use CodeIgniter\Database\QueryInterface;
@@ -8,6 +9,7 @@ use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\HTTP\URI;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
 
 /**
@@ -108,6 +110,32 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"status":503', $contents);
         $this->assertStringContainsString('"path":"/follow-up/tasks"', $contents);
         $this->assertStringContainsString('"method":"POST"', $contents);
+    }
+
+    public function testRateLimitMonitoringRedactsClientIp(): void
+    {
+        $this->setEnvValue('security.apiRateLimitPerWindow', '1');
+        $this->setEnvValue('security.apiRateLimitWindowSeconds', '60');
+
+        Services::injectMock('cache', new MockCache());
+
+        $clientIp = '2001:db8::' . bin2hex(random_bytes(4));
+        $filter = new ApiRateLimitFilter();
+        $request = $this->createStub(RequestInterface::class);
+        $request->method('getMethod')->willReturn('post');
+        $request->method('getUri')->willReturn(new URI('https://example.test/custom-write'));
+        $request->method('getIPAddress')->willReturn($clientIp);
+
+        $this->assertNull($filter->before($request));
+        $rateLimited = $filter->before($request);
+
+        $this->assertSame(429, $rateLimited?->getStatusCode());
+
+        $contents = $this->readMonitoringLog();
+
+        $this->assertStringContainsString('"event":"rate_limit.exceeded"', $contents);
+        $this->assertStringNotContainsString($clientIp, $contents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
     }
 
     private function monitoringLogPath(): string
