@@ -280,7 +280,12 @@ class SystemAdminUserService
                 continue;
             }
 
-            $this->db->table($spec['table'])->whereIn('id', $staleRowIds)->delete();
+            // Re-check user_id at delete time so a primary row reassigned to another user
+            // (setPrimary keeps the row ID) after the read above is never deleted.
+            $this->db->table($spec['table'])
+                ->whereIn('id', $staleRowIds)
+                ->where('user_id', $userId)
+                ->delete();
 
             if ($hasPermsTable) {
                 $stillPrimary = $this->db->table($spec['table'])
