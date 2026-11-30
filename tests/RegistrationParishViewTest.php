@@ -134,7 +134,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
 
         $this->assertIsString($view);
         $this->assertMatchesRegularExpression(
-            "/document\\.addEventListener\\('click'.*?changeParishBtn\\s*&&\\s*changeParishBtn\\.contains\\(event\\.target\\).*?parishSearchArea\\.contains\\(event\\.target\\).*?closeListbox\\(\\)/s",
+            "/document\\.addEventListener\\('click',\\s*function\\s*\\(event\\)\\s*\\{\\s*if\\s*\\(changeParishBtn\\s*&&\\s*changeParishBtn\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*return;\\s*\\}\\s*if\\s*\\(!parishSearchArea\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*closeListbox\\(\\);\\s*\\}/s",
             $view
         );
     }
