@@ -299,24 +299,14 @@ class PublicAssets extends PublicHome
 
 
     /**
-     * Province admin scope: the server-assigned province_admin_primary wins so
-     * self-service profile/parish changes cannot redirect province access; the
-     * declared profile province is used only when no primary assignment exists.
+     * Province admin scope mirrors ProvinceOversight: profile.province_id is the
+     * current reassigned scope. Primary rows denote primary-admin delegation and
+     * may be stale after reassignment, so they must not widen photo access.
      *
      * @param array<string, mixed> $viewerProfile
      */
-    private function resolveViewerAdminProvinceId(int $viewerUserId, array $viewerProfile): int
+    private function resolveViewerAdminProvinceId(array $viewerProfile): int
     {
-        try {
-            $primary = model('ProvinceAdminPrimaryModel')->getByUser($viewerUserId);
-            $primaryProvinceId = (int) ($primary['province_id'] ?? 0);
-            if ($primaryProvinceId > 0) {
-                return $primaryProvinceId;
-            }
-        } catch (\Throwable $e) {
-            // Fall through to the profile province.
-        }
-
         return (int) ($viewerProfile['province_id'] ?? 0);
     }
 
@@ -367,7 +357,7 @@ class PublicAssets extends PublicHome
         }
 
         if ($viewer->inGroup('provinceadmin')) {
-            $viewerProvinceId = $this->resolveViewerAdminProvinceId($viewerUserId, $viewerProfile);
+            $viewerProvinceId = $this->resolveViewerAdminProvinceId($viewerProfile);
             $targetProvinceId = $this->resolveProfileHomeProvinceId($targetProfile);
             if ($viewerProvinceId > 0 && $viewerProvinceId === $targetProvinceId) {
                 return true;
