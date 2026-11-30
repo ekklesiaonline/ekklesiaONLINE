@@ -141,7 +141,8 @@ class SystemAdminUsers extends BaseController
                 trim((string) $this->request->getPost('last_name')),
                 preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
                 $provinceId > 0 ? $provinceId : null,
-                $dioceseId > 0 ? $dioceseId : null
+                $dioceseId > 0 ? $dioceseId : null,
+                false
             );
 
             if ($group === 'provinceadmin') {
@@ -165,6 +166,8 @@ class SystemAdminUsers extends BaseController
             if ($db->transStatus() === false) {
                 throw new \RuntimeException('Transaction failed');
             }
+
+            (new \App\Services\AdminCreationService())->sendInvitation($email, $createdId);
 
             $this->audit()->log('system.admin_user.created', [
                 'user_id' => (int) auth()->id(),

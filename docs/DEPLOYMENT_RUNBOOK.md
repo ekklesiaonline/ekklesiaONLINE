@@ -82,7 +82,7 @@ A release is **no-go** if any item fails:
 
 ### Approved skip classifications
 
-The current SQLite suite has eleven classified skips:
+The current SQLite suite has thirteen classified skips:
 
 - Four `ModuleCrudControllerPathsTest` cases target legacy plural-table fixtures (`parishes`) that are not part of the canonical singular-table SQLite schema. Production behavior is covered by canonical model/integration tests and the MySQL migration job.
 - `ModuleDemoDataSeederTest` targets an optional development fixture that is not shipped.
@@ -90,6 +90,7 @@ The current SQLite suite has eleven classified skips:
 - Two `VolunteerScheduleSchemaIntegrityTest` cases require `DBDriver=MySQLi`; they verify the `team_member` unique index and `volunteer_schedule` service-column inserts against the migrated MySQL 8 schema and are executed by the CI MySQL job's PHPUnit step (`database.tests.*` env overrides), not by the SQLite suite.
 - Two `HierarchyAlignmentMySqlUpgradeTest` cases require `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); they verify `AlignHierarchySchemaAndRelationships` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and pre-DDL image-conflict aborts on MySQL 8 and are executed by the CI MySQL job with `--fail-on-skipped`.
 - One `SusquehannaReunionMySqlUpgradeTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies `AlignSusquehannaDioceseReunion` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and bundled 117-parish `directory:sync-ueid --apply --preserve-inactive` execution on MySQL 8 and is executed by the CI MySQL job with `--fail-on-skipped`.
+- Two `PrimaryAdminReassignmentConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB row-lock serialization and lock-wait behavior with separate connections; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
 
 Any additional skip is unclassified and blocks release. Schema/order failures and caught controller exceptions must not be converted into skips.
 
@@ -379,10 +380,10 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 - [x] Local PHPUnit passes with 1,349 tests, 6,305 assertions, and exactly eight classified skips.
 - [ ] Upgrade/confirm Composer 2.10.3 or newer; the assessed local version was 2.10.1.
 - [ ] Confirm the CI PHP 8.5 job passes without failures, warnings, or risky tests.
-- [ ] Download and review TestDox and JUnit artifacts; block on any skip beyond the eleven classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, and one MySQL-only Susquehanna reunion upgrade skips executed by the MySQL job's PHPUnit steps).
+- [ ] Download and review TestDox and JUnit artifacts; block on any skip beyond the thirteen classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and two MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps).
 - [ ] Confirm the MySQL 8 service is healthy, migrations apply to an empty database, route compilation succeeds, and uploaded evidence is reviewed.
 
-**Completion:** [ ] Quality job passes; [ ] PHP job passes; [ ] MySQL job passes (incl. PHPUnit fixture steps); [ ] exactly eleven skips; [ ] all artifacts reviewed.
+**Completion:** [ ] Quality job passes; [ ] PHP job passes; [ ] MySQL job passes (incl. PHPUnit fixture steps); [ ] exactly thirteen skips; [ ] all artifacts reviewed.
 
 ### Session 6 — Validate staging application flows
 

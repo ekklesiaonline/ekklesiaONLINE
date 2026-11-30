@@ -64,6 +64,18 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $transferModel = new ProvinceAdminPrimaryModel($connB);
         $this->assertTrue($transferModel->setPrimary($provinceOneId, $replacementUserId, null));
 
+        $primaryPermissions = [
+            'province.primary',
+            'province.admin.create',
+            'province.admin.update',
+            'province.admin.delete',
+            'province.admin.reset_password',
+        ];
+        foreach ($primaryPermissions as $permission) {
+            $this->assertSame(0, $connA->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', $permission)->countAllResults());
+            $this->assertSame(1, $connA->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', $permission)->countAllResults());
+        }
+
         $connA->transStart();
         $cleared = (new SystemAdminUserService($connA))
             ->reconcileScopePrimaryAssignments($oldUserId, 'provinceadmin', $provinceTwoId, 0);
