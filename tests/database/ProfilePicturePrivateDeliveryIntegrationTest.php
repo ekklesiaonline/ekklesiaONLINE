@@ -360,6 +360,47 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         ]);
     }
 
+    public function testInitializeOnlyPrimaryDoesNotReplaceIncumbent(): void
+    {
+        [$provinceOneId] = $this->seedProvinces();
+        $incumbentId = $this->insertUser('primary.incumbent');
+        $challengerId = $this->insertUser('primary.challenger');
+
+        $provPrimaryTable = $this->createTableName('province_admin_primary');
+        if (! $this->tableExists('province_admin_primary')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$provPrimaryTable} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                province_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_by INTEGER NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL
+            )");
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $primaryTable = $this->resolveTableName('province_admin_primary');
+        $this->db->table($primaryTable)->insert([
+            'province_id' => $provinceOneId,
+            'user_id'     => $incumbentId,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+
+        $model = new \App\Models\ProvinceAdminPrimaryModel($this->db);
+        $this->assertFalse($model->setPrimary($provinceOneId, $challengerId, null, false));
+        $this->assertSame(
+            $incumbentId,
+            (int) ($this->db->table($primaryTable)->where('province_id', $provinceOneId)->get()->getRowArray()['user_id'] ?? 0)
+        );
+
+        $this->assertTrue($model->setPrimary($provinceOneId, $challengerId, null, true));
+        $this->assertSame(
+            $challengerId,
+            (int) ($this->db->table($primaryTable)->where('province_id', $provinceOneId)->get()->getRowArray()['user_id'] ?? 0)
+        );
+    }
+
     public function testReconcileTransferredPrimaryKeepsReplacementAndRevokesOldAdminPermissions(): void
     {
         [$provinceOneId, $provinceThreeId] = $this->seedProvinces();

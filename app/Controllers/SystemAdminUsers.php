@@ -146,7 +146,7 @@ class SystemAdminUsers extends BaseController
 
             if ($group === 'provinceadmin') {
                 if ($this->adminUserService()->scopePrimaryUserId('province', $provinceId) === null
-                    && ! $this->adminUserService()->setScopePrimary('province', $provinceId, $createdId, (int) auth()->id())) {
+                    && ! $this->adminUserService()->setScopePrimary('province', $provinceId, $createdId, (int) auth()->id(), false)) {
                     throw new \RuntimeException('Failed to set province primary admin');
                 }
             }
@@ -155,7 +155,7 @@ class SystemAdminUsers extends BaseController
                 $diocesePrimary = $this->adminUserService()->scopePrimaryUserId('diocese', $dioceseId);
                 $makePrimary    = (int) ($this->request->getPost('make_primary') ?? 0) === 1;
 
-                if (($diocesePrimary === null || $makePrimary) && ! $this->adminUserService()->setScopePrimary('diocese', $dioceseId, $createdId, (int) auth()->id())) {
+                if (($diocesePrimary === null || $makePrimary) && ! $this->adminUserService()->setScopePrimary('diocese', $dioceseId, $createdId, (int) auth()->id(), $makePrimary)) {
                     throw new \RuntimeException('Failed to set diocese primary admin');
                 }
             }

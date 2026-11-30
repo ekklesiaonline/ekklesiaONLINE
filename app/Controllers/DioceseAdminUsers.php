@@ -102,7 +102,7 @@ class DioceseAdminUsers extends BaseController
             );
 
             $primaryModel = model('DioceseAdminPrimaryModel');
-            if ($primaryModel->getByDiocese($scope['diocese_id']) === null && ! $primaryModel->setPrimary($scope['diocese_id'], $createdId, (int) auth()->id())) {
+            if ($primaryModel->getByDiocese($scope['diocese_id']) === null && ! $primaryModel->setPrimary($scope['diocese_id'], $createdId, (int) auth()->id(), false)) {
                 throw new \RuntimeException('Failed to set diocese primary admin');
             }
 

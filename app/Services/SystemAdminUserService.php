@@ -175,11 +175,19 @@ class SystemAdminUserService
         return $this->primaryModelFor($scope)?->getByUser($userId) !== null;
     }
 
-    public function setScopePrimary(string $scope, int $scopeId, int $userId, ?int $actorId): bool
+    public function setScopePrimary(string $scope, int $scopeId, int $userId, ?int $actorId, bool $replaceExisting = true): bool
     {
         $model = $this->primaryModelFor($scope);
 
-        return $model !== null && $model->setPrimary($scopeId, $userId, $actorId);
+        if ($model === null) {
+            return false;
+        }
+
+        if ($scope === 'parish') {
+            return $model->setPrimary($scopeId, $userId, $actorId);
+        }
+
+        return $model->setPrimary($scopeId, $userId, $actorId, $replaceExisting);
     }
 
     /**
@@ -314,21 +322,12 @@ class SystemAdminUserService
         return $cleared;
     }
 
-    private function lockUserRowForUpdate(int $userId): void
-    {
-        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
-            return;
-        }
-
-        $this->db->query(
-            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
-            [$userId]
-        );
-    }
-
     /**
      * Read primary rows while serializing concurrent transfers on MySQL. The
      * caller must already be inside a transaction for the row locks to be held.
+     * Values are bound and table/column names are fixed internal allowlist
+     * values escaped with protectIdentifiers(); CI4's query builder has no
+     * FOR UPDATE support.
      *
      * @return list<array<string, mixed>>
      */
@@ -349,6 +348,18 @@ class SystemAdminUserService
             'SELECT id, ' . $columnName . ' FROM ' . $tableName . ' WHERE user_id = ? FOR UPDATE',
             [$userId]
         )->getResultArray();
+    }
+
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
     }
 
     /**

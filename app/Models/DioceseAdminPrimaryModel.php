@@ -41,7 +41,7 @@ class DioceseAdminPrimaryModel extends Model
     /**
      * Set (or transfer) the primary admin for a diocese and sync the permission.
      */
-    public function setPrimary(int $dioceseId, int $userId, ?int $createdBy = null): bool
+    public function setPrimary(int $dioceseId, int $userId, ?int $createdBy = null, bool $replaceExisting = true): bool
     {
         $db = $this->db;
         $db->transStart();
@@ -49,26 +49,35 @@ class DioceseAdminPrimaryModel extends Model
         try {
             $this->lockUserRowForUpdate($userId);
             $existing = $this->getByDioceseForUpdate($dioceseId);
+            $previousUserId = $existing !== null ? (int) ($existing['user_id'] ?? 0) : null;
 
             $now = date('Y-m-d H:i:s');
 
             if ($existing) {
+                if (! $replaceExisting) {
+                    throw new \RuntimeException('Primary admin slot is already occupied');
+                }
+
                 $this->update($existing['id'], [
                     'user_id'    => $userId,
                     'created_by' => $createdBy,
                     'updated_at' => $now,
                 ]);
             } else {
-                $this->insert([
+                $inserted = $this->insert([
                     'diocese_id' => $dioceseId,
                     'user_id'    => $userId,
                     'created_by' => $createdBy,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+
+                if ($inserted === false) {
+                    throw new \RuntimeException('Failed to initialize primary admin assignment');
+                }
             }
 
-            $this->syncPrimaryPermission($dioceseId, $userId);
+            $this->syncPrimaryPermission($dioceseId, $userId, $previousUserId);
 
             $db->transComplete();
             return $db->transStatus();
@@ -109,7 +118,7 @@ class DioceseAdminPrimaryModel extends Model
      * Revoke the primary permission from any user currently holding it for this diocese
      * and grant it to the new user.
      */
-    private function syncPrimaryPermission(int $dioceseId, int $newUserId): void
+    private function syncPrimaryPermission(int $dioceseId, int $newUserId, ?int $previousUserId = null): void
     {
         if (! $this->db->tableExists('auth_permissions_users')) {
             return;
@@ -131,11 +140,22 @@ class DioceseAdminPrimaryModel extends Model
             ->get()
             ->getResultArray();
 
-        foreach ($oldPrimaries as $row) {
-            $this->db->table('auth_permissions_users')
-                ->where('user_id', (int) $row['user_id'])
-                ->whereIn('permission', $permissions)
-                ->delete();
+        $oldUserIds = array_map(static fn(array $row): int => (int) ($row['user_id'] ?? 0), $oldPrimaries);
+        if ($previousUserId !== null && $previousUserId !== $newUserId) {
+            $oldUserIds[] = $previousUserId;
+        }
+
+        foreach (array_unique(array_filter($oldUserIds)) as $oldUserId) {
+            $stillPrimaryElsewhere = $this->db->table('diocese_admin_primary')
+                ->where('user_id', $oldUserId)
+                ->countAllResults() > 0;
+
+            if (! $stillPrimaryElsewhere) {
+                $this->db->table('auth_permissions_users')
+                    ->where('user_id', $oldUserId)
+                    ->whereIn('permission', $permissions)
+                    ->delete();
+            }
         }
 
         // Grant permissions to the new primary if not already present.
