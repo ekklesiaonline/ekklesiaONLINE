@@ -376,12 +376,11 @@ Observe **two separate invariants** after every deploy:
    `REMOTE_ADDR` without `mod_remoteip` or `$proxyIPs` configured, **every user
    shares the same IP address** in:
    - `loginRateLimit` / `apiRateLimit` (one locked-out user locks out everyone),
-   - `audit_logs` and `monitoring-*.log` forensics, and
+   - `audit_logs` / `auth_logins.ip_address` forensics, and
    - `SessionTrackingFilter` / device verification IP checks.
 
-   **Verify after login/request:** inspect `writable/logs/monitoring-*.log` (or
-   `audit_logs` / `auth_logins.ip_address`) for a request from your known public
-   IP. If the logged IP is a HostGator server/proxy IP instead of your client IP,
+   **Verify after login/request:** inspect `audit_logs` or
+   `auth_logins.ip_address` for a request from your known public IP. If the logged IP is a HostGator server/proxy IP instead of your client IP,
    inspect the headers reaching PHP (`REMOTE_ADDR`, `HTTP_X_FORWARDED_FOR`,
    `HTTP_X_REAL_IP`) via a temporary minimal probe (deleted immediately after
    one request) and configure `Config\App::$proxyIPs` before opening public traffic.

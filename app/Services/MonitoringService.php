@@ -144,6 +144,12 @@ class MonitoringService
     {
         $normalized = strtolower($key);
 
+        // Redact exact/suffixed IP keys without over-redacting unrelated words
+        // such as "membership" that merely contain the letters "ip".
+        if ($normalized === 'ip' || str_ends_with($normalized, '_ip')) {
+            return true;
+        }
+
         foreach ($this->sensitiveKeyFragments as $fragment) {
             if (str_contains($normalized, $fragment)) {
                 return true;
