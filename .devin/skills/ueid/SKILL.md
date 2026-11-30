@@ -42,14 +42,16 @@ Follow `.agents/rules/ueid.md` (or `.devin/rules/ueid.md`) and consult `docs/UEI
 2. **Run dry-run**:
    ```bash
    php spark directory:sync-ueid
+   # Include --deactivate-missing if you intend to deactivate missing UEID rows on apply:
+   # php spark directory:sync-ueid --deactivate-missing --preserve-inactive
    ```
-3. **Inspect the dry-run report**: Read the newest `writable/reports/ueid_directory_sync_*.md`. Check `Errors`, `Dioceses Created`, `Parishes Updated`, and `Parishes Reactivated`.
+3. **Inspect the dry-run report**: Read the newest `writable/reports/ueid_directory_sync_*.md`. Check `Errors`, `Dioceses Created`, `Parishes Updated`, `Parishes Reactivated`, and (when `--deactivate-missing` was passed) `Parishes Deactivated`.
 4. **Apply safely on live databases**:
    ```bash
    php spark directory:sync-ueid --apply --preserve-inactive
    ```
    - Pass `--preserve-inactive` so closed/deactivated parishes stay `is_active = 0`.
-   - Only pass `--deactivate-missing` after auditing the dry-run report to verify no intentional active `parish_ueid` records would be deactivated.
+   - Only pass `--deactivate-missing` with `--apply` after first running a dry-run **with `--deactivate-missing`** and reviewing `## Parishes Deactivated` in the report (`parish_ueid`, name, and `id`) to verify no active UEID parish would be unexpectedly deactivated (non-UEID custom rows are never targeted).
    - Never use `mysqldump --replace` on a live database (`build/parish_hierarchy_transfer.sh` is strictly for fresh empty-DB cutover before user/profile data exists).
 5. **Verify readiness**:
    ```bash
