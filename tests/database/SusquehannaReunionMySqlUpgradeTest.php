@@ -1,7 +1,9 @@
 <?php
 
+use App\Commands\SyncDiocesanSundayServiceMetrics;
 use App\Commands\SyncUeidDirectory;
 use App\Database\Migrations\AlignSusquehannaDioceseReunion;
+use App\Libraries\DiocesanSundayMetricsAggregator;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -406,6 +408,16 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame(5, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(0, $db->table('diocesan_sunday_service_metrics')->whereIn('diocese_id', [31, 32])->countAllResults());
         $this->assertRebuiltSundayRollupTotals($db, $susquehannaId);
+        $this->assertSame(0, $this->runVerifyRollupsCommand($db, $susquehannaId));
+
+        $parity = DiocesanSundayMetricsAggregator::verifyRollupParity($db, $susquehannaId);
+        $this->assertTrue($parity['ok']);
+        $this->assertSame([], $parity['weekly']['missing']);
+        $this->assertSame([], $parity['weekly']['mismatched']);
+        $this->assertSame([], $parity['monthly']['missing']);
+        $this->assertSame([], $parity['monthly']['mismatched']);
+        $this->assertCount(1, $parity['monthly']['unbacked']);
+        $this->assertSame('2023-03-01', $parity['monthly']['unbacked'][0]['period']);
 
         // 2. Idempotency rehearsal.
         $migration->up();
@@ -505,6 +517,26 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         }
 
         return $exitCode;
+    }
+
+    private function runVerifyRollupsCommand(BaseConnection $db, int $dioceseId): int
+    {
+        $cmd = new class($db, Services::logger(), Services::commands()) extends SyncDiocesanSundayServiceMetrics {
+            public function __construct(
+                private readonly BaseConnection $mysqlDb,
+                \Psr\Log\LoggerInterface $logger,
+                \CodeIgniter\CLI\Commands $commands,
+            ) {
+                parent::__construct($logger, $commands);
+            }
+
+            protected function getConnection(): BaseConnection
+            {
+                return $this->mysqlDb;
+            }
+        };
+
+        return (int) ($cmd->run(['--verify-rollups', '--diocese=' . $dioceseId]) ?? 0);
     }
 
     private function getIsolatedMySqlConnection(): BaseConnection

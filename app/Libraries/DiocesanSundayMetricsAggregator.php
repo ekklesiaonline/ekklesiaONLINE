@@ -88,6 +88,177 @@ final class DiocesanSundayMetricsAggregator
     }
 
     /**
+     * Compare persisted weekly and monthly diocesan Sunday rollup rows directly
+     * against aggregates recomputed from diocesan_sunday_service_metrics.
+     *
+     * @return array{
+     *     ok: bool,
+     *     weekly: array{
+     *         expected_count: int,
+     *         actual_count: int,
+     *         missing: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *         mismatched: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *         unbacked: list<array{diocese_id: int, period: string, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>
+     *     },
+     *     monthly: array{
+     *         expected_count: int,
+     *         actual_count: int,
+     *         missing: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *         mismatched: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *         unbacked: list<array{diocese_id: int, period: string, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>
+     *     }
+     * }
+     */
+    public static function verifyRollupParity(
+        BaseConnection $db,
+        int $dioceseId = 0,
+        ?string $fromDate = null,
+        ?string $toDate = null,
+    ): array {
+        $expectedWeekly  = self::aggregateWeeklyBuckets($db, $dioceseId, $fromDate, $toDate);
+        $expectedMonthly = self::aggregateMonthlyBuckets($db, $dioceseId, $fromDate, $toDate);
+
+        $weeklyFrom = ($fromDate !== null && $fromDate !== '') ? self::alignToWeekStart($fromDate) : null;
+        $weeklyTo   = ($toDate !== null && $toDate !== '') ? self::alignToWeekStart($toDate) : null;
+        $monthlyFrom = ($fromDate !== null && $fromDate !== '') ? self::alignToMonthStart($fromDate) : null;
+        $monthlyTo   = ($toDate !== null && $toDate !== '') ? self::alignToMonthStart($toDate) : null;
+
+        $weekly = self::compareRollupTable(
+            $db,
+            'diocesan_sunday_weekly_metrics',
+            'period_start',
+            $expectedWeekly,
+            $dioceseId,
+            $weeklyFrom,
+            $weeklyTo,
+        );
+        $monthly = self::compareRollupTable(
+            $db,
+            'diocesan_sunday_monthly_metrics',
+            'period_month',
+            $expectedMonthly,
+            $dioceseId,
+            $monthlyFrom,
+            $monthlyTo,
+        );
+
+        return [
+            'ok'      => $weekly['missing'] === [] && $weekly['mismatched'] === []
+                && $monthly['missing'] === [] && $monthly['mismatched'] === [],
+            'weekly'  => $weekly,
+            'monthly' => $monthly,
+        ];
+    }
+
+    /**
+     * @param list<array<string, int|string>> $expectedRows
+     * @return array{
+     *     expected_count: int,
+     *     actual_count: int,
+     *     missing: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *     mismatched: list<array{diocese_id: int, period: string, expected: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>,
+     *     unbacked: list<array{diocese_id: int, period: string, actual: array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}}>
+     * }
+     */
+    private static function compareRollupTable(
+        BaseConnection $db,
+        string $table,
+        string $periodCol,
+        array $expectedRows,
+        int $dioceseId,
+        ?string $alignedFrom,
+        ?string $alignedTo,
+    ): array {
+        $expectedMap = [];
+        foreach ($expectedRows as $row) {
+            $rowDioceseId = (int) $row['diocese_id'];
+            $period       = (string) ($row[$periodCol] ?? '');
+            $expectedMap[$rowDioceseId . '|' . $period] = [
+                'diocese_id' => $rowDioceseId,
+                'period'     => $period,
+                'totals'     => [
+                    'sunday_services_count'  => (int) $row['sunday_services_count'],
+                    'sunday_attended_total'  => (int) $row['sunday_attended_total'],
+                    'sunday_communion_total' => (int) $row['sunday_communion_total'],
+                ],
+            ];
+        }
+
+        $builder = $db->table($table)
+            ->select("diocese_id, {$periodCol}, sunday_services_count, sunday_attended_total, sunday_communion_total")
+            ->orderBy($periodCol, 'ASC')
+            ->orderBy('diocese_id', 'ASC');
+
+        if ($dioceseId > 0) {
+            $builder->where('diocese_id', $dioceseId);
+        }
+        if ($alignedFrom !== null) {
+            $builder->where($periodCol . ' >=', $alignedFrom);
+        }
+        if ($alignedTo !== null) {
+            $builder->where($periodCol . ' <=', $alignedTo);
+        }
+
+        $actualRows = $builder->get()->getResultArray();
+        $actualMap  = [];
+        foreach ($actualRows as $row) {
+            $rowDioceseId = (int) ($row['diocese_id'] ?? 0);
+            $period       = (string) ($row[$periodCol] ?? '');
+            $actualMap[$rowDioceseId . '|' . $period] = [
+                'diocese_id' => $rowDioceseId,
+                'period'     => $period,
+                'totals'     => [
+                    'sunday_services_count'  => (int) ($row['sunday_services_count'] ?? 0),
+                    'sunday_attended_total'  => (int) ($row['sunday_attended_total'] ?? 0),
+                    'sunday_communion_total' => (int) ($row['sunday_communion_total'] ?? 0),
+                ],
+            ];
+        }
+
+        $missing    = [];
+        $mismatched = [];
+        foreach ($expectedMap as $key => $expected) {
+            if (! isset($actualMap[$key])) {
+                $missing[] = [
+                    'diocese_id' => $expected['diocese_id'],
+                    'period'     => $expected['period'],
+                    'expected'   => $expected['totals'],
+                ];
+                continue;
+            }
+
+            $actualTotals = $actualMap[$key]['totals'];
+            if ($actualTotals !== $expected['totals']) {
+                $mismatched[] = [
+                    'diocese_id' => $expected['diocese_id'],
+                    'period'     => $expected['period'],
+                    'expected'   => $expected['totals'],
+                    'actual'     => $actualTotals,
+                ];
+            }
+        }
+
+        $unbacked = [];
+        foreach ($actualMap as $key => $actual) {
+            if (! isset($expectedMap[$key])) {
+                $unbacked[] = [
+                    'diocese_id' => $actual['diocese_id'],
+                    'period'     => $actual['period'],
+                    'actual'     => $actual['totals'],
+                ];
+            }
+        }
+
+        return [
+            'expected_count' => count($expectedMap),
+            'actual_count'   => count($actualMap),
+            'missing'        => $missing,
+            'mismatched'     => $mismatched,
+            'unbacked'       => $unbacked,
+        ];
+    }
+
+    /**
      * @return ($granularity is 'weekly'
      *   ? list<array{diocese_id: int, period_start: string, sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}>
      *   : list<array{diocese_id: int, period_month: string, sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}>)
