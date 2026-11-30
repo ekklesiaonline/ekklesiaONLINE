@@ -237,6 +237,82 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             return String(text || '').replace(/\D+/g, '');
         }
 
+        const US_STATE_TO_CODE = {
+            alabama: 'al',
+            alaska: 'ak',
+            arizona: 'az',
+            arkansas: 'ar',
+            california: 'ca',
+            colorado: 'co',
+            connecticut: 'ct',
+            delaware: 'de',
+            'district of columbia': 'dc',
+            florida: 'fl',
+            georgia: 'ga',
+            hawaii: 'hi',
+            idaho: 'id',
+            illinois: 'il',
+            indiana: 'in',
+            iowa: 'ia',
+            kansas: 'ks',
+            kentucky: 'ky',
+            louisiana: 'la',
+            maine: 'me',
+            maryland: 'md',
+            massachusetts: 'ma',
+            michigan: 'mi',
+            minnesota: 'mn',
+            mississippi: 'ms',
+            missouri: 'mo',
+            montana: 'mt',
+            nebraska: 'ne',
+            nevada: 'nv',
+            'new hampshire': 'nh',
+            'new jersey': 'nj',
+            'new mexico': 'nm',
+            'new york': 'ny',
+            'north carolina': 'nc',
+            'north dakota': 'nd',
+            ohio: 'oh',
+            oklahoma: 'ok',
+            oregon: 'or',
+            pennsylvania: 'pa',
+            'rhode island': 'ri',
+            'south carolina': 'sc',
+            'south dakota': 'sd',
+            tennessee: 'tn',
+            texas: 'tx',
+            utah: 'ut',
+            vermont: 'vt',
+            virginia: 'va',
+            washington: 'wa',
+            'west virginia': 'wv',
+            wisconsin: 'wi',
+            wyoming: 'wy',
+            'puerto rico': 'pr',
+            'virgin islands': 'vi',
+            guam: 'gu',
+            'american samoa': 'as',
+            'northern mariana islands': 'mp',
+        };
+        const US_STATE_CODES = new Set(Object.values(US_STATE_TO_CODE));
+
+        function matchesToken(token, haystack, words) {
+            if (!token) {
+                return true;
+            }
+            if (US_STATE_CODES.has(token)) {
+                return words.has(token);
+            }
+            if (haystack.includes(token)) {
+                return true;
+            }
+            if (token.length >= 4 && token.endsWith('s')) {
+                return words.has(token.slice(0, -1));
+            }
+            return false;
+        }
+
         function formatDiocese(name) {
             const trimmed = String(name || '').trim();
             if (!trimmed) {
@@ -445,10 +521,13 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 if (/^[\d\-\s]+$/.test(query.trim()) && queryDigits.length >= 2 && ueidDigits.includes(queryDigits)) {
                     return true;
                 }
+                const normState = normalizeText(item.state || '');
+                const stateCode = US_STATE_TO_CODE[normState] || '';
                 const haystack = normalizeText([
                     item.name,
                     item.city,
                     item.state,
+                    stateCode,
                     item.county,
                     item.street,
                     item.zip,
@@ -456,8 +535,9 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     item.province_name,
                     ueidDigits,
                 ].join(' '));
+                const words = new Set(haystack.split(' ').filter(Boolean));
 
-                return tokens.every((tok) => haystack.includes(tok));
+                return tokens.every((tok) => matchesToken(tok, haystack, words));
             });
 
             renderResults(filtered.slice(0, 20), filtered.length, filtered.length > 20);
@@ -611,6 +691,9 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         });
 
         document.addEventListener('click', function (event) {
+            if (changeParishBtn && changeParishBtn.contains(event.target)) {
+                return;
+            }
             if (!parishSearchArea.contains(event.target)) {
                 closeListbox();
             }

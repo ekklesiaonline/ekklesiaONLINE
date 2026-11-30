@@ -342,8 +342,8 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     {
         $this->ensureHierarchyTables();
 
-        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304])->delete();
-        $this->db->table('diocese')->whereIn('id', [31, 32])->delete();
+        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304, 305])->delete();
+        $this->db->table('diocese')->whereIn('id', [31, 32, 33])->delete();
         $this->db->table('province')->where('id', 4)->delete();
 
         $this->db->table('province')->insert([
@@ -364,6 +364,13 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
                 'id'          => 32,
                 'province_id' => 4,
                 'name'        => 'Dominican Republic',
+                'created_at'  => date('Y-m-d H:i:s'),
+                'updated_at'  => date('Y-m-d H:i:s'),
+            ],
+            [
+                'id'          => 33,
+                'province_id' => 4,
+                'name'        => 'Alabama',
                 'created_at'  => date('Y-m-d H:i:s'),
                 'updated_at'  => date('Y-m-d H:i:s'),
             ],
@@ -441,6 +448,24 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
                 'created_at'   => date('Y-m-d H:i:s'),
                 'updated_at'   => date('Y-m-d H:i:s'),
             ],
+            [
+                'id'           => 305,
+                'diocese_id'   => 33,
+                'name'         => 'St Johns Episcopal Church',
+                'parish_ueid'  => '3050-0001',
+                'street'       => null,
+                'city'         => 'Montgomery',
+                'state'        => 'Alabama',
+                'county'       => null,
+                'zip'          => null,
+                'tax_id'       => null,
+                'email'        => null,
+                'phone'        => null,
+                'public_token' => null,
+                'is_active'    => 1,
+                'created_at'   => date('Y-m-d H:i:s'),
+                'updated_at'   => date('Y-m-d H:i:s'),
+            ],
         ]);
 
         // 1. Punctuation-insensitive + city disambiguation ("St. John's, Lowell")
@@ -493,6 +518,29 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $body4 = json_decode((string) $ctrl4->searchParishes()->getBody(), true);
         $this->assertCount(1, $body4['parishes']);
         $this->assertSame(303, $body4['parishes'][0]['id']);
+
+        // 5. Short non-state tokens still match ordinary name prefixes
+        $req5 = service('request');
+        $req5->setMethod('get');
+        $req5->setGlobal('get', ['q' => 'St Jo Lowell']);
+        $ctrl5 = new \App\Controllers\Auth\RegisterController();
+        $ctrl5->initController($req5, service('response'), service('logger'));
+        $body5 = json_decode((string) $ctrl5->searchParishes()->getBody(), true);
+        $this->assertCount(1, $body5['parishes']);
+        $this->assertSame(301, $body5['parishes'][0]['id']);
+
+        // 6. State-code aliases are exact: MA matches Massachusetts, not Alabama
+        $req6 = service('request');
+        $req6->setMethod('get');
+        $req6->setGlobal('get', ['q' => 'St Johns MA']);
+        $ctrl6 = new \App\Controllers\Auth\RegisterController();
+        $ctrl6->initController($req6, service('response'), service('logger'));
+        $body6 = json_decode((string) $ctrl6->searchParishes()->getBody(), true);
+        $this->assertCount(2, $body6['parishes']);
+        $maIds = array_column($body6['parishes'], 'id');
+        $this->assertContains(301, $maIds);
+        $this->assertContains(302, $maIds);
+        $this->assertNotContains(305, $maIds);
     }
 
     public function testRegisterViewDoesNotInlineAllParishesWhenDirectoryExceedsThreshold(): void

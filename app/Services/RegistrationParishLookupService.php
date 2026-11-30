@@ -18,6 +18,65 @@ class RegistrationParishLookupService
     public const MAX_SEARCH_LIMIT = 25;
     public const MIN_QUERY_CHARS = 2;
 
+    private const US_STATE_TO_CODE = [
+        'alabama'                  => 'al',
+        'alaska'                   => 'ak',
+        'arizona'                  => 'az',
+        'arkansas'                 => 'ar',
+        'california'               => 'ca',
+        'colorado'                 => 'co',
+        'connecticut'              => 'ct',
+        'delaware'                 => 'de',
+        'district of columbia'     => 'dc',
+        'florida'                  => 'fl',
+        'georgia'                  => 'ga',
+        'hawaii'                   => 'hi',
+        'idaho'                    => 'id',
+        'illinois'                 => 'il',
+        'indiana'                  => 'in',
+        'iowa'                     => 'ia',
+        'kansas'                   => 'ks',
+        'kentucky'                 => 'ky',
+        'louisiana'                => 'la',
+        'maine'                    => 'me',
+        'maryland'                 => 'md',
+        'massachusetts'            => 'ma',
+        'michigan'                 => 'mi',
+        'minnesota'                => 'mn',
+        'mississippi'              => 'ms',
+        'missouri'                 => 'mo',
+        'montana'                  => 'mt',
+        'nebraska'                 => 'ne',
+        'nevada'                   => 'nv',
+        'new hampshire'            => 'nh',
+        'new jersey'               => 'nj',
+        'new mexico'               => 'nm',
+        'new york'                 => 'ny',
+        'north carolina'           => 'nc',
+        'north dakota'             => 'nd',
+        'ohio'                     => 'oh',
+        'oklahoma'                 => 'ok',
+        'oregon'                   => 'or',
+        'pennsylvania'             => 'pa',
+        'rhode island'             => 'ri',
+        'south carolina'           => 'sc',
+        'south dakota'             => 'sd',
+        'tennessee'                => 'tn',
+        'texas'                    => 'tx',
+        'utah'                     => 'ut',
+        'vermont'                  => 'vt',
+        'virginia'                 => 'va',
+        'washington'               => 'wa',
+        'west virginia'            => 'wv',
+        'wisconsin'                => 'wi',
+        'wyoming'                  => 'wy',
+        'puerto rico'              => 'pr',
+        'virgin islands'           => 'vi',
+        'guam'                     => 'gu',
+        'american samoa'           => 'as',
+        'northern mariana islands' => 'mp',
+    ];
+
     private BaseConnection $db;
 
     /** @var list<string>|null */
@@ -319,11 +378,13 @@ class RegistrationParishLookupService
             $normDiocese = self::normalizeText((string) ($row['diocese_name'] ?? ''));
             $normProvince = self::normalizeText((string) ($row['province_name'] ?? ''));
             $ueidDigits = self::normalizeDigits((string) ($row['parish_ueid'] ?? ''));
+            $stateCode = self::stateCodeFor($normState);
 
             $haystack = trim(implode(' ', array_filter([
                 $normName,
                 $normCity,
                 $normState,
+                $stateCode,
                 $normCounty,
                 $normStreet,
                 $normZip,
@@ -331,10 +392,11 @@ class RegistrationParishLookupService
                 $normProvince,
                 $ueidDigits,
             ], static fn(string $part): bool => $part !== '')));
+            $wordSet = $this->wordSetFor($haystack);
 
             $allTokensMatch = true;
             foreach ($tokens as $token) {
-                if (! str_contains($haystack, $token)) {
+                if (! $this->matchesToken($token, $haystack, $wordSet)) {
                     $allTokensMatch = false;
                     break;
                 }
@@ -351,7 +413,7 @@ class RegistrationParishLookupService
                 $tokens,
                 $normName,
                 $normCity,
-                $normState,
+                trim($normState . ' ' . $stateCode),
                 $normCounty,
                 $normStreet,
                 $normZip,
@@ -418,6 +480,11 @@ class RegistrationParishLookupService
     public static function normalizeDigits(string $value): string
     {
         return preg_replace('/\D+/', '', $value) ?? '';
+    }
+
+    public static function stateCodeFor(string $normalizedState): string
+    {
+        return self::US_STATE_TO_CODE[$normalizedState] ?? '';
     }
 
     private function baseParishBuilder(?int $dioceseId = null): BaseBuilder
@@ -535,6 +602,49 @@ class RegistrationParishLookupService
         }
 
         return $label;
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function wordSetFor(string $normalized): array
+    {
+        if ($normalized === '') {
+            return [];
+        }
+
+        $set = [];
+        foreach (explode(' ', $normalized) as $word) {
+            if ($word !== '') {
+                $set[$word] = true;
+            }
+        }
+
+        return $set;
+    }
+
+    /**
+     * @param array<string, true> $wordSet
+     */
+    private function matchesToken(string $token, string $haystack, array $wordSet): bool
+    {
+        if ($token === '') {
+            return true;
+        }
+
+        if (in_array($token, self::US_STATE_TO_CODE, true)) {
+            return isset($wordSet[$token]);
+        }
+
+        if (str_contains($haystack, $token)) {
+            return true;
+        }
+
+        if (mb_strlen($token) >= 4 && str_ends_with($token, 's')) {
+            return isset($wordSet[mb_substr($token, 0, -1)]);
+        }
+
+        return false;
     }
 
     /**
