@@ -617,8 +617,10 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     item.country,
                     item.diocese_name,
                     item.province_name,
+                    item.search_terms || '',
                     ueidDigits,
                 ].join(' '));
+                const stateCode = usStateCodes[normalizeText(item.state || '')] || '';
 
                 const words = new Set(haystack.split(' ').filter(Boolean));
                 const allMatch = tokens.every((tok) => {
@@ -651,6 +653,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     score = 1000;
                 } else if (normName === normQuery) {
                     score = 800;
+                } else if (stateCode !== '' && normQuery === stateCode) {
+                    score = 700;
                 } else if (normName.startsWith(normQuery)) {
                     score = 600;
                 } else if (tokens.every((tok) => normName.includes(tok))) {

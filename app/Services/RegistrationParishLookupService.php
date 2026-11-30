@@ -197,7 +197,35 @@ class RegistrationParishLookupService
             return [];
         }
 
-        return $this->formatItems($rows);
+        $items = [];
+        foreach ($rows as $row) {
+            $item = $this->formatItem($row);
+            $item['search_terms'] = $this->alternateAddressTerms($row);
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * Normalized address fields from both groups (physical + mailing), so a
+     * parish stays searchable by fields the displayed address group omits.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function alternateAddressTerms(array $row): string
+    {
+        $parts = [];
+        foreach (['street', 'city', 'state', 'county', 'zip'] as $col) {
+            foreach ([$col, 'mailing_' . $col] as $key) {
+                $value = self::normalizeText((string) ($row[$key] ?? ''));
+                if ($value !== '') {
+                    $parts[$value] = true;
+                }
+            }
+        }
+
+        return implode(' ', array_keys($parts));
     }
 
     /**
@@ -506,7 +534,7 @@ class RegistrationParishLookupService
      */
     private function loadSearchIndex(): array
     {
-        $cacheKey = 'reg_parish_idx_v2_' . md5($this->directoryFingerprint());
+        $cacheKey = 'reg_parish_idx_v3_' . md5($this->directoryFingerprint());
         $cached = $this->cacheGet($cacheKey);
         if (is_array($cached)) {
             return $cached;
@@ -547,6 +575,7 @@ class RegistrationParishLookupService
                 $normCountry,
                 $normDiocese,
                 $normProvince,
+                $this->alternateAddressTerms($row),
             ], static fn(string $part): bool => $part !== '')));
 
             $fullHaystack = trim(implode(' ', array_filter([
@@ -565,6 +594,7 @@ class RegistrationParishLookupService
                 'full_haystack' => $fullHaystack,
                 'full_words'    => $this->wordSetFor($fullHaystack),
                 'ueid_digits'   => $ueidDigits,
+                'state_code'    => $stateCode,
             ];
         }
 
@@ -836,6 +866,12 @@ class RegistrationParishLookupService
 
         if ($normName === $normalizedQuery) {
             return 800;
+        }
+
+        // Exact US state-code query (e.g. "CA") outranks name-prefix hits like "Calvary".
+        $stateCode = (string) ($entry['state_code'] ?? '');
+        if ($stateCode !== '' && $normalizedQuery === $stateCode) {
+            return 700;
         }
 
         if ($normalizedQuery !== '' && str_starts_with($normName, $normalizedQuery)) {
