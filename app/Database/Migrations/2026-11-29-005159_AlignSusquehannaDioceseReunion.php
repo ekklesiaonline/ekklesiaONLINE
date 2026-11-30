@@ -38,21 +38,20 @@ class AlignSusquehannaDioceseReunion extends Migration
         $select = $hasAliasNorm ? 'id, province_id, name, alias_norm' : 'id, province_id, name';
         $dioceses = $this->db->table('diocese')->select($select)->orderBy('id', 'ASC')->get()->getResultArray();
 
-        $target = null;
+        $targets = [];
         foreach ($dioceses as $row) {
             $normName = $this->normalizeName((string) ($row['name'] ?? ''));
             $normAlias = $hasAliasNorm ? $this->normalizeName((string) ($row['alias_norm'] ?? '')) : '';
             if (in_array($normName, self::TARGET_ALIASES, true) || in_array($normAlias, self::TARGET_ALIASES, true)) {
-                $target = $row;
-                break;
+                $targets[] = $row;
             }
         }
 
-        $targetIdFound = $target !== null ? (int) $target['id'] : 0;
-        $predecessors = [];
+        $targetIdsFound = array_values(array_map(static fn(array $row): int => (int) ($row['id'] ?? 0), $targets));
+        $predecessors   = [];
         foreach ($dioceses as $row) {
             $id = (int) ($row['id'] ?? 0);
-            if ($id <= 0 || $id === $targetIdFound) {
+            if ($id <= 0 || in_array($id, $targetIdsFound, true)) {
                 continue;
             }
             $normName = $this->normalizeName((string) ($row['name'] ?? ''));
@@ -62,13 +61,36 @@ class AlignSusquehannaDioceseReunion extends Migration
             }
         }
 
-        if ($target === null && $predecessors === []) {
+        if ($targets === [] && $predecessors === []) {
             return;
         }
 
-        $provinceId = $this->resolveProvinceThreeId($predecessors, $target);
-        if ($provinceId <= 0) {
-            return;
+        $provinceId = $this->resolveProvinceThreeId();
+
+        $target = null;
+        if ($targets !== []) {
+            foreach ($targets as $row) {
+                if ((int) ($row['province_id'] ?? 0) === $provinceId && $this->normalizeName((string) ($row['name'] ?? '')) === 'susquehanna') {
+                    $target = $row;
+                    break;
+                }
+            }
+            if ($target === null) {
+                foreach ($targets as $row) {
+                    if ((int) ($row['province_id'] ?? 0) === $provinceId) {
+                        $target = $row;
+                        break;
+                    }
+                }
+            }
+            $target ??= $targets[0];
+
+            $selectedTargetId = (int) ($target['id'] ?? 0);
+            foreach ($targets as $row) {
+                if ((int) ($row['id'] ?? 0) !== $selectedTargetId) {
+                    $predecessors[] = $row;
+                }
+            }
         }
 
         $now = date('Y-m-d H:i:s');
@@ -97,16 +119,22 @@ class AlignSusquehannaDioceseReunion extends Migration
                 $targetId = (int) $this->db->insertID();
             } else {
                 $targetId = (int) $target['id'];
+                $update   = [];
+                if ((int) ($target['province_id'] ?? 0) !== $provinceId) {
+                    $update['province_id'] = $provinceId;
+                }
                 if ($hasAliasNorm) {
                     $normName = $this->normalizeName((string) ($target['name'] ?? ''));
                     $normAlias = $this->normalizeName((string) ($target['alias_norm'] ?? ''));
                     if ($normAlias === '' || ($normName !== 'susquehanna' && $normAlias !== 'susquehanna')) {
-                        $update = ['alias_norm' => 'susquehanna'];
-                        if ($hasUpdatedAt) {
-                            $update['updated_at'] = $now;
-                        }
-                        $this->db->table('diocese')->where('id', $targetId)->update($update);
+                        $update['alias_norm'] = 'susquehanna';
                     }
+                }
+                if ($update !== []) {
+                    if ($hasUpdatedAt) {
+                        $update['updated_at'] = $now;
+                    }
+                    $this->db->table('diocese')->where('id', $targetId)->update($update);
                 }
             }
 
@@ -145,36 +173,38 @@ class AlignSusquehannaDioceseReunion extends Migration
         // Intentional no-op: dissolved predecessor dioceses cannot be safely split back automatically.
     }
 
-    /**
-     * @param list<array<string, mixed>> $predecessors
-     * @param array<string, mixed>|null  $target
-     */
-    private function resolveProvinceThreeId(array $predecessors, ?array $target): int
+    private function resolveProvinceThreeId(): int
     {
-        $builder = $this->db->table('province')->select('id');
-        if ($this->db->fieldExists('province_number', 'province')) {
-            $builder->groupStart()
-                ->whereIn('province_number', ['III', '3'])
-                ->orWhere('LOWER(TRIM(name))', 'province iii')
-                ->groupEnd();
-        } else {
-            $builder->where('LOWER(TRIM(name))', 'province iii');
+        $hasNumber = $this->db->fieldExists('province_number', 'province');
+        $select    = $hasNumber ? 'id, province_number, name' : 'id, name';
+        $rows      = $this->db->table('province')->select($select)->orderBy('id', 'ASC')->get()->getResultArray();
+
+        $matches = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if ($id <= 0) {
+                continue;
+            }
+
+            $number   = $hasNumber ? strtoupper(trim((string) ($row['province_number'] ?? ''))) : '';
+            $normName = $this->normalizeName((string) ($row['name'] ?? ''));
+
+            if (in_array($number, ['III', '3'], true) || in_array($normName, ['province iii', 'province 3'], true)) {
+                $matches[] = $id;
+            }
         }
 
-        $row = $builder->orderBy('id', 'ASC')->get()->getRowArray();
-        if (is_array($row) && (int) ($row['id'] ?? 0) > 0) {
-            return (int) $row['id'];
+        if ($matches === []) {
+            throw new RuntimeException('Cannot align Susquehanna diocese reunion: verified Province III row is missing from province table.');
         }
 
-        if ($predecessors !== [] && (int) ($predecessors[0]['province_id'] ?? 0) > 0) {
-            return (int) $predecessors[0]['province_id'];
+        if (count($matches) > 1) {
+            throw new RuntimeException(
+                'Cannot align Susquehanna diocese reunion: ambiguous Province III rows found in province table (IDs: ' . implode(', ', $matches) . ').'
+            );
         }
 
-        if ($target !== null && (int) ($target['province_id'] ?? 0) > 0) {
-            return (int) $target['province_id'];
-        }
-
-        return 0;
+        return $matches[0];
     }
 
     private function ensureDioceseAlias(int $targetId, string $now): void

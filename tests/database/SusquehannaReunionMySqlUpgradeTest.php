@@ -463,6 +463,22 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame('Hershey', $synced104['city']);
         $this->assertSame(0, (int) $synced104['is_active']);
         $this->assertSame(1, $db->table('parish')->where('id', 103)->where('is_active', 0)->countAllResults());
+
+        // 6. Misplaced existing Susquehanna diocese under wrong province reconciles back to Province III.
+        $db->table('province')->insert([
+            'id'              => 1,
+            'province_number' => 'I',
+            'name'            => 'Province I',
+            'sort_order'      => 1,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $db->table('diocese')->where('id', $susquehannaId)->update(['province_id' => 1]);
+        $this->assertSame(1, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+
+        $migration->up();
+
+        $this->assertSame(3, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
     }
 
     private function runSyncCommand(BaseConnection $db, array $params): int

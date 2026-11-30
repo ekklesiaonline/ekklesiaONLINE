@@ -527,4 +527,171 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $this->assertSame(count($csvRows), count($jsonRows));
         $this->assertSame($csvRows, $jsonRows);
     }
+
+    public function testSusquehannaReunionReconcilesMisplacedTargetProvinceToProvinceThree(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insertBatch([
+            ['province_number' => 'I', 'name' => 'Province I', 'sort_order' => 1, 'created_at' => $now, 'updated_at' => $now],
+            ['province_number' => 'III', 'name' => 'Province III', 'sort_order' => 3, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $provI   = (int) $this->connection->table('province')->where('province_number', 'I')->get()->getRowArray()['id'];
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provI, 'name' => 'Susquehanna', 'alias_norm' => 'susquehanna', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Central Pennsylvania', 'alias_norm' => 'central pennsylvania', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $susquehannaId = (int) $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray()['id'];
+        $bethlehemId   = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+        $centralPaId   = (int) $this->connection->table('diocese')->where('name', 'Central Pennsylvania')->get()->getRowArray()['id'];
+
+        $this->connection->table('parish')->insertBatch([
+            [
+                'name'              => 'All Saints Church',
+                'parish_ueid'       => '7577-1931',
+                'is_active'         => 1,
+                'diocese_id'        => $centralPaId,
+                'city'              => 'Hanover',
+                'state'             => 'Pennsylvania',
+                'county'            => 'York',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+            [
+                'name'              => 'All Saints Episcopal Church',
+                'parish_ueid'       => '2777-3753',
+                'is_active'         => 1,
+                'diocese_id'        => $bethlehemId,
+                'city'              => 'Lehighton',
+                'state'             => 'Pennsylvania',
+                'county'            => 'Carbon',
+                'public_token'      => bin2hex(random_bytes(32)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+        ]);
+
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+        $migration->up();
+
+        $reconciled = $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray();
+        $this->assertIsArray($reconciled);
+        $this->assertSame($provIII, (int) $reconciled['province_id']);
+        $this->assertSame(0, $this->connection->table('diocese')->whereIn('id', [$bethlehemId, $centralPaId])->countAllResults());
+        $this->assertSame(
+            $susquehannaId,
+            (int) $this->connection->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['diocese_id']
+        );
+        $this->assertSame(
+            $susquehannaId,
+            (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']
+        );
+
+        // Also merge a duplicate misplaced Susquehanna row (under Province I) alongside the Province III Susquehanna row.
+        $this->connection->table('diocese')->insert([
+            'province_id' => $provI,
+            'name'        => 'Susquehanna',
+            'alias_norm'  => 'susquehanna',
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $duplicateSusquehannaId = (int) $this->connection->insertID();
+        $this->connection->table('parish')->insert([
+            'name'              => 'Misplaced Susquehanna Mission',
+            'parish_ueid'       => '9999-0001',
+            'is_active'         => 1,
+            'diocese_id'        => $duplicateSusquehannaId,
+            'city'              => 'Harrisburg',
+            'state'             => 'Pennsylvania',
+            'county'            => 'Dauphin',
+            'public_token'      => bin2hex(random_bytes(32)),
+            'congregation_type' => 'mission',
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ]);
+
+        $migration->up();
+
+        $this->assertNull($this->connection->table('diocese')->where('id', $duplicateSusquehannaId)->get()->getRowArray());
+        $this->assertSame(1, $this->connection->table('diocese')->where('name', 'Susquehanna')->countAllResults());
+        $this->assertSame($provIII, (int) $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+        $this->assertSame(
+            $susquehannaId,
+            (int) $this->connection->table('parish')->where('parish_ueid', '9999-0001')->get()->getRowArray()['diocese_id']
+        );
+    }
+
+    public function testSusquehannaReunionFailsWhenProvinceThreeIsMissingOrAmbiguous(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insert([
+            'province_number' => 'I',
+            'name'            => 'Province I',
+            'sort_order'      => 1,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $provI = (int) $this->connection->table('province')->where('province_number', 'I')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provI, 'name' => 'Susquehanna', 'alias_norm' => 'susquehanna', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provI, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $susquehannaId = (int) $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray()['id'];
+        $bethlehemId   = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+
+        $this->connection->table('parish')->insert([
+            'name'              => 'All Saints Episcopal Church',
+            'parish_ueid'       => '2777-3753',
+            'is_active'         => 1,
+            'diocese_id'        => $bethlehemId,
+            'city'              => 'Lehighton',
+            'state'             => 'Pennsylvania',
+            'county'            => 'Carbon',
+            'public_token'      => bin2hex(random_bytes(32)),
+            'congregation_type' => 'parish',
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ]);
+
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+
+        try {
+            $migration->up();
+            $this->fail('Expected RuntimeException when Province III is missing.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Province III', $e->getMessage());
+            $this->assertStringContainsString('missing', strtolower($e->getMessage()));
+        }
+
+        // Neither diocese nor parish was altered when Province III was missing.
+        $this->assertSame($provI, (int) $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+        $this->assertSame($bethlehemId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']);
+
+        // Case 2: Ambiguous Province III rows.
+        $this->connection->table('province')->insertBatch([
+            ['province_number' => '3', 'name' => 'Province III', 'sort_order' => 3, 'created_at' => $now, 'updated_at' => $now],
+            ['province_number' => 'III', 'name' => 'Mid-Atlantic', 'sort_order' => 3, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+
+        try {
+            $migration->up();
+            $this->fail('Expected RuntimeException when Province III is ambiguous.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Province III', $e->getMessage());
+            $this->assertStringContainsString('ambiguous', strtolower($e->getMessage()));
+        }
+
+        $this->assertSame($provI, (int) $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+        $this->assertSame($bethlehemId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']);
+    }
 }
