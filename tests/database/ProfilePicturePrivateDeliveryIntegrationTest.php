@@ -101,6 +101,93 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         $this->assertSame($etag, (string) $secondResponse->getHeaderLine('ETag'));
     }
 
+    public function testFormerProvinceAdminCannotViewPhotoAfterDioceseMovesProvince(): void
+    {
+        [$provinceOneId, $provinceThreeId] = $this->seedProvinces();
+        $movedDioceseId = $this->insertDiocese($provinceThreeId, 'Susquehanna Moved');
+
+        $viewerId = $this->insertUser('viewer.prov1.admin');
+        $targetId = $this->insertUser('target.stale.province');
+
+        $this->insertProfile($viewerId, ['province_id' => $provinceOneId]);
+        $storedPath = $this->createProfilePictureFileForUser($targetId, 'stale-province-image');
+        // Stale stored province (Province I) while the member's diocese now belongs to Province III.
+        $this->insertProfile($targetId, [
+            'province_id'     => $provinceOneId,
+            'diocese_id'      => $movedDioceseId,
+            'profile_picture' => $storedPath,
+        ]);
+
+        $this->injectAuthUser($viewerId, ['provinceadmin'], false);
+
+        $controller = new \MemberPortal\Controllers\PublicAssets();
+        $controller->initController(service('request'), service('response'), service('logger'));
+
+        $this->expectException(\CodeIgniter\Exceptions\PageNotFoundException::class);
+        $controller->profilePicture($targetId);
+    }
+
+    public function testProvinceAdminCanViewPhotoForMemberWhoseDioceseIsInTheirProvince(): void
+    {
+        [, $provinceThreeId] = $this->seedProvinces();
+        $dioceseId = $this->insertDiocese($provinceThreeId, 'Susquehanna Current');
+
+        $viewerId = $this->insertUser('viewer.prov3.admin');
+        $targetId = $this->insertUser('target.prov3.member');
+
+        $this->insertProfile($viewerId, ['province_id' => $provinceThreeId]);
+        $storedPath = $this->createProfilePictureFileForUser($targetId, 'current-province-image');
+        $this->insertProfile($targetId, [
+            'province_id'     => $provinceThreeId,
+            'diocese_id'      => $dioceseId,
+            'profile_picture' => $storedPath,
+        ]);
+
+        $this->injectAuthUser($viewerId, ['provinceadmin'], false);
+
+        $controller = new \MemberPortal\Controllers\PublicAssets();
+        $controller->initController(service('request'), service('response'), service('logger'));
+
+        $response = $controller->profilePicture($targetId);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString('current-province-image', (string) $response->getBody());
+    }
+
+    /**
+     * @return array{0: int, 1: int}
+     */
+    private function seedProvinces(): array
+    {
+        $table = $this->resolveTableName('province');
+        $now   = date('Y-m-d H:i:s');
+        $ids   = [];
+        foreach ([['901', 'Test Province One'], ['903', 'Test Province Three']] as [$number, $name]) {
+            $this->db->table($table)->insert([
+                'province_number' => $number,
+                'name'            => $name,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ]);
+            $ids[] = (int) $this->db->insertID();
+        }
+
+        return [$ids[0], $ids[1]];
+    }
+
+    private function insertDiocese(int $provinceId, string $name): int
+    {
+        $table = $this->resolveTableName('diocese');
+        $this->db->table($table)->insert([
+            'province_id' => $provinceId,
+            'name'        => $name,
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
     private function injectAuthUser(int $userId, array $groups, bool $canAll): void
     {
         $fakeUser = new class($userId, $groups, $canAll) extends User {

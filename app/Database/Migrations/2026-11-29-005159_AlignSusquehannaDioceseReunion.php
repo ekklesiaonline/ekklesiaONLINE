@@ -392,110 +392,37 @@ class AlignSusquehannaDioceseReunion extends Migration
 
     private function reconcileDioceseProvinceReferences(int $targetId, int $provinceId, string $now): void
     {
+        // Every Susquehanna-homed member/applicant row (pending or approved) follows the diocese
+        // into Province III so stale province scoping cannot leak data to the former province.
+        // Province-admin accounts are excluded: their profile.province_id is their administrative
+        // scope, and rewriting it would transfer province-admin access to Province III.
         $provinceAdminUserIds = $this->getProvinceAdminUserIds();
-        $pendingApplicantUserIds = [];
 
-        if ($this->db->tableExists('user_registration_requests')
-            && $this->db->fieldExists('diocese_id', 'user_registration_requests')
-            && $this->db->fieldExists('province_id', 'user_registration_requests')
-        ) {
-            $hasId     = $this->db->fieldExists('id', 'user_registration_requests');
-            $hasUserId = $this->db->fieldExists('user_id', 'user_registration_requests');
-            $hasStatus = $this->db->fieldExists('status', 'user_registration_requests');
-
-            $select = ['province_id'];
-            if ($hasId) {
-                $select[] = 'id';
-            }
-            if ($hasUserId) {
-                $select[] = 'user_id';
+        foreach (['user_registration_requests', 'profile'] as $table) {
+            if (! $this->db->tableExists($table)
+                || ! $this->db->fieldExists('diocese_id', $table)
+                || ! $this->db->fieldExists('province_id', $table)
+            ) {
+                continue;
             }
 
-            $pendingQuery = $this->db->table('user_registration_requests')
-                ->select(implode(', ', $select))
-                ->where('diocese_id', $targetId);
-
-            if ($hasStatus) {
-                $pendingQuery->whereIn('status', ['pending_profile', 'pending_review']);
-            }
-            if ($hasUserId && $provinceAdminUserIds !== []) {
-                $pendingQuery->whereNotIn('user_id', $provinceAdminUserIds);
-            }
-
-            $pendingRows        = $pendingQuery->get()->getResultArray();
-            $requestIdsToUpdate = [];
-
-            foreach ($pendingRows as $row) {
-                $applicantUserId = $hasUserId ? (int) ($row['user_id'] ?? 0) : 0;
-                if ($applicantUserId > 0) {
-                    $pendingApplicantUserIds[] = $applicantUserId;
-                }
-
-                $rowProvinceRaw = $row['province_id'] ?? null;
-                if ($rowProvinceRaw === null || (int) $rowProvinceRaw !== $provinceId) {
-                    if ($hasId && (int) ($row['id'] ?? 0) > 0) {
-                        $requestIdsToUpdate[] = (int) $row['id'];
-                    }
-                }
-            }
-
-            $pendingApplicantUserIds = array_values(array_unique($pendingApplicantUserIds));
-
-            if ($requestIdsToUpdate !== []) {
-                $payload = ['province_id' => $provinceId];
-                if ($this->db->fieldExists('updated_at', 'user_registration_requests')) {
-                    $payload['updated_at'] = $now;
-                }
-
-                $this->db->table('user_registration_requests')
-                    ->whereIn('id', $requestIdsToUpdate)
-                    ->update($payload);
-            } elseif (! $hasId && $pendingRows !== []) {
-                $payload = ['province_id' => $provinceId];
-                if ($this->db->fieldExists('updated_at', 'user_registration_requests')) {
-                    $payload['updated_at'] = $now;
-                }
-
-                $fallbackUpdate = $this->db->table('user_registration_requests')
-                    ->where('diocese_id', $targetId)
-                    ->groupStart()
-                    ->where('province_id !=', $provinceId)
-                    ->orWhere('province_id', null)
-                    ->groupEnd();
-                if ($hasStatus) {
-                    $fallbackUpdate->whereIn('status', ['pending_profile', 'pending_review']);
-                }
-                if ($hasUserId && $provinceAdminUserIds !== []) {
-                    $fallbackUpdate->whereNotIn('user_id', $provinceAdminUserIds);
-                }
-                $fallbackUpdate->update($payload);
-            }
-        }
-
-        if ($pendingApplicantUserIds !== []
-            && $this->db->tableExists('profile')
-            && $this->db->fieldExists('user_id', 'profile')
-            && $this->db->fieldExists('diocese_id', 'profile')
-            && $this->db->fieldExists('province_id', 'profile')
-        ) {
             $payload = ['province_id' => $provinceId];
-            if ($this->db->fieldExists('updated_at', 'profile')) {
+            if ($this->db->fieldExists('updated_at', $table)) {
                 $payload['updated_at'] = $now;
             }
 
-            $profileUpdate = $this->db->table('profile')
-                ->whereIn('user_id', $pendingApplicantUserIds)
+            $update = $this->db->table($table)
                 ->where('diocese_id', $targetId)
                 ->groupStart()
                 ->where('province_id !=', $provinceId)
                 ->orWhere('province_id', null)
                 ->groupEnd();
 
-            if ($provinceAdminUserIds !== []) {
-                $profileUpdate->whereNotIn('user_id', $provinceAdminUserIds);
+            if ($provinceAdminUserIds !== [] && $this->db->fieldExists('user_id', $table)) {
+                $update->whereNotIn('user_id', $provinceAdminUserIds);
             }
 
-            $profileUpdate->update($payload);
+            $update->update($payload);
         }
 
         if ($this->db->tableExists('leadership_position')

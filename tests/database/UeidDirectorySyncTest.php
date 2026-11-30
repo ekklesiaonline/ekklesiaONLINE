@@ -1352,11 +1352,12 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             $admin4051Req = $this->connection->table('user_registration_requests')->where('user_id', 4051)->get()->getRowArray();
             $this->assertSame($provI, (int) $admin4051Req['province_id']);
 
-            // Approved regular parishioners keep their historical profile/request province unchanged.
+            // Approved regular parishioners follow Susquehanna into Province III so Province I scope no longer covers them.
             $approvedProfile = $this->connection->table('profile')->where('user_id', 4053)->get()->getRowArray();
-            $this->assertSame($provI, (int) $approvedProfile['province_id']);
+            $this->assertSame($provIII, (int) $approvedProfile['province_id']);
+            $this->assertSame($susquehannaId, (int) $approvedProfile['diocese_id']);
             $approvedReq = $this->connection->table('user_registration_requests')->where('user_id', 4053)->get()->getRowArray();
-            $this->assertSame($provI, (int) $approvedReq['province_id']);
+            $this->assertSame($provIII, (int) $approvedReq['province_id']);
 
             $nonNullPos = $this->connection->table('leadership_position')->where('user_id', 4101)->get()->getRowArray();
             $this->assertSame($provIII, (int) $nonNullPos['province_id']);

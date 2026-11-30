@@ -298,6 +298,50 @@ class PublicAssets extends PublicHome
     }
 
 
+    /**
+     * Province admin scope: authoritative province_admin_primary assignment first,
+     * falling back to the declared profile province for non-primary admins.
+     *
+     * @param array<string, mixed> $viewerProfile
+     */
+    private function resolveViewerAdminProvinceId(int $viewerUserId, array $viewerProfile): int
+    {
+        try {
+            $primary = model('ProvinceAdminPrimaryModel')->getByUser($viewerUserId);
+            $primaryProvinceId = (int) ($primary['province_id'] ?? 0);
+            if ($primaryProvinceId > 0) {
+                return $primaryProvinceId;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to the profile-declared scope.
+        }
+
+        return (int) ($viewerProfile['province_id'] ?? 0);
+    }
+
+    /**
+     * A member's home province is derived from their diocese's current parent so a
+     * diocesan relocation cannot leave stale profile.province_id granting access to
+     * the former province. Falls back to the stored value only when no diocese is set.
+     *
+     * @param array<string, mixed> $targetProfile
+     */
+    private function resolveProfileHomeProvinceId(array $targetProfile): int
+    {
+        $dioceseId = (int) ($targetProfile['diocese_id'] ?? 0);
+        if ($dioceseId > 0) {
+            $row = db_connect()->table('diocese')
+                ->select('province_id')
+                ->where('id', $dioceseId)
+                ->get()
+                ->getRowArray();
+
+            return (int) ($row['province_id'] ?? 0);
+        }
+
+        return (int) ($targetProfile['province_id'] ?? 0);
+    }
+
     private function canViewProfilePicture(int $targetUserId): bool
     {
         if (!auth()->loggedIn()) {
@@ -322,8 +366,8 @@ class PublicAssets extends PublicHome
         }
 
         if ($viewer->inGroup('provinceadmin')) {
-            $viewerProvinceId = (int) ($viewerProfile['province_id'] ?? 0);
-            $targetProvinceId = (int) ($targetProfile['province_id'] ?? 0);
+            $viewerProvinceId = $this->resolveViewerAdminProvinceId($viewerUserId, $viewerProfile);
+            $targetProvinceId = $this->resolveProfileHomeProvinceId($targetProfile);
             if ($viewerProvinceId > 0 && $viewerProvinceId === $targetProvinceId) {
                 return true;
             }

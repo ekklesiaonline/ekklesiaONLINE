@@ -543,6 +543,15 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 'updated_at' => $now,
                 'deleted_at' => null,
             ],
+            [
+                'id'         => 3060,
+                'username'   => 'parishioner.approved',
+                'status'     => null,
+                'active'     => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'deleted_at' => null,
+            ],
         ]);
         $db->table('auth_groups_users')->insert([
             'user_id'    => 3050,
@@ -562,16 +571,37 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 'diocese_id'  => $susquehannaId,
                 'parish_id'   => 101,
             ],
+            [
+                'user_id'     => 3060,
+                'province_id' => 1,
+                'diocese_id'  => $susquehannaId,
+                'parish_id'   => 101,
+            ],
         ]);
-        $db->table('user_registration_requests')->insert([
-            'user_id'     => 3001,
-            'province_id' => 1,
-            'diocese_id'  => $susquehannaId,
-            'parish_id'   => 101,
-            'status'      => 'pending_profile',
+        $db->table('user_registration_requests')->insertBatch([
+            [
+                'user_id'     => 3001,
+                'province_id' => 1,
+                'diocese_id'  => $susquehannaId,
+                'parish_id'   => 101,
+                'status'      => 'pending_profile',
+            ],
+            [
+                'user_id'     => 3060,
+                'province_id' => 1,
+                'diocese_id'  => $susquehannaId,
+                'parish_id'   => 101,
+                'status'      => 'approved',
+            ],
         ]);
 
         $migration->up();
+
+        $approvedParishionerProfile = $db->table('profile')->where('user_id', 3060)->get()->getRowArray();
+        $this->assertSame(3, (int) $approvedParishionerProfile['province_id']);
+        $this->assertSame($susquehannaId, (int) $approvedParishionerProfile['diocese_id']);
+        $approvedParishionerReq = $db->table('user_registration_requests')->where('user_id', 3060)->get()->getRowArray();
+        $this->assertSame(3, (int) $approvedParishionerReq['province_id']);
 
         $this->assertSame(3, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
         $movedApplicantProfile = $db->table('profile')->where('user_id', 3001)->get()->getRowArray();
