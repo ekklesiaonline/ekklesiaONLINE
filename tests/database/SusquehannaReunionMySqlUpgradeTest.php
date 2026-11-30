@@ -491,6 +491,132 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $migration->up();
 
         $this->assertSame(3, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+
+        // 7. Duplicate Susquehanna diocese merge & constrained deletion under real MySQL FKs.
+        $db->table('diocese')->insert([
+            'province_id' => 1,
+            'name'        => 'Susquehanna',
+            'alias_norm'  => 'susquehanna',
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $duplicateSusquehannaId = (int) $db->insertID();
+        $this->assertGreaterThan(0, $duplicateSusquehannaId);
+        $this->assertNotSame($susquehannaId, $duplicateSusquehannaId);
+
+        $db->table('parish')->insert([
+            'name'              => 'Duplicate Province I Mission',
+            'parish_ueid'       => '9999-0001',
+            'is_active'         => 1,
+            'diocese_id'        => $duplicateSusquehannaId,
+            'city'              => 'Harrisburg',
+            'state'             => 'Pennsylvania',
+            'county'            => 'Dauphin',
+            'public_token'      => bin2hex(random_bytes(32)),
+            'congregation_type' => 'mission',
+            'created_at'        => $now,
+            'updated_at'        => $now,
+            'deleted_at'        => null,
+        ]);
+        $duplicateParishId = (int) $db->insertID();
+        $this->assertGreaterThan(0, $duplicateParishId);
+
+        $db->table('deanery')->insert([
+            'diocese_id' => $duplicateSusquehannaId,
+            'code'       => 'NORTH',
+            'name'       => 'Duplicate Northern Convocation',
+            'active'     => 1,
+        ]);
+        $db->table('diocese_admin_primary')->insert([
+            'diocese_id' => $duplicateSusquehannaId,
+            'user_id'    => 2099,
+        ]);
+        $db->table('clergy_canonical_status')->insert([
+            'person_id'      => 599,
+            'diocese_id'     => $duplicateSusquehannaId,
+            'status_code'    => 'active',
+            'effective_from' => '2025-06-01',
+        ]);
+        $db->table('diocese_setting')->insertBatch([
+            ['diocese_id' => $duplicateSusquehannaId, 'key' => 'email.from_name', 'value' => 'Duplicate Office'],
+            ['diocese_id' => $duplicateSusquehannaId, 'key' => 'duplicate.only', 'value' => 'Preserved'],
+        ]);
+        $db->table('diocesan_sunday_service_metrics')->insert([
+            'diocese_id'      => $duplicateSusquehannaId,
+            'parish_id'       => $duplicateParishId,
+            'service_id'      => 9999,
+            'service_date'    => '2024-06-09',
+            'present_count'   => 25,
+            'communion_count' => 20,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $db->table('diocesan_sunday_monthly_metrics')->insert([
+            'diocese_id'             => $duplicateSusquehannaId,
+            'period_month'           => '2024-06-01',
+            'sunday_services_count'  => 1,
+            'sunday_attended_total'  => 25,
+            'sunday_communion_total' => 20,
+        ]);
+        $db->table('diocesan_sunday_weekly_metrics')->insert([
+            'diocese_id'             => $duplicateSusquehannaId,
+            'period_start'           => '2024-06-03',
+            'sunday_services_count'  => 1,
+            'sunday_attended_total'  => 25,
+            'sunday_communion_total' => 20,
+        ]);
+
+        // Deleting the duplicate diocese directly must fail under ON DELETE RESTRICT before migration reparents it.
+        $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$duplicateSusquehannaId}");
+
+        $migration->up();
+
+        $this->assertNull($db->table('diocese')->where('id', $duplicateSusquehannaId)->get()->getRowArray());
+        $this->assertSame(1, $db->table('diocese')->countAllResults());
+        $this->assertSame(3, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+
+        $movedDuplicateParish = $db->table('parish')->where('parish_ueid', '9999-0001')->get()->getRowArray();
+        $this->assertIsArray($movedDuplicateParish);
+        $this->assertSame($duplicateParishId, (int) $movedDuplicateParish['id']);
+        $this->assertSame($susquehannaId, (int) $movedDuplicateParish['diocese_id']);
+
+        $mergedDeaneries = $db->table('deanery')->where('diocese_id', $susquehannaId)->orderBy('id', 'ASC')->get()->getResultArray();
+        $this->assertCount(3, $mergedDeaneries);
+        $this->assertCount(3, array_unique(array_column($mergedDeaneries, 'code')));
+
+        $this->assertSame(1, $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(0, $db->table('diocese_admin_primary')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
+        $this->assertSame(2, $db->table('clergy_canonical_status')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(0, $db->table('clergy_canonical_status')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
+        $this->assertSame(3, $db->table('diocese_setting')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(0, $db->table('diocese_setting')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
+        $this->assertSame(
+            'Preserved',
+            $db->table('diocese_setting')->where('diocese_id', $susquehannaId)->where('key', 'duplicate.only')->get()->getRowArray()['value']
+        );
+
+        $this->assertSame(6, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(0, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
+
+        $mergedJuneMonth = $db->table('diocesan_sunday_monthly_metrics')
+            ->where('diocese_id', $susquehannaId)
+            ->where('period_month', '2024-06-01')
+            ->get()
+            ->getRowArray();
+        $this->assertSame(4, (int) $mergedJuneMonth['sunday_services_count']);
+        $this->assertSame(325, (int) $mergedJuneMonth['sunday_attended_total']);
+        $this->assertSame(265, (int) $mergedJuneMonth['sunday_communion_total']);
+
+        $mergedJuneWeek = $db->table('diocesan_sunday_weekly_metrics')
+            ->where('diocese_id', $susquehannaId)
+            ->where('period_start', '2024-06-03')
+            ->get()
+            ->getRowArray();
+        $this->assertSame(3, (int) $mergedJuneWeek['sunday_services_count']);
+        $this->assertSame(245, (int) $mergedJuneWeek['sunday_attended_total']);
+        $this->assertSame(195, (int) $mergedJuneWeek['sunday_communion_total']);
+
+        $this->assertSame(0, $this->runVerifyRollupsCommand($db, $susquehannaId));
     }
 
     private function runSyncCommand(BaseConnection $db, array $params): int
