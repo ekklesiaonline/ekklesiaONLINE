@@ -171,6 +171,8 @@ class AlignSusquehannaDioceseReunion extends Migration
                 $this->dissolveEmptyPredecessors($predecessorIds);
             }
 
+            $this->reconcileDioceseProvinceReferences($targetId, $provinceId, $now);
+
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('Susquehanna diocese reunion transaction failed.');
             }
@@ -385,6 +387,47 @@ class AlignSusquehannaDioceseReunion extends Migration
                     ->whereIn($column, $predecessorIds)
                     ->update([$column => $targetId]);
             }
+        }
+    }
+
+    private function reconcileDioceseProvinceReferences(int $targetId, int $provinceId, string $now): void
+    {
+        foreach (['user_registration_requests', 'profile'] as $table) {
+            if (! $this->db->tableExists($table)
+                || ! $this->db->fieldExists('diocese_id', $table)
+                || ! $this->db->fieldExists('province_id', $table)
+            ) {
+                continue;
+            }
+
+            $payload = ['province_id' => $provinceId];
+            if ($this->db->fieldExists('updated_at', $table)) {
+                $payload['updated_at'] = $now;
+            }
+
+            $this->db->table($table)
+                ->where('diocese_id', $targetId)
+                ->groupStart()
+                ->where('province_id !=', $provinceId)
+                ->orWhere('province_id', null)
+                ->groupEnd()
+                ->update($payload);
+        }
+
+        if ($this->db->tableExists('leadership_position')
+            && $this->db->fieldExists('diocese_id', 'leadership_position')
+            && $this->db->fieldExists('province_id', 'leadership_position')
+        ) {
+            $payload = ['province_id' => $provinceId];
+            if ($this->db->fieldExists('updated_at', 'leadership_position')) {
+                $payload['updated_at'] = $now;
+            }
+
+            $this->db->table('leadership_position')
+                ->where('diocese_id', $targetId)
+                ->where('province_id IS NOT NULL', null, false)
+                ->where('province_id !=', $provinceId)
+                ->update($payload);
         }
     }
 

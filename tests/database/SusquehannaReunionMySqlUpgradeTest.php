@@ -209,23 +209,27 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
 
         // Seed operational, governance, and clergy rows across both predecessors.
         $db->table('profile')->insert([
-            'id'         => 1,
-            'user_id'    => 1001,
-            'diocese_id' => 31,
-            'parish_id'  => 102,
+            'id'          => 1,
+            'user_id'     => 1001,
+            'province_id' => 3,
+            'diocese_id'  => 31,
+            'parish_id'   => 102,
         ]);
         $db->table('user_registration_requests')->insert([
-            'id'         => 1,
-            'user_id'    => 1002,
-            'diocese_id' => 32,
-            'parish_id'  => 101,
+            'id'          => 1,
+            'user_id'     => 1002,
+            'province_id' => 3,
+            'diocese_id'  => 32,
+            'parish_id'   => 101,
+            'status'      => 'pending_review',
         ]);
         $db->table('leadership_position')->insert([
-            'id'         => 1,
-            'user_id'    => 1001,
-            'scope_type' => 'diocese',
-            'diocese_id' => 31,
-            'active'     => 1,
+            'id'          => 1,
+            'user_id'     => 1001,
+            'scope_type'  => 'diocese',
+            'province_id' => 3,
+            'diocese_id'  => 31,
+            'active'      => 1,
         ]);
         $db->table('event_calendar')->insert([
             'id'         => 1,
@@ -520,9 +524,38 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $db->table('diocese')->where('id', $susquehannaId)->update(['province_id' => 1]);
         $this->assertSame(1, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
 
+        $db->table('users')->insert([
+            'id'         => 3001,
+            'username'   => 'applicant.misplaced',
+            'status'     => null,
+            'active'     => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+            'deleted_at' => null,
+        ]);
+        $db->table('profile')->insert([
+            'user_id'     => 3001,
+            'province_id' => 1,
+            'diocese_id'  => $susquehannaId,
+            'parish_id'   => 101,
+        ]);
+        $db->table('user_registration_requests')->insert([
+            'user_id'     => 3001,
+            'province_id' => 1,
+            'diocese_id'  => $susquehannaId,
+            'parish_id'   => 101,
+            'status'      => 'pending_profile',
+        ]);
+
         $migration->up();
 
         $this->assertSame(3, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
+        $movedApplicantProfile = $db->table('profile')->where('user_id', 3001)->get()->getRowArray();
+        $this->assertSame(3, (int) $movedApplicantProfile['province_id']);
+        $this->assertSame($susquehannaId, (int) $movedApplicantProfile['diocese_id']);
+        $movedApplicantReq = $db->table('user_registration_requests')->where('user_id', 3001)->get()->getRowArray();
+        $this->assertSame(3, (int) $movedApplicantReq['province_id']);
+        $this->assertSame($susquehannaId, (int) $movedApplicantReq['diocese_id']);
 
         // 7. Duplicate Susquehanna diocese merge & constrained deletion under real MySQL FKs.
         $db->table('diocese')->insert([
@@ -552,6 +585,29 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         ]);
         $duplicateParishId = (int) $db->insertID();
         $this->assertGreaterThan(0, $duplicateParishId);
+
+        $db->table('users')->insert([
+            'id'         => 3002,
+            'username'   => 'applicant.duplicate',
+            'status'     => null,
+            'active'     => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+            'deleted_at' => null,
+        ]);
+        $db->table('profile')->insert([
+            'user_id'     => 3002,
+            'province_id' => 1,
+            'diocese_id'  => $duplicateSusquehannaId,
+            'parish_id'   => $duplicateParishId,
+        ]);
+        $db->table('user_registration_requests')->insert([
+            'user_id'     => 3002,
+            'province_id' => 1,
+            'diocese_id'  => $duplicateSusquehannaId,
+            'parish_id'   => $duplicateParishId,
+            'status'      => 'pending_profile',
+        ]);
 
         $db->table('deanery')->insert([
             'diocese_id' => $duplicateSusquehannaId,
@@ -655,12 +711,15 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             $this->assertStringContainsString('diocesan_bishop', $e->getMessage());
         }
 
-        // Duplicate diocese, its parish, and the ordinary grant remain untouched after preflight abort.
+        // Duplicate diocese, its parish, pending registration, and the ordinary grant remain untouched after preflight abort.
         $this->assertNotNull($db->table('diocese')->where('id', $duplicateSusquehannaId)->get()->getRowArray());
         $this->assertSame(
             $duplicateSusquehannaId,
             (int) $db->table('parish')->where('parish_ueid', '9999-0001')->get()->getRowArray()['diocese_id']
         );
+        $abortedDupReq = $db->table('user_registration_requests')->where('user_id', 3002)->get()->getRowArray();
+        $this->assertSame(1, (int) $abortedDupReq['province_id']);
+        $this->assertSame($duplicateSusquehannaId, (int) $abortedDupReq['diocese_id']);
         $this->assertSame(
             1,
             $db->table('clergy_access_grant')
@@ -691,6 +750,13 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertIsArray($movedDuplicateParish);
         $this->assertSame($duplicateParishId, (int) $movedDuplicateParish['id']);
         $this->assertSame($susquehannaId, (int) $movedDuplicateParish['diocese_id']);
+
+        $mergedDupProfile = $db->table('profile')->where('user_id', 3002)->get()->getRowArray();
+        $this->assertSame(3, (int) $mergedDupProfile['province_id']);
+        $this->assertSame($susquehannaId, (int) $mergedDupProfile['diocese_id']);
+        $mergedDupReq = $db->table('user_registration_requests')->where('user_id', 3002)->get()->getRowArray();
+        $this->assertSame(3, (int) $mergedDupReq['province_id']);
+        $this->assertSame($susquehannaId, (int) $mergedDupReq['diocese_id']);
 
         $mergedDeaneries = $db->table('deanery')->where('diocese_id', $susquehannaId)->orderBy('id', 'ASC')->get()->getResultArray();
         $this->assertCount(3, $mergedDeaneries);
@@ -950,9 +1016,11 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'CREATE TABLE `profile` (
                 `id` int unsigned NOT NULL AUTO_INCREMENT,
                 `user_id` int unsigned NOT NULL,
+                `province_id` int unsigned DEFAULT NULL,
                 `diocese_id` int unsigned DEFAULT NULL,
                 `parish_id` int unsigned DEFAULT NULL,
                 PRIMARY KEY (`id`),
+                CONSTRAINT `profiles_province_id_foreign` FOREIGN KEY (`province_id`) REFERENCES `province` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
                 CONSTRAINT `profiles_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
@@ -961,10 +1029,12 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'CREATE TABLE `user_registration_requests` (
                 `id` int unsigned NOT NULL AUTO_INCREMENT,
                 `user_id` int unsigned NOT NULL,
+                `province_id` int unsigned NOT NULL,
                 `diocese_id` int unsigned DEFAULT NULL,
                 `parish_id` int unsigned DEFAULT NULL,
                 `status` varchar(32) DEFAULT NULL,
                 PRIMARY KEY (`id`),
+                CONSTRAINT `user_registration_requests_province_id_foreign` FOREIGN KEY (`province_id`) REFERENCES `province` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
                 CONSTRAINT `user_registration_requests_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
@@ -974,6 +1044,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `id` int unsigned NOT NULL AUTO_INCREMENT,
                 `user_id` int unsigned NOT NULL,
                 `scope_type` varchar(16) NOT NULL DEFAULT 'diocese',
+                `province_id` int unsigned DEFAULT NULL,
                 `diocese_id` int unsigned DEFAULT NULL,
                 `role_code` varchar(64) DEFAULT NULL,
                 `active` tinyint(1) NOT NULL DEFAULT '1',
@@ -982,6 +1053,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `approved_at` datetime DEFAULT NULL,
                 `revoked_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
+                CONSTRAINT `leadership_positions_province_id_foreign` FOREIGN KEY (`province_id`) REFERENCES `province` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
                 CONSTRAINT `leadership_positions_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );

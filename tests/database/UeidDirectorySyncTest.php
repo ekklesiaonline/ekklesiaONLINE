@@ -1065,4 +1065,237 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1003)->whereIn('permission', $primaryPerms)->countAllResults());
         $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
     }
+
+    public function testSusquehannaReunionAlignsPendingRegistrationAndProfileProvinceToProvinceThree(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insertBatch([
+            ['province_number' => 'I', 'name' => 'Province I', 'sort_order' => 1, 'created_at' => $now, 'updated_at' => $now],
+            ['province_number' => 'III', 'name' => 'Province III', 'sort_order' => 3, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $provI   = (int) $this->connection->table('province')->where('province_number', 'I')->get()->getRowArray()['id'];
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provI, 'name' => 'Susquehanna', 'alias_norm' => 'susquehanna', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provI, 'name' => 'Maine', 'alias_norm' => 'maine', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $susquehannaId = (int) $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray()['id'];
+        $maineId       = (int) $this->connection->table('diocese')->where('name', 'Maine')->get()->getRowArray()['id'];
+
+        $this->connection->table('parish')->insertBatch([
+            [
+                'name'              => 'St. Stephen Parish',
+                'parish_ueid'       => '7577-1931',
+                'is_active'         => 1,
+                'diocese_id'        => $susquehannaId,
+                'public_token'      => bin2hex(random_bytes(16)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+            [
+                'name'              => 'St. Luke Cathedral',
+                'parish_ueid'       => '1111-2222',
+                'is_active'         => 1,
+                'diocese_id'        => $maineId,
+                'public_token'      => bin2hex(random_bytes(16)),
+                'congregation_type' => 'parish',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ],
+        ]);
+        $susqParishId  = (int) $this->connection->table('parish')->where('parish_ueid', '7577-1931')->get()->getRowArray()['id'];
+        $maineParishId = (int) $this->connection->table('parish')->where('parish_ueid', '1111-2222')->get()->getRowArray()['id'];
+
+        $regTable        = $this->connection->prefixTable('user_registration_requests');
+        $profileTable    = $this->connection->prefixTable('profile');
+        $leadershipTable = $this->connection->prefixTable('leadership_position');
+
+        $this->connection->query("DROP TABLE IF EXISTS {$regTable}");
+        $this->connection->query("DROP TABLE IF EXISTS {$profileTable}");
+        $this->connection->query("DROP TABLE IF EXISTS {$leadershipTable}");
+
+        $this->connection->query("CREATE TABLE {$regTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            province_id INTEGER NOT NULL,
+            diocese_id INTEGER NULL,
+            parish_id INTEGER NULL,
+            status TEXT NULL,
+            updated_at TEXT NULL
+        )");
+        $this->connection->query("CREATE TABLE {$profileTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            province_id INTEGER NULL,
+            diocese_id INTEGER NULL,
+            parish_id INTEGER NULL,
+            updated_at TEXT NULL
+        )");
+        $this->connection->query("CREATE TABLE {$leadershipTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            scope_type TEXT NOT NULL DEFAULT 'diocese',
+            province_id INTEGER NULL,
+            diocese_id INTEGER NULL,
+            role_code TEXT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            approved_at TEXT NULL,
+            revoked_at TEXT NULL,
+            updated_at TEXT NULL
+        )");
+
+        try {
+            // Case 1: standalone misplaced Susquehanna under Province I with no predecessors.
+            $this->connection->table('user_registration_requests')->insertBatch([
+                [
+                    'user_id'     => 4001,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'status'      => 'pending_profile',
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4002,
+                    'province_id' => $provI,
+                    'diocese_id'  => $maineId,
+                    'parish_id'   => $maineParishId,
+                    'status'      => 'pending_profile',
+                    'updated_at'  => $now,
+                ],
+            ]);
+            $this->connection->table('profile')->insertBatch([
+                [
+                    'user_id'     => 4001,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4002,
+                    'province_id' => $provI,
+                    'diocese_id'  => $maineId,
+                    'parish_id'   => $maineParishId,
+                    'updated_at'  => $now,
+                ],
+            ]);
+            $this->connection->table('leadership_position')->insertBatch([
+                [
+                    'user_id'     => 4101,
+                    'scope_type'  => 'diocese',
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'role_code'   => 'chancellor',
+                    'active'      => 1,
+                    'approved_at' => $now,
+                    'revoked_at'  => null,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4102,
+                    'scope_type'  => 'diocese',
+                    'province_id' => null,
+                    'diocese_id'  => $susquehannaId,
+                    'role_code'   => 'treasurer',
+                    'active'      => 1,
+                    'approved_at' => $now,
+                    'revoked_at'  => null,
+                    'updated_at'  => $now,
+                ],
+            ]);
+
+            require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+            $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+            $migration->up();
+
+            $movedDiocese = $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $movedDiocese['province_id']);
+
+            $susqReq = $this->connection->table('user_registration_requests')->where('user_id', 4001)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $susqReq['province_id']);
+            $this->assertSame($susquehannaId, (int) $susqReq['diocese_id']);
+
+            $susqProfile = $this->connection->table('profile')->where('user_id', 4001)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $susqProfile['province_id']);
+            $this->assertSame($susquehannaId, (int) $susqProfile['diocese_id']);
+
+            $nonNullPos = $this->connection->table('leadership_position')->where('user_id', 4101)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $nonNullPos['province_id']);
+
+            $nullPos = $this->connection->table('leadership_position')->where('user_id', 4102)->get()->getRowArray();
+            $this->assertNull($nullPos['province_id']);
+
+            // Control Maine rows remain untouched.
+            $maineReq = $this->connection->table('user_registration_requests')->where('user_id', 4002)->get()->getRowArray();
+            $this->assertSame($provI, (int) $maineReq['province_id']);
+            $this->assertSame($maineId, (int) $maineReq['diocese_id']);
+
+            $maineProfile = $this->connection->table('profile')->where('user_id', 4002)->get()->getRowArray();
+            $this->assertSame($provI, (int) $maineProfile['province_id']);
+            $this->assertSame($maineId, (int) $maineProfile['diocese_id']);
+
+            // Case 2: duplicate Susquehanna under Province I merged into Province III Susquehanna.
+            $this->connection->table('diocese')->insert([
+                'province_id' => $provI,
+                'name'        => 'Susquehanna',
+                'alias_norm'  => 'susquehanna',
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ]);
+            $dupId = (int) $this->connection->insertID();
+
+            $this->connection->table('parish')->insert([
+                'name'              => 'Duplicate Mission',
+                'parish_ueid'       => '9999-0002',
+                'is_active'         => 1,
+                'diocese_id'        => $dupId,
+                'public_token'      => bin2hex(random_bytes(16)),
+                'congregation_type' => 'mission',
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ]);
+            $dupParishId = (int) $this->connection->insertID();
+
+            $this->connection->table('user_registration_requests')->insert([
+                'user_id'     => 4003,
+                'province_id' => $provI,
+                'diocese_id'  => $dupId,
+                'parish_id'   => $dupParishId,
+                'status'      => 'pending_profile',
+                'updated_at'  => $now,
+            ]);
+            $this->connection->table('profile')->insert([
+                'user_id'     => 4003,
+                'province_id' => $provI,
+                'diocese_id'  => $dupId,
+                'parish_id'   => $dupParishId,
+                'updated_at'  => $now,
+            ]);
+
+            $migration->up();
+
+            $this->assertNull($this->connection->table('diocese')->where('id', $dupId)->get()->getRowArray());
+
+            $mergedReq = $this->connection->table('user_registration_requests')->where('user_id', 4003)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $mergedReq['province_id']);
+            $this->assertSame($susquehannaId, (int) $mergedReq['diocese_id']);
+
+            $mergedProfile = $this->connection->table('profile')->where('user_id', 4003)->get()->getRowArray();
+            $this->assertSame($provIII, (int) $mergedProfile['province_id']);
+            $this->assertSame($susquehannaId, (int) $mergedProfile['diocese_id']);
+
+            // Control Maine rows still untouched after merge.
+            $maineReqAfter = $this->connection->table('user_registration_requests')->where('user_id', 4002)->get()->getRowArray();
+            $this->assertSame($provI, (int) $maineReqAfter['province_id']);
+            $this->assertSame($maineId, (int) $maineReqAfter['diocese_id']);
+        } finally {
+            $this->connection->query("DROP TABLE IF EXISTS {$regTable}");
+            $this->connection->query("DROP TABLE IF EXISTS {$profileTable}");
+            $this->connection->query("DROP TABLE IF EXISTS {$leadershipTable}");
+        }
+    }
 }
