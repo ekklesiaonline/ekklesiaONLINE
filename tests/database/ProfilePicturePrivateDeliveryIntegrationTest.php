@@ -129,7 +129,7 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
 
     public function testProvinceAdminCanViewPhotoForMemberWhoseDioceseIsInTheirProvince(): void
     {
-        [, $provinceThreeId] = $this->seedProvinces();
+        [$provinceOneId, $provinceThreeId] = $this->seedProvinces();
         $dioceseId = $this->insertDiocese($provinceThreeId, 'Susquehanna Current');
 
         $viewerId = $this->insertUser('viewer.prov3.admin');
@@ -137,8 +137,10 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
 
         $this->insertProfile($viewerId, ['province_id' => $provinceThreeId]);
         $storedPath = $this->createProfilePictureFileForUser($targetId, 'current-province-image');
+        // Stale stored province (Province I) while the member's diocese belongs to Province III:
+        // receiving Province III admin must still get 200 because scope is derived from diocese.province_id.
         $this->insertProfile($targetId, [
-            'province_id'     => $provinceThreeId,
+            'province_id'     => $provinceOneId,
             'diocese_id'      => $dioceseId,
             'profile_picture' => $storedPath,
         ]);
