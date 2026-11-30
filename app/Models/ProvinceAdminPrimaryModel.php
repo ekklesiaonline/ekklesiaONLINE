@@ -41,33 +41,43 @@ class ProvinceAdminPrimaryModel extends Model
     /**
      * Set (or transfer) the primary admin for a province and sync the permission.
      */
-    public function setPrimary(int $provinceId, int $userId, ?int $createdBy = null): bool
+    public function setPrimary(int $provinceId, int $userId, ?int $createdBy = null, bool $replaceExisting = true): bool
     {
         $db = $this->db;
         $db->transStart();
 
         try {
-            $existing = $this->getByProvince($provinceId);
+            $this->lockUserRowForUpdate($userId);
+            $existing = $this->getByProvinceForUpdate($provinceId);
+            $previousUserId = $existing !== null ? (int) ($existing['user_id'] ?? 0) : null;
 
             $now = date('Y-m-d H:i:s');
 
             if ($existing) {
+                if (! $replaceExisting) {
+                    throw new \RuntimeException('Primary admin slot is already occupied');
+                }
+
                 $this->update($existing['id'], [
                     'user_id'    => $userId,
                     'created_by' => $createdBy,
                     'updated_at' => $now,
                 ]);
             } else {
-                $this->insert([
+                $inserted = $this->insert([
                     'province_id' => $provinceId,
                     'user_id'    => $userId,
                     'created_by' => $createdBy,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+
+                if ($inserted === false) {
+                    throw new \RuntimeException('Failed to initialize primary admin assignment');
+                }
             }
 
-            $this->syncPrimaryPermission($provinceId, $userId);
+            $this->syncPrimaryPermission($provinceId, $userId, $previousUserId);
 
             $db->transComplete();
             return $db->transStatus();
@@ -78,11 +88,37 @@ class ProvinceAdminPrimaryModel extends Model
         }
     }
 
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+    }
+
+    private function getByProvinceForUpdate(int $provinceId): ?array
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return $this->getByProvince($provinceId);
+        }
+
+        $row = $this->db->query(
+            'SELECT * FROM ' . $this->db->protectIdentifiers($this->db->prefixTable($this->table)) . ' WHERE province_id = ? FOR UPDATE',
+            [$provinceId]
+        )->getRowArray();
+
+        return is_array($row) ? $row : null;
+    }
+
     /**
      * Revoke the primary permission from any user currently holding it for this province
      * and grant it to the new user.
      */
-    private function syncPrimaryPermission(int $provinceId, int $newUserId): void
+    private function syncPrimaryPermission(int $provinceId, int $newUserId, ?int $previousUserId = null): void
     {
         if (! $this->db->tableExists('auth_permissions_users')) {
             return;
@@ -104,11 +140,22 @@ class ProvinceAdminPrimaryModel extends Model
             ->get()
             ->getResultArray();
 
-        foreach ($oldPrimaries as $row) {
-            $this->db->table('auth_permissions_users')
-                ->where('user_id', (int) $row['user_id'])
-                ->whereIn('permission', $permissions)
-                ->delete();
+        $oldUserIds = array_map(static fn(array $row): int => (int) ($row['user_id'] ?? 0), $oldPrimaries);
+        if ($previousUserId !== null && $previousUserId !== $newUserId) {
+            $oldUserIds[] = $previousUserId;
+        }
+
+        foreach (array_unique(array_filter($oldUserIds)) as $oldUserId) {
+            $stillPrimaryElsewhere = $this->db->table('province_admin_primary')
+                ->where('user_id', $oldUserId)
+                ->countAllResults() > 0;
+
+            if (! $stillPrimaryElsewhere) {
+                $this->db->table('auth_permissions_users')
+                    ->where('user_id', $oldUserId)
+                    ->whereIn('permission', $permissions)
+                    ->delete();
+            }
         }
 
         // Grant permissions to the new primary if not already present.

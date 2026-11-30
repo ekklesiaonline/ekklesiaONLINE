@@ -20,6 +20,13 @@ class SyncUeidDirectory extends BaseCommand
         '--preserve-inactive' => 'Do not reactivate existing parishes that currently have is_active = 0.',
     ];
 
+    protected string $lastReportPath = '';
+
+    public function getLastReportPath(): string
+    {
+        return $this->lastReportPath;
+    }
+
     public function run(array $params)
     {
         $source = (string) ($params['source'] ?? CLI::getOption('source') ?: '');
@@ -90,6 +97,7 @@ class SyncUeidDirectory extends BaseCommand
 
         $errors = [];
         $reactivatedParishes = [];
+        $deactivatedParishes = [];
 
         $dioceseMap = $this->loadDioceseMap($db);
         $hasParishIsActive = $this->columnExists($db, 'parish', 'is_active');
@@ -240,7 +248,9 @@ class SyncUeidDirectory extends BaseCommand
                 $summary['errors']++;
                 $errors[] = 'Cannot deactivate missing parishes: parishes.is_active column not found.';
             } else {
-                $summary['parishes_deactivated'] = $this->deactivateMissingParishes($db, array_keys($sourceUeids), $apply);
+                $deactivationResult = $this->deactivateMissingParishes($db, array_keys($sourceUeids), $apply);
+                $summary['parishes_deactivated'] = $deactivationResult['count'];
+                $deactivatedParishes = $deactivationResult['parishes'];
             }
         }
 
@@ -253,7 +263,7 @@ class SyncUeidDirectory extends BaseCommand
             $db->transCommit();
         }
 
-        $reportPath = $this->writeReport($summary, $errors, $reactivatedParishes, $source, $apply, $defaultProvinceId, $deactivateMissing, $preserveInactive);
+        $reportPath = $this->writeReport($summary, $errors, $reactivatedParishes, $deactivatedParishes, $source, $apply, $defaultProvinceId, $deactivateMissing, $preserveInactive);
 
         CLI::write('Rows parsed:         ' . $summary['rows_parsed'], 'light_gray');
         CLI::write('Dioceses created:    ' . $summary['dioceses_created'], $summary['dioceses_created'] > 0 ? 'yellow' : 'light_gray');
@@ -422,11 +432,18 @@ class SyncUeidDirectory extends BaseCommand
         }
 
         $canonicalAliases = [
-            'churches in europe' => 'convocation of episcopal churches in europe',
+            'churches in europe' => ['convocation of episcopal churches in europe'],
+            'susquehanna'        => ['episcopal diocese of the susquehanna', 'diocese of the susquehanna'],
         ];
-        foreach ($canonicalAliases as $alias => $canonical) {
-            if (!isset($map[$alias]) && isset($map[$canonical])) {
-                $map[$alias] = $map[$canonical];
+        foreach ($canonicalAliases as $alias => $canonicals) {
+            if (isset($map[$alias])) {
+                continue;
+            }
+            foreach ($canonicals as $canonical) {
+                if (isset($map[$canonical])) {
+                    $map[$alias] = $map[$canonical];
+                    break;
+                }
             }
         }
 
@@ -490,18 +507,23 @@ class SyncUeidDirectory extends BaseCommand
         }
     }
 
-    private function deactivateMissingParishes($db, array $sourceUeids, bool $apply): int
+    /**
+     * @return array{count: int, parishes: list<string>}
+     */
+    private function deactivateMissingParishes($db, array $sourceUeids, bool $apply): array
     {
         $existingRows = $db->table('parish')
-            ->select('id, parish_ueid')
+            ->select('id, parish_ueid, name')
             ->where('parish_ueid IS NOT NULL')
             ->where('parish_ueid !=', '')
             ->where('is_active', 1)
+            ->orderBy('parish_ueid', 'ASC')
+            ->orderBy('id', 'ASC')
             ->get()
             ->getResultArray();
 
         if ($existingRows === []) {
-            return 0;
+            return ['count' => 0, 'parishes' => []];
         }
 
         $sourceMap = [];
@@ -512,8 +534,10 @@ class SyncUeidDirectory extends BaseCommand
         }
 
         $idsToDeactivate = [];
+        $deactivatedParishes = [];
         foreach ($existingRows as $row) {
             $ueid = trim((string) ($row['parish_ueid'] ?? ''));
+            $name = trim((string) ($row['name'] ?? ''));
             $id = (int) ($row['id'] ?? 0);
 
             if ($id <= 0 || $ueid === '') {
@@ -522,17 +546,23 @@ class SyncUeidDirectory extends BaseCommand
 
             if (!isset($sourceMap[$ueid])) {
                 $idsToDeactivate[$id] = true;
+                $deactivatedParishes[] = $name !== ''
+                    ? sprintf('%s (%s) [id=%d]', $ueid, $name, $id)
+                    : sprintf('%s [id=%d]', $ueid, $id);
             }
         }
 
         if ($idsToDeactivate === []) {
-            return 0;
+            return ['count' => 0, 'parishes' => []];
         }
 
         $ids = array_keys($idsToDeactivate);
 
         if (!$apply) {
-            return count($ids);
+            return [
+                'count' => count($ids),
+                'parishes' => $deactivatedParishes,
+            ];
         }
 
         $affected = 0;
@@ -541,13 +571,17 @@ class SyncUeidDirectory extends BaseCommand
             $affected += $db->affectedRows();
         }
 
-        return $affected;
+        return [
+            'count' => $affected,
+            'parishes' => $deactivatedParishes,
+        ];
     }
 
     private function writeReport(
         array $summary,
         array $errors,
         array $reactivatedParishes,
+        array $deactivatedParishes,
         string $source,
         bool $apply,
         int $defaultProvinceId,
@@ -596,6 +630,22 @@ class SyncUeidDirectory extends BaseCommand
             }
         }
 
+        if ($deactivatedParishes !== []) {
+            $lines[] = '';
+            $lines[] = '## Parishes Deactivated (' . count($deactivatedParishes) . ')';
+            $lines[] = '';
+            if ($apply) {
+                $lines[] = 'These active UEID parishes were missing from the source and set to `is_active = 0` by this run:';
+            } else {
+                $lines[] = 'Every one of these active UEID parishes is missing from the source and will be set to';
+                $lines[] = '`is_active = 0` on `--apply --deactivate-missing`:';
+            }
+            $lines[] = '';
+            foreach ($deactivatedParishes as $item) {
+                $lines[] = '- ' . str_replace('|', '\\|', (string) $item);
+            }
+        }
+
         if ($errors !== []) {
             $lines[] = '';
             $lines[] = '## Errors (first 100)';
@@ -606,6 +656,7 @@ class SyncUeidDirectory extends BaseCommand
         }
 
         file_put_contents($path, implode(PHP_EOL, $lines) . PHP_EOL);
+        $this->lastReportPath = $path;
 
         return $path;
     }

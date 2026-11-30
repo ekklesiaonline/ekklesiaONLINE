@@ -298,6 +298,41 @@ class PublicAssets extends PublicHome
     }
 
 
+    /**
+     * Province admin scope mirrors ProvinceOversight: profile.province_id is the
+     * current reassigned scope. Primary rows denote primary-admin delegation and
+     * may be stale after reassignment, so they must not widen photo access.
+     *
+     * @param array<string, mixed> $viewerProfile
+     */
+    private function resolveViewerAdminProvinceId(array $viewerProfile): int
+    {
+        return (int) ($viewerProfile['province_id'] ?? 0);
+    }
+
+    /**
+     * A member's home province is derived from their diocese's current parent so a
+     * diocesan relocation cannot leave stale profile.province_id granting access to
+     * the former province. Falls back to the stored value only when no diocese is set.
+     *
+     * @param array<string, mixed> $targetProfile
+     */
+    private function resolveProfileHomeProvinceId(array $targetProfile): int
+    {
+        $dioceseId = (int) ($targetProfile['diocese_id'] ?? 0);
+        if ($dioceseId > 0) {
+            $row = db_connect()->table('diocese')
+                ->select('province_id')
+                ->where('id', $dioceseId)
+                ->get()
+                ->getRowArray();
+
+            return (int) ($row['province_id'] ?? 0);
+        }
+
+        return (int) ($targetProfile['province_id'] ?? 0);
+    }
+
     private function canViewProfilePicture(int $targetUserId): bool
     {
         if (!auth()->loggedIn()) {
@@ -322,8 +357,8 @@ class PublicAssets extends PublicHome
         }
 
         if ($viewer->inGroup('provinceadmin')) {
-            $viewerProvinceId = (int) ($viewerProfile['province_id'] ?? 0);
-            $targetProvinceId = (int) ($targetProfile['province_id'] ?? 0);
+            $viewerProvinceId = $this->resolveViewerAdminProvinceId($viewerProfile);
+            $targetProvinceId = $this->resolveProfileHomeProvinceId($targetProfile);
             if ($viewerProvinceId > 0 && $viewerProvinceId === $targetProvinceId) {
                 return true;
             }

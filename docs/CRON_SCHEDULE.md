@@ -90,7 +90,14 @@ reads the `diocesan_sunday_service_metrics`, `diocesan_sunday_weekly_metrics`
 or `diocesan_sunday_monthly_metrics` tables written by
 `attendance:sync-sunday-service-metrics` / `service-metrics:refresh`. The chart
 is therefore always live (it does not depend on these cron jobs), and
-re-running the sync does **not** change what the chart shows. Track as a
+re-running the sync does **not** change what the chart shows.
+
+Because dashboard smoke tests only exercise live `service` + `service_metric`
+queries, verify migrated or rebuilt Sunday rollups in
+`diocesan_sunday_weekly_metrics` and `diocesan_sunday_monthly_metrics` across
+all historical periods directly against `diocesan_sunday_service_metrics` with
+`php spark attendance:sync-sunday-service-metrics --verify-rollups` (backed by
+`DiocesanSundayMetricsAggregator::verifyRollupParity()`). Track as a
 follow-up: either switch the chart to the rollups (the original intent: "fast
 chart reads") or retire the rollup jobs.
 
