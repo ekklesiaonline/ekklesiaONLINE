@@ -47,7 +47,8 @@ class DioceseAdminPrimaryModel extends Model
         $db->transStart();
 
         try {
-            $existing = $this->getByDiocese($dioceseId);
+            $this->lockUserRowForUpdate($userId);
+            $existing = $this->getByDioceseForUpdate($dioceseId);
 
             $now = date('Y-m-d H:i:s');
 
@@ -76,6 +77,32 @@ class DioceseAdminPrimaryModel extends Model
             log_message('error', 'DioceseAdminPrimaryModel::setPrimary failed: {message}', ['message' => $e->getMessage()]);
             return false;
         }
+    }
+
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+    }
+
+    private function getByDioceseForUpdate(int $dioceseId): ?array
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return $this->getByDiocese($dioceseId);
+        }
+
+        $row = $this->db->query(
+            'SELECT * FROM ' . $this->db->protectIdentifiers($this->db->prefixTable($this->table)) . ' WHERE diocese_id = ? FOR UPDATE',
+            [$dioceseId]
+        )->getRowArray();
+
+        return is_array($row) ? $row : null;
     }
 
     /**

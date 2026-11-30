@@ -47,7 +47,8 @@ class ProvinceAdminPrimaryModel extends Model
         $db->transStart();
 
         try {
-            $existing = $this->getByProvince($provinceId);
+            $this->lockUserRowForUpdate($userId);
+            $existing = $this->getByProvinceForUpdate($provinceId);
 
             $now = date('Y-m-d H:i:s');
 
@@ -76,6 +77,32 @@ class ProvinceAdminPrimaryModel extends Model
             log_message('error', 'ProvinceAdminPrimaryModel::setPrimary failed: {message}', ['message' => $e->getMessage()]);
             return false;
         }
+    }
+
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+    }
+
+    private function getByProvinceForUpdate(int $provinceId): ?array
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return $this->getByProvince($provinceId);
+        }
+
+        $row = $this->db->query(
+            'SELECT * FROM ' . $this->db->protectIdentifiers($this->db->prefixTable($this->table)) . ' WHERE province_id = ? FOR UPDATE',
+            [$provinceId]
+        )->getRowArray();
+
+        return is_array($row) ? $row : null;
     }
 
     /**

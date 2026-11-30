@@ -250,42 +250,52 @@ class SystemAdminUserService
 
         $hasPermsTable = $this->db->tableExists('auth_permissions_users');
 
+        $this->lockUserRowForUpdate($userId);
+
         foreach ($tierSpecs as $tier => $spec) {
             if (! $this->db->tableExists($spec['table'])) {
                 continue;
             }
 
-            $rows = $this->db->table($spec['table'])
-                ->select('id, ' . $spec['column'])
-                ->where('user_id', $userId)
-                ->get()
-                ->getResultArray();
+            $rows = $this->primaryRowsForUserForUpdate($spec['table'], $spec['column'], $userId);
 
             if ($rows === []) {
+                if ($hasPermsTable) {
+                    $this->db->table('auth_permissions_users')
+                        ->where('user_id', $userId)
+                        ->whereIn('permission', $spec['permissions'])
+                        ->delete();
+                }
                 continue;
             }
 
-            $staleRowIds = [];
+            $staleRows = [];
             foreach ($rows as $row) {
                 $scopeId = (int) ($row[$spec['column']] ?? 0);
                 if ($newGroup !== $spec['group'] || $scopeId !== $spec['targetScope']) {
-                    $staleRowIds[] = (int) $row['id'];
-                    if ($scopeId > 0) {
-                        $cleared[$tier][] = $scopeId;
-                    }
+                    $staleRows[] = [
+                        'id'       => (int) ($row['id'] ?? 0),
+                        'scope_id' => $scopeId,
+                    ];
                 }
             }
 
-            if ($staleRowIds === []) {
+            if ($staleRows === []) {
                 continue;
             }
 
-            // Re-check user_id at delete time so a primary row reassigned to another user
-            // (setPrimary keeps the row ID) after the read above is never deleted.
-            $this->db->table($spec['table'])
-                ->whereIn('id', $staleRowIds)
-                ->where('user_id', $userId)
-                ->delete();
+            foreach ($staleRows as $staleRow) {
+                // Re-check user_id at delete time so a primary row reassigned to another user
+                // (setPrimary keeps the row ID) after the read above is never deleted.
+                $this->db->table($spec['table'])
+                    ->where('id', $staleRow['id'])
+                    ->where('user_id', $userId)
+                    ->delete();
+
+                if ($this->db->affectedRows() > 0 && $staleRow['scope_id'] > 0) {
+                    $cleared[$tier][] = $staleRow['scope_id'];
+                }
+            }
 
             if ($hasPermsTable) {
                 $stillPrimary = $this->db->table($spec['table'])
@@ -302,6 +312,43 @@ class SystemAdminUserService
         }
 
         return $cleared;
+    }
+
+    private function lockUserRowForUpdate(int $userId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi' || ! $this->db->tableExists('users')) {
+            return;
+        }
+
+        $this->db->query(
+            'SELECT id FROM ' . $this->db->protectIdentifiers($this->db->prefixTable('users')) . ' WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+    }
+
+    /**
+     * Read primary rows while serializing concurrent transfers on MySQL. The
+     * caller must already be inside a transaction for the row locks to be held.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function primaryRowsForUserForUpdate(string $table, string $scopeColumn, int $userId): array
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return $this->db->table($table)
+                ->select('id, ' . $scopeColumn)
+                ->where('user_id', $userId)
+                ->get()
+                ->getResultArray();
+        }
+
+        $tableName = $this->db->protectIdentifiers($this->db->prefixTable($table));
+        $columnName = $this->db->protectIdentifiers($scopeColumn);
+
+        return $this->db->query(
+            'SELECT id, ' . $columnName . ' FROM ' . $tableName . ' WHERE user_id = ? FOR UPDATE',
+            [$userId]
+        )->getResultArray();
     }
 
     /**

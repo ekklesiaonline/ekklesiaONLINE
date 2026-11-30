@@ -226,6 +226,8 @@ class RegistrationApprovalService
             return lang('Diocesan.userProfileNotFound');
         }
 
+        $targetWasTopTierAdmin = $this->isTopTierAdmin((int) $request['user_id']);
+
         $this->db->transStart();
 
         // Atomically claim the request inside the transaction so a concurrent
@@ -252,12 +254,16 @@ class RegistrationApprovalService
         // Approval affiliates the person but does not confer canonical
         // membership: the parish promotes visitor -> member once
         // sacramental/standing requirements are verified. The affiliation
-        // row (created below) owns membership_status.
-        $profileModel->update($profile['id'], [
-            'province_id' => (int) $scope['province_id'],
-            'diocese_id' => (int) $scope['diocese_id'],
+        // row (created below) owns membership_status. Elevated admin scope is
+        // system-managed, so a personal parish join must not overwrite it.
+        $profileUpdate = [
             'parish_id' => $parishId > 0 ? $parishId : null,
-        ]);
+        ];
+        if (! $targetWasTopTierAdmin) {
+            $profileUpdate['province_id'] = (int) $scope['province_id'];
+            $profileUpdate['diocese_id'] = (int) $scope['diocese_id'];
+        }
+        $profileModel->update($profile['id'], $profileUpdate);
 
         // Sync the canonical person record with the approved profile.
         $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id'])

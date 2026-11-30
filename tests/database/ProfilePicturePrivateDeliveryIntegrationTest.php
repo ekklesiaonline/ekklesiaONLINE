@@ -281,6 +281,15 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         $this->assertSame(0, $this->db->table($permsTable)->where('user_id', $adminId)->whereIn('permission', ['province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'])->countAllResults());
         $this->assertSame(1, $this->db->table($permsTable)->where('user_id', $adminId)->where('permission', 'province.admin')->countAllResults());
 
+        // Simulate a legacy stale primary row that predates reconciliation. Photo
+        // authorization must still follow the reassigned profile province.
+        $this->db->table($this->resolveTableName('province_admin_primary'))->insert([
+            'province_id' => $provinceOneId,
+            'user_id'     => $adminId,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+
         $this->injectAuthUser($adminId, ['provinceadmin'], true);
 
         // ProvinceOversight must resolve to the reassigned profile province (Province III), never stale Province I.
@@ -349,6 +358,63 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+    }
+
+    public function testReconcileTransferredPrimaryKeepsReplacementAndRevokesOldAdminPermissions(): void
+    {
+        [$provinceOneId, $provinceThreeId] = $this->seedProvinces();
+        $adminId = $this->insertUser('transferred.old.primary');
+        $replacementId = $this->insertUser('transferred.replacement.primary');
+
+        $provPrimaryTable = $this->createTableName('province_admin_primary');
+        if (! $this->tableExists('province_admin_primary')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$provPrimaryTable} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                province_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_by INTEGER NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL
+            )");
+        }
+        $permsTableName = $this->createTableName('auth_permissions_users');
+        if (! $this->tableExists('auth_permissions_users')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$permsTableName} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                permission TEXT NOT NULL,
+                created_at TEXT NULL
+            )");
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $primaryTable = $this->resolveTableName('province_admin_primary');
+        $permsTable = $this->resolveTableName('auth_permissions_users');
+        $this->db->table($primaryTable)->insert([
+            'province_id' => $provinceOneId,
+            'user_id'     => $adminId,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $primaryRowId = (int) $this->db->insertID();
+        foreach (['province.primary', 'province.admin.create', 'province.admin.update'] as $permission) {
+            $this->db->table($permsTable)->insert([
+                'user_id' => $adminId,
+                'permission' => $permission,
+                'created_at' => $now,
+            ]);
+        }
+
+        // The transfer serialized before the reassignment: the row now belongs to
+        // the replacement, so reconciliation must neither delete nor report it.
+        $this->db->table($primaryTable)->where('id', $primaryRowId)->update(['user_id' => $replacementId]);
+
+        $cleared = (new \App\Services\SystemAdminUserService($this->db))
+            ->reconcileScopePrimaryAssignments($adminId, 'provinceadmin', $provinceThreeId, 0);
+
+        $this->assertSame(['province' => [], 'diocese' => []], $cleared);
+        $this->assertSame(1, $this->db->table($primaryTable)->where('id', $primaryRowId)->where('user_id', $replacementId)->countAllResults());
+        $this->assertSame(0, $this->db->table($permsTable)->where('user_id', $adminId)->whereIn('permission', ['province.primary', 'province.admin.create', 'province.admin.update'])->countAllResults());
     }
 
     /**
