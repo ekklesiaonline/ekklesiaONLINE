@@ -110,6 +110,60 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"status":503', $contents);
         $this->assertStringContainsString('"path":"/follow-up/tasks"', $contents);
         $this->assertStringContainsString('"method":"POST"', $contents);
+        $this->assertStringNotContainsString('127.0.0.1', $contents);
+    }
+
+    public function testStructuredLogRedactsIpKeysWithoutOvermatchingNonSensitiveKeys(): void
+    {
+        service('monitoring')->log('test.redaction', [
+            'ip' => '192.0.2.44',
+            'client_ip' => '2001:db8::10',
+            'nested' => [
+                'remote_ip' => '198.51.100.23',
+            ],
+            'leadership' => 'rector',
+            'parish_id' => 42,
+        ]);
+
+        $contents = $this->readMonitoringLog();
+
+        $this->assertStringNotContainsString('192.0.2.44', $contents);
+        $this->assertStringNotContainsString('2001:db8::10', $contents);
+        $this->assertStringNotContainsString('198.51.100.23', $contents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"remote_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"leadership":"rector"', $contents);
+        $this->assertStringContainsString('"parish_id":42', $contents);
+    }
+
+    public function testMonitoringLogRedactsIpAddressesInStructuredPayloads(): void
+    {
+        service('monitoring')->log('rate_limit.exceeded', [
+            'path' => '/register/parishes',
+            'method' => 'GET',
+            'ip' => '203.0.113.10',
+            'clientIp' => '2001:db8::10',
+            'meta' => [
+                'ip_address' => '198.51.100.20',
+                'x_forwarded_for' => '203.0.113.10, 198.51.100.20',
+                'fingerprint' => '192.0.2.55',
+                'status' => 'throttled',
+            ],
+        ], 'warning');
+
+        $contents = $this->readMonitoringLog();
+
+        foreach (['203.0.113.10', '2001:db8::10', '198.51.100.20', '192.0.2.55'] as $ipAddress) {
+            $this->assertStringNotContainsString($ipAddress, $contents);
+        }
+
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"clientIp":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"ip_address":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"x_forwarded_for":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"fingerprint":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"status":"throttled"', $contents);
     }
 
     public function testRateLimitMonitoringRedactsClientIp(): void

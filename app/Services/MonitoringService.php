@@ -116,7 +116,7 @@ class MonitoringService
 
     private function sanitizeValue(mixed $value, ?string $key = null): mixed
     {
-        if ($key !== null && $this->isSensitiveKey($key)) {
+        if ($key !== null && ($this->isSensitiveKey($key) || $this->isNetworkIdentifierKey($key))) {
             return '[REDACTED]';
         }
 
@@ -134,15 +134,43 @@ class MonitoringService
         }
 
         if (is_string($value)) {
+            if (filter_var(trim($value), FILTER_VALIDATE_IP) !== false) {
+                return '[REDACTED]';
+            }
+
             return $this->truncate($value, 500);
         }
 
         return $value;
     }
 
+    private function isNetworkIdentifierKey(string $key): bool
+    {
+        $normalized = $this->normalizeKey($key);
+
+        if (in_array($normalized, [
+            'ip',
+            'ip_address',
+            'client_ip',
+            'remote_ip',
+            'remote_addr',
+            'forwarded_for',
+            'x_forwarded_for',
+            'http_client_ip',
+            'http_x_forwarded_for',
+        ], true)) {
+            return true;
+        }
+
+        return str_starts_with($normalized, 'ip_')
+            || str_ends_with($normalized, '_ip')
+            || str_ends_with($normalized, '_ip_address')
+            || str_contains($normalized, '_ip_');
+    }
+
     private function isSensitiveKey(string $key): bool
     {
-        $normalized = strtolower($key);
+        $normalized = $this->normalizeKey($key);
 
         // Redact exact/suffixed IP keys without over-redacting unrelated words
         // such as "membership" that merely contain the letters "ip".
@@ -157,6 +185,13 @@ class MonitoringService
         }
 
         return false;
+    }
+
+    private function normalizeKey(string $key): string
+    {
+        $camelNormalized = preg_replace('/(?<!^)[A-Z]/', '_$0', $key) ?? $key;
+
+        return strtolower(str_replace(['-', '.', ' '], '_', $camelNormalized));
     }
 
     private function truncate(string $value, int $maxLength): string
