@@ -128,6 +128,17 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString("App\\\\Controllers\\\\Auth\\\\RegisterController::searchParishes", $routes);
     }
 
+    public function testChangeButtonIsExcludedFromOutsideClickDropdownClose(): void
+    {
+        $view = file_get_contents(APPPATH . 'Views/auth/register.php');
+
+        $this->assertIsString($view);
+        $this->assertMatchesRegularExpression(
+            "/document\\.addEventListener\\('click',\\s*function\\s*\\(event\\)\\s*\\{\\s*if\\s*\\(changeParishBtn\\s*&&\\s*changeParishBtn\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*return;\\s*\\}\\s*if\\s*\\(!parishSearchArea\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*closeListbox\\(\\);\\s*\\}/s",
+            $view
+        );
+    }
+
     public function testRegisterParishLocalizationKeysExistInAllSupportedLocales(): void
     {
         $keys = [
@@ -142,6 +153,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             'parishSearching',
             'parishNoResults',
             'parishTypeMore',
+            'parishTypeMoreNumeric',
             'parishShowingTruncated',
             'parishSearchError',
             'parishRateLimited',

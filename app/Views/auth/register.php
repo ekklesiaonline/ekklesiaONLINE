@@ -23,6 +23,7 @@ $initialParishes = $initialParishes ?? [];
 $dioceses = $dioceses ?? [];
 $parishSearchUrl = (string) ($parishSearchUrl ?? site_url('register/parishes'));
 $minQueryChars = (int) ($minQueryChars ?? 2);
+$minNumericDigits = (int) ($minNumericDigits ?? 3);
 
 $formatDioceseLabel = static function (string $dioceseName, string $prefix): string {
     $trimmed = trim($dioceseName);
@@ -193,6 +194,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const initialSelectedParish = <?= json_encode($selectedParish, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
+        const minNumericDigits = <?= (int) $minNumericDigits ?>;
 
         const i18n = {
             selectionRequired: <?= json_encode((string) lang('Auth.parishSelectionRequired'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -201,6 +203,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             searching: <?= json_encode((string) lang('Auth.parishSearching'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             noResults: <?= json_encode((string) lang('Auth.parishNoResults'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             typeMore: <?= json_encode((string) lang('Auth.parishTypeMore'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            typeMoreNumeric: <?= json_encode((string) lang('Auth.parishTypeMoreNumeric'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             showingTruncated: <?= json_encode((string) lang('Auth.parishShowingTruncated'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             searchError: <?= json_encode((string) lang('Auth.parishSearchError'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             rateLimited: <?= json_encode((string) lang('Auth.parishRateLimited'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -521,22 +524,24 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         function triggerSearch(immediate) {
             const query = (parishLookupInput.value || '').trim();
             const dioceseId = dioceseFilter ? dioceseFilter.value : '';
-
-            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
-                filterInitialParishes(query, dioceseId);
-                return;
-            }
-
             const digits = normalizeDigits(query);
-            const isUeidLike = query !== '' && /^[\d\-\s]+$/.test(query) && digits.length >= 2;
+            const isNumericLike = query !== '' && /^[\d\-\s]+$/.test(query);
             const normLen = normalizeText(query).length;
+            const belowMinimum = isNumericLike
+                ? digits.length < minNumericDigits
+                : normLen < minQueryChars;
 
-            if (!dioceseId && !isUeidLike && normLen < minQueryChars) {
+            if (!dioceseId && belowMinimum) {
                 if (normLen > 0) {
-                    showStatusRow(i18n.typeMore, false);
+                    showStatusRow(isNumericLike ? i18n.typeMoreNumeric : i18n.typeMore, false);
                 } else {
                     closeListbox();
                 }
+                return;
+            }
+
+            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
+                filterInitialParishes(query, dioceseId);
                 return;
             }
 
@@ -611,6 +616,9 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         });
 
         document.addEventListener('click', function (event) {
+            if (changeParishBtn && changeParishBtn.contains(event.target)) {
+                return;
+            }
             if (!parishSearchArea.contains(event.target)) {
                 closeListbox();
             }

@@ -17,6 +17,7 @@ class RegistrationParishLookupService
     public const DEFAULT_SEARCH_LIMIT = 20;
     public const MAX_SEARCH_LIMIT = 25;
     public const MIN_QUERY_CHARS = 2;
+    public const MIN_NUMERIC_DIGITS = 3;
 
     private BaseConnection $db;
 
@@ -250,7 +251,8 @@ class RegistrationParishLookupService
 
         $normalizedQuery = self::normalizeText($query);
         $queryDigits = self::normalizeDigits($query);
-        $isUeidLike = $query !== '' && preg_match('/^[\d\-\s]+$/', $query) === 1 && strlen($queryDigits) >= 2;
+        $isNumericLike = $query !== '' && preg_match('/^[\d\-\s]+$/', $query) === 1;
+        $isUeidLike = $isNumericLike && strlen($queryDigits) >= 2;
 
         if ($dioceseId === null && $normalizedQuery === '') {
             if ($this->countEligibleParishes() <= self::INLINE_PRELOAD_THRESHOLD) {
@@ -277,7 +279,11 @@ class RegistrationParishLookupService
             ];
         }
 
-        if ($dioceseId === null && ! $isUeidLike && mb_strlen($normalizedQuery) < self::MIN_QUERY_CHARS) {
+        $belowMinimum = $isNumericLike
+            ? strlen($queryDigits) < self::MIN_NUMERIC_DIGITS
+            : mb_strlen($normalizedQuery) < self::MIN_QUERY_CHARS;
+
+        if ($dioceseId === null && $belowMinimum) {
             return [
                 'parishes'      => [],
                 'total_matches' => 0,

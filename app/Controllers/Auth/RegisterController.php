@@ -55,11 +55,12 @@ class RegisterController extends ShieldRegisterController
         }
 
         return $this->view(setting('Auth.views')['register'], [
-            'selectedParish'  => $selectedParish,
-            'initialParishes' => $lookup->getInitialParishesForView(),
-            'dioceses'        => $lookup->getDioceseOptions(),
-            'parishSearchUrl' => $parishSearchUrl,
-            'minQueryChars'   => RegistrationParishLookupService::MIN_QUERY_CHARS,
+            'selectedParish'   => $selectedParish,
+            'initialParishes'  => $lookup->getInitialParishesForView(),
+            'dioceses'         => $lookup->getDioceseOptions(),
+            'parishSearchUrl'  => $parishSearchUrl,
+            'minQueryChars'    => RegistrationParishLookupService::MIN_QUERY_CHARS,
+            'minNumericDigits' => RegistrationParishLookupService::MIN_NUMERIC_DIGITS,
         ]);
     }
 
