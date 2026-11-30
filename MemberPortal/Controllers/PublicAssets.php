@@ -299,25 +299,25 @@ class PublicAssets extends PublicHome
 
 
     /**
-     * Province admin scope: declared profile province first (matching
-     * Province\Controllers\Dashboard::resolveProvinceScope()), falling back to
-     * province_admin_primary only when the profile carries no province.
+     * Province admin scope: the server-assigned province_admin_primary wins so
+     * self-service profile/parish changes cannot redirect province access; the
+     * declared profile province is used only when no primary assignment exists.
      *
      * @param array<string, mixed> $viewerProfile
      */
     private function resolveViewerAdminProvinceId(int $viewerUserId, array $viewerProfile): int
     {
-        $profileProvinceId = (int) ($viewerProfile['province_id'] ?? 0);
-        if ($profileProvinceId > 0) {
-            return $profileProvinceId;
-        }
-
         try {
             $primary = model('ProvinceAdminPrimaryModel')->getByUser($viewerUserId);
-            return (int) ($primary['province_id'] ?? 0);
+            $primaryProvinceId = (int) ($primary['province_id'] ?? 0);
+            if ($primaryProvinceId > 0) {
+                return $primaryProvinceId;
+            }
         } catch (\Throwable $e) {
-            return 0;
+            // Fall through to the profile province.
         }
+
+        return (int) ($viewerProfile['province_id'] ?? 0);
     }
 
     /**
