@@ -133,9 +133,18 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
 
         $contents = $this->readMonitoringLog();
 
+        service('monitoring')->log('test.redaction', [
+            'client_ip' => $clientIp,
+            'membership' => 'member',
+        ]);
+
+        $contents = $this->readMonitoringLog();
+
         $this->assertStringContainsString('"event":"rate_limit.exceeded"', $contents);
         $this->assertStringNotContainsString($clientIp, $contents);
         $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"membership":"member"', $contents);
     }
 
     private function monitoringLogPath(): string
