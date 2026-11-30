@@ -180,10 +180,14 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $request->method('getUri')->willReturn(new URI('https://example.test/custom-write'));
         $request->method('getIPAddress')->willReturn($clientIp);
 
-        $this->assertNull($filter->before($request));
-        $rateLimited = $filter->before($request);
+        $firstResult = $filter->before($request);
+        $this->assertNull($firstResult);
 
-        $this->assertSame(429, $rateLimited?->getStatusCode());
+        $rateLimited = $filter->before($request);
+        if (!$rateLimited instanceof ResponseInterface) {
+            $this->fail('Expected the second request to be rate limited.');
+        }
+        $this->assertSame(429, $rateLimited->getStatusCode());
 
         $contents = $this->readMonitoringLog();
 
