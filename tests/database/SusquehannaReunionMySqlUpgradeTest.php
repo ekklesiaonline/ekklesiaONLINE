@@ -252,11 +252,26 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'scope_type' => 'diocese',
             'scope_id'   => 32,
         ]);
+        $db->table('parish_report')->insert([
+            'id'            => 1,
+            'parish_id'     => 101,
+            'report_year'   => 2025,
+            'report_status' => 'submitted',
+            'created_at'    => $now,
+            'updated_at'    => $now,
+        ]);
         $db->table('parish_report_signature')->insert([
-            'id'         => 1,
-            'report_id'  => 1,
-            'diocese_id' => 32,
-            'stage_code' => 'diocese',
+            'id'              => 1,
+            'report_id'       => 1,
+            'revision_number' => 1,
+            'stage_code'      => 'diocese',
+            'actor_user_id'   => 1001,
+            'diocese_id'      => 32,
+            'was_delegated'   => 0,
+            'snapshot_sha256' => str_repeat('a', 64),
+            'signed_at'       => $now,
+            'created_at'      => $now,
+            'updated_at'      => $now,
         ]);
 
         // Seed colliding & non-colliding derived diocesan metrics.
@@ -340,9 +355,10 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame(1, $db->table('diocese')->countAllResults());
         $this->assertSame(4, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
 
-        // 3. Deletion rehearsal: MySQL ON DELETE RESTRICT must block deleting Susquehanna or Province III.
+        // 3. Deletion rehearsal: MySQL ON DELETE RESTRICT must block deleting Susquehanna, Province III, or signed parish_report.
         $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
         $this->assertDeleteBlocked($db, 'DELETE FROM `province` WHERE `id` = 3');
+        $this->assertDeleteBlocked($db, 'DELETE FROM `parish_report` WHERE `id` = 1');
         $this->assertNotNull($db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray());
 
         // 4. Rollback rehearsal: down() must be non-destructive and keep FKs/data intact.
@@ -500,7 +516,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `active` tinyint(1) NOT NULL DEFAULT '1',
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_deanery_diocese_code` (`diocese_id`,`code`),
-                CONSTRAINT `fk_deanery_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+                CONSTRAINT `fk_deanery_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
 
@@ -511,8 +527,9 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `parish_id` int unsigned NOT NULL,
                 `started_at` date NOT NULL,
                 PRIMARY KEY (`id`),
-                CONSTRAINT `fk_dpm_deanery` FOREIGN KEY (`deanery_id`) REFERENCES `deanery` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-                CONSTRAINT `fk_dpm_parish` FOREIGN KEY (`parish_id`) REFERENCES `parish` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+                UNIQUE KEY `parish_id_started_at` (`parish_id`,`started_at`),
+                CONSTRAINT `fk_dpm_deanery` FOREIGN KEY (`deanery_id`) REFERENCES `deanery` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+                CONSTRAINT `fk_dpm_parish` FOREIGN KEY (`parish_id`) REFERENCES `parish` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
 
@@ -636,7 +653,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `status_code` varchar(20) NOT NULL,
                 `effective_from` date NOT NULL,
                 PRIMARY KEY (`id`),
-                CONSTRAINT `fk_ccs_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+                CONSTRAINT `fk_ccs_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
 
@@ -672,14 +689,37 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         );
 
         $db->query(
-            'CREATE TABLE `parish_report_signature` (
+            "CREATE TABLE `parish_report` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `parish_id` int unsigned NOT NULL,
+                `report_year` smallint unsigned NOT NULL,
+                `report_status` varchar(20) NOT NULL DEFAULT 'draft',
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `parish_id_report_year` (`parish_id`,`report_year`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+
+        $db->query(
+            "CREATE TABLE `parish_report_signature` (
                 `id` int unsigned NOT NULL AUTO_INCREMENT,
                 `report_id` int unsigned NOT NULL,
-                `diocese_id` int unsigned NOT NULL,
+                `revision_number` int unsigned NOT NULL,
                 `stage_code` varchar(24) NOT NULL,
+                `actor_user_id` int unsigned NOT NULL,
+                `source_position_id` int unsigned DEFAULT NULL,
+                `source_grant_id` int unsigned DEFAULT NULL,
+                `diocese_id` int unsigned NOT NULL,
+                `was_delegated` int unsigned NOT NULL DEFAULT '0',
+                `snapshot_sha256` varchar(64) NOT NULL,
+                `signed_at` datetime NOT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
-                CONSTRAINT `fk_prs_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+                UNIQUE KEY `report_id_revision_number_stage_code` (`report_id`,`revision_number`,`stage_code`),
+                CONSTRAINT `parish_report_signature_report_id_foreign` FOREIGN KEY (`report_id`) REFERENCES `parish_report` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
 
         $db->query(
@@ -738,6 +778,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'diocesan_sunday_monthly_metrics',
             'diocesan_attendance_monthly',
             'parish_report_signature',
+            'parish_report',
             'clergy_transition_candidate',
             'clergy_access_grant',
             'clergy_appointment_request',
