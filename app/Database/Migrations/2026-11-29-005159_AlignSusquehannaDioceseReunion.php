@@ -28,6 +28,14 @@ class AlignSusquehannaDioceseReunion extends Migration
         'episcopal diocese of central pennsylvania',
     ];
 
+    private const PRIMARY_DIOCESE_PERMISSIONS = [
+        'diocese.primary',
+        'diocese.admin.create',
+        'diocese.admin.update',
+        'diocese.admin.delete',
+        'diocese.admin.reset_password',
+    ];
+
     public function up()
     {
         if (! $this->db->tableExists('diocese') || ! $this->db->tableExists('province')) {
@@ -454,30 +462,94 @@ class AlignSusquehannaDioceseReunion extends Migration
             return;
         }
 
-        $existing = $this->db->table('diocese_admin_primary')
-            ->select('id')
+        $hasUserId = $this->db->fieldExists('user_id', 'diocese_admin_primary');
+        $select    = $hasUserId ? 'id, user_id' : 'id';
+
+        $kept = $this->db->table('diocese_admin_primary')
+            ->select($select)
             ->where('diocese_id', $targetId)
             ->limit(1)
             ->get()
             ->getRowArray();
 
-        if ($existing !== null) {
+        if ($kept === null) {
+            $candidate = $this->db->table('diocese_admin_primary')
+                ->select($select)
+                ->whereIn('diocese_id', $predecessorIds)
+                ->orderBy('diocese_id', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+
+            if ($candidate !== null) {
+                $this->db->table('diocese_admin_primary')
+                    ->where('id', (int) $candidate['id'])
+                    ->update(['diocese_id' => $targetId]);
+                $kept = $candidate;
+            }
+        }
+
+        if (! $hasUserId) {
             return;
         }
 
-        $candidate = $this->db->table('diocese_admin_primary')
-            ->select('id')
-            ->whereIn('diocese_id', $predecessorIds)
-            ->orderBy('diocese_id', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->limit(1)
-            ->get()
-            ->getRowArray();
+        $keptRowId  = (int) ($kept['id'] ?? 0);
+        $keptUserId = (int) ($kept['user_id'] ?? 0);
 
-        if ($candidate !== null) {
-            $this->db->table('diocese_admin_primary')
-                ->where('id', (int) $candidate['id'])
-                ->update(['diocese_id' => $targetId]);
+        $displacedBuilder = $this->db->table('diocese_admin_primary')
+            ->select('id, user_id')
+            ->whereIn('diocese_id', $predecessorIds);
+        if ($keptRowId > 0) {
+            $displacedBuilder->where('id !=', $keptRowId);
+        }
+        $displacedRows = $displacedBuilder->get()->getResultArray();
+        if ($displacedRows === []) {
+            return;
+        }
+
+        $displacedRowIds  = array_values(array_map(static fn(array $row): int => (int) ($row['id'] ?? 0), $displacedRows));
+        $displacedRowIds  = array_values(array_filter($displacedRowIds, static fn(int $id): bool => $id > 0));
+        if ($displacedRowIds !== []) {
+            $this->db->table('diocese_admin_primary')->whereIn('id', $displacedRowIds)->delete();
+        }
+
+        $displacedUserIds = [];
+        foreach ($displacedRows as $row) {
+            $uid = (int) ($row['user_id'] ?? 0);
+            if ($uid > 0 && $uid !== $keptUserId) {
+                $displacedUserIds[$uid] = true;
+            }
+        }
+
+        foreach (array_keys($displacedUserIds) as $uid) {
+            // Preserve permissions only if the user remains primary for another unrelated diocese.
+            $stillPrimaryElsewhere = $this->db->table('diocese_admin_primary')
+                ->where('user_id', $uid)
+                ->countAllResults() > 0;
+            if ($stillPrimaryElsewhere) {
+                continue;
+            }
+
+            if ($this->db->tableExists('auth_permissions_users')
+                && $this->db->fieldExists('user_id', 'auth_permissions_users')
+                && $this->db->fieldExists('permission', 'auth_permissions_users')
+            ) {
+                $this->db->table('auth_permissions_users')
+                    ->where('user_id', $uid)
+                    ->whereIn('permission', self::PRIMARY_DIOCESE_PERMISSIONS)
+                    ->delete();
+            }
+
+            if ($this->db->tableExists('permission_role_sync_managed')
+                && $this->db->fieldExists('user_id', 'permission_role_sync_managed')
+                && $this->db->fieldExists('permission', 'permission_role_sync_managed')
+            ) {
+                $this->db->table('permission_role_sync_managed')
+                    ->where('user_id', $uid)
+                    ->whereIn('permission', self::PRIMARY_DIOCESE_PERMISSIONS)
+                    ->delete();
+            }
         }
     }
 

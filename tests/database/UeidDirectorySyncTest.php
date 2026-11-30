@@ -860,4 +860,81 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
                 ->countAllResults()
         );
     }
+
+    public function testSusquehannaReunionRevokesPrimaryPermissionsFromDisplacedDioceseAdmins(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insert([
+            'province_number' => 'III',
+            'name'            => 'Province III',
+            'sort_order'      => 3,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provIII, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Central Pennsylvania', 'alias_norm' => 'central pennsylvania', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $bethlehemId = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+        $centralPaId = (int) $this->connection->table('diocese')->where('name', 'Central Pennsylvania')->get()->getRowArray()['id'];
+
+        $primaryTable = $this->connection->prefixTable('diocese_admin_primary');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$primaryTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            diocese_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL
+        )");
+        $this->connection->table('diocese_admin_primary')->insertBatch([
+            ['diocese_id' => $bethlehemId, 'user_id' => 1001],
+            ['diocese_id' => $centralPaId, 'user_id' => 1002],
+        ]);
+
+        $permsTable = $this->connection->prefixTable('auth_permissions_users');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$permsTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            permission TEXT NOT NULL,
+            created_at TEXT NULL
+        )");
+        $primaryPerms = [
+            'diocese.primary',
+            'diocese.admin.create',
+            'diocese.admin.update',
+            'diocese.admin.delete',
+            'diocese.admin.reset_password',
+        ];
+        foreach ([1001, 1002] as $uid) {
+            foreach (array_merge(['diocese.admin'], $primaryPerms) as $perm) {
+                $this->connection->table('auth_permissions_users')->insert([
+                    'user_id'    => $uid,
+                    'permission' => $perm,
+                    'created_at' => $now,
+                ]);
+            }
+        }
+
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+        $migration->up();
+
+        $susquehanna = $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray();
+        $this->assertIsArray($susquehanna);
+        $susquehannaId = (int) $susquehanna['id'];
+
+        $keptPrimary = $this->connection->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray();
+        $this->assertIsArray($keptPrimary);
+        $this->assertSame(1001, (int) $keptPrimary['user_id']);
+        $this->assertSame(0, $this->connection->table('diocese_admin_primary')->whereIn('diocese_id', [$bethlehemId, $centralPaId])->countAllResults());
+
+        // Surviving primary retains all 5 primary permissions + diocese.admin.
+        $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1001)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $this->connection->table('auth_permissions_users')->where('user_id', 1001)->where('permission', 'diocese.admin')->countAllResults());
+
+        // Displaced primary (1002) has primary-scoped Shield permissions revoked while keeping non-primary diocese.admin.
+        $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->where('permission', 'diocese.admin')->countAllResults());
+    }
 }

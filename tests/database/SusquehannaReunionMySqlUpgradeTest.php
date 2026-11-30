@@ -179,6 +179,22 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             ['id' => 1, 'diocese_id' => 31, 'user_id' => 1001],
             ['id' => 2, 'diocese_id' => 32, 'user_id' => 1002],
         ]);
+        $primaryPerms = [
+            'diocese.primary',
+            'diocese.admin.create',
+            'diocese.admin.update',
+            'diocese.admin.delete',
+            'diocese.admin.reset_password',
+        ];
+        foreach ([1001, 1002] as $uid) {
+            foreach (array_merge(['diocese.admin'], $primaryPerms) as $perm) {
+                $db->table('auth_permissions_users')->insert([
+                    'user_id'    => $uid,
+                    'permission' => $perm,
+                    'created_at' => $now,
+                ]);
+            }
+        }
 
         // Seed operational, governance, and clergy rows across both predecessors.
         $db->table('profile')->insert([
@@ -391,6 +407,11 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         // Settings, primary admin, clergy, operational, and metrics rows reparented cleanly.
         $this->assertSame(2, $db->table('diocese_setting')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(1, $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1001, (int) $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray()['user_id']);
+        $this->assertSame(5, $db->table('auth_permissions_users')->where('user_id', 1001)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', 1001)->where('permission', 'diocese.admin')->countAllResults());
+        $this->assertSame(0, $db->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', 1002)->where('permission', 'diocese.admin')->countAllResults());
         $this->assertSame(1, $db->table('clergy_canonical_status')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(1, $db->table('clergy_appointment_request')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(1, $db->table('clergy_access_grant')->where('scope_id', $susquehannaId)->countAllResults());
@@ -531,6 +552,13 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'diocese_id' => $duplicateSusquehannaId,
             'user_id'    => 2099,
         ]);
+        foreach (array_merge(['diocese.admin'], $primaryPerms) as $perm) {
+            $db->table('auth_permissions_users')->insert([
+                'user_id'    => 2099,
+                'permission' => $perm,
+                'created_at' => $now,
+            ]);
+        }
         $db->table('clergy_canonical_status')->insert([
             'person_id'      => 599,
             'diocese_id'     => $duplicateSusquehannaId,
@@ -658,7 +686,11 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertCount(3, array_unique(array_column($mergedDeaneries, 'code')));
 
         $this->assertSame(1, $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(1001, (int) $db->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray()['user_id']);
         $this->assertSame(0, $db->table('diocese_admin_primary')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
+        $this->assertSame(5, $db->table('auth_permissions_users')->where('user_id', 1001)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(0, $db->table('auth_permissions_users')->where('user_id', 2099)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', 2099)->where('permission', 'diocese.admin')->countAllResults());
         $this->assertSame(2, $db->table('clergy_canonical_status')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(0, $db->table('clergy_canonical_status')->where('diocese_id', $duplicateSusquehannaId)->countAllResults());
         $this->assertSame(3, $db->table('diocese_setting')->where('diocese_id', $susquehannaId)->countAllResults());
@@ -867,6 +899,16 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_diocese_admin_primary` (`diocese_id`),
                 CONSTRAINT `fk_dap_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `auth_permissions_users` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `user_id` int unsigned NOT NULL,
+                `permission` varchar(255) NOT NULL,
+                `created_at` datetime NOT NULL,
+                PRIMARY KEY (`id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
 
@@ -1129,6 +1171,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'leadership_position',
             'user_registration_requests',
             'profile',
+            'auth_permissions_users',
             'diocese_admin_primary',
             'diocese_setting',
             'deanery_parish_membership',
