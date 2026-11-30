@@ -249,14 +249,12 @@ class AlignSusquehannaDioceseReunion extends Migration
         }
 
         if ($this->db->DBDriver === 'MySQLi') {
-            $cleanIds     = array_values(array_filter(array_map('intval', $dioceseIds), static fn(int $id): bool => $id > 0));
-            $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
-            if ($placeholders !== '') {
-                $this->db->query(
-                    'SELECT id FROM ' . $this->db->protectIdentifiers('diocese')
-                    . " WHERE id IN ({$placeholders}) FOR UPDATE",
-                    $cleanIds
-                );
+            $cleanIds = array_values(array_filter(array_map('intval', $dioceseIds), static fn(int $id): bool => $id > 0));
+            if ($cleanIds !== []) {
+                $this->db->table('diocese')
+                    ->whereIn('id', $cleanIds)
+                    ->set('name', $this->db->protectIdentifiers('name'), false)
+                    ->update();
             }
         }
 
