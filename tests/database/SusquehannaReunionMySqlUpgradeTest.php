@@ -274,25 +274,82 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'updated_at'      => $now,
         ]);
 
-        // Seed colliding & non-colliding derived diocesan metrics.
+        // Seed colliding & non-colliding derived diocesan metrics (including older periods outside the cron window).
         $db->table('diocesan_attendance_monthly')->insertBatch([
             ['id' => 1, 'diocese_id' => 31, 'parish_id' => 102, 'period_month' => '2026-01-01'],
             ['id' => 2, 'diocese_id' => 32, 'parish_id' => 101, 'period_month' => '2026-01-01'],
         ]);
-        $db->table('diocesan_sunday_monthly_metrics')->insertBatch([
-            ['id' => 1, 'diocese_id' => 31, 'period_month' => '2026-01-01'],
-            ['id' => 2, 'diocese_id' => 32, 'period_month' => '2026-01-01'],
+        $db->table('diocesan_sunday_service_metrics')->insertBatch([
+            [
+                'id'              => 1,
+                'diocese_id'      => 31,
+                'parish_id'       => 102,
+                'service_id'      => 9001,
+                'service_date'    => '2024-06-09',
+                'present_count'   => 100,
+                'communion_count' => 80,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ],
+            [
+                'id'              => 2,
+                'diocese_id'      => 32,
+                'parish_id'       => 101,
+                'service_id'      => 9002,
+                'service_date'    => '2024-06-09',
+                'present_count'   => 120,
+                'communion_count' => 95,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ],
+            [
+                'id'              => 3,
+                'diocese_id'      => 32,
+                'parish_id'       => 101,
+                'service_id'      => 9003,
+                'service_date'    => '2024-06-16',
+                'present_count'   => 80,
+                'communion_count' => 70,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ],
+            [
+                'id'              => 4,
+                'diocese_id'      => 31,
+                'parish_id'       => 102,
+                'service_id'      => 9004,
+                'service_date'    => '2026-01-04',
+                'present_count'   => 55,
+                'communion_count' => 45,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ],
+            [
+                'id'              => 5,
+                'diocese_id'      => 32,
+                'parish_id'       => 101,
+                'service_id'      => 9005,
+                'service_date'    => '2026-01-04',
+                'present_count'   => 95,
+                'communion_count' => 75,
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ],
         ]);
-        $db->table('diocesan_sunday_service_metrics')->insert([
-            'id'           => 1,
-            'diocese_id'   => 32,
-            'parish_id'    => 101,
-            'service_id'   => 9001,
-            'service_date' => '2026-01-04',
+        $db->table('diocesan_sunday_monthly_metrics')->insertBatch([
+            ['id' => 1, 'diocese_id' => 31, 'period_month' => '2023-03-01', 'sunday_services_count' => 1, 'sunday_attended_total' => 40, 'sunday_communion_total' => 35],
+            ['id' => 2, 'diocese_id' => 32, 'period_month' => '2023-03-01', 'sunday_services_count' => 1, 'sunday_attended_total' => 60, 'sunday_communion_total' => 50],
+            ['id' => 3, 'diocese_id' => 31, 'period_month' => '2024-06-01', 'sunday_services_count' => 1, 'sunday_attended_total' => 100, 'sunday_communion_total' => 80],
+            ['id' => 4, 'diocese_id' => 32, 'period_month' => '2024-06-01', 'sunday_services_count' => 2, 'sunday_attended_total' => 200, 'sunday_communion_total' => 165],
+            ['id' => 5, 'diocese_id' => 31, 'period_month' => '2026-01-01', 'sunday_services_count' => 1, 'sunday_attended_total' => 55, 'sunday_communion_total' => 45],
+            ['id' => 6, 'diocese_id' => 32, 'period_month' => '2026-01-01', 'sunday_services_count' => 1, 'sunday_attended_total' => 95, 'sunday_communion_total' => 75],
         ]);
         $db->table('diocesan_sunday_weekly_metrics')->insertBatch([
-            ['id' => 1, 'diocese_id' => 31, 'period_start' => '2026-01-05'],
-            ['id' => 2, 'diocese_id' => 32, 'period_start' => '2026-01-05'],
+            ['id' => 1, 'diocese_id' => 31, 'period_start' => '2024-06-03', 'sunday_services_count' => 1, 'sunday_attended_total' => 100, 'sunday_communion_total' => 80],
+            ['id' => 2, 'diocese_id' => 32, 'period_start' => '2024-06-03', 'sunday_services_count' => 1, 'sunday_attended_total' => 120, 'sunday_communion_total' => 95],
+            ['id' => 3, 'diocese_id' => 32, 'period_start' => '2024-06-10', 'sunday_services_count' => 1, 'sunday_attended_total' => 80, 'sunday_communion_total' => 70],
+            ['id' => 4, 'diocese_id' => 31, 'period_start' => '2025-12-29', 'sunday_services_count' => 1, 'sunday_attended_total' => 55, 'sunday_communion_total' => 45],
+            ['id' => 5, 'diocese_id' => 32, 'period_start' => '2025-12-29', 'sunday_services_count' => 1, 'sunday_attended_total' => 95, 'sunday_communion_total' => 75],
         ]);
 
         // 1. Forward migration rehearsal under real MySQL FOREIGN_KEY_CHECKS=1.
@@ -346,14 +403,15 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame(1, $db->table('user_registration_requests')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(1, $db->table('parish_report_signature')->where('diocese_id', $susquehannaId)->countAllResults());
         $this->assertSame(2, $db->table('diocesan_attendance_monthly')->where('diocese_id', $susquehannaId)->countAllResults());
-        $this->assertSame(1, $db->table('diocesan_sunday_monthly_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
-        $this->assertSame(1, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
-        $this->assertSame(1, $db->table('diocesan_sunday_weekly_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(5, $db->table('diocesan_sunday_service_metrics')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertSame(0, $db->table('diocesan_sunday_service_metrics')->whereIn('diocese_id', [31, 32])->countAllResults());
+        $this->assertRebuiltSundayRollupTotals($db, $susquehannaId);
 
         // 2. Idempotency rehearsal.
         $migration->up();
         $this->assertSame(1, $db->table('diocese')->countAllResults());
         $this->assertSame(4, $db->table('parish')->where('diocese_id', $susquehannaId)->countAllResults());
+        $this->assertRebuiltSundayRollupTotals($db, $susquehannaId);
 
         // 3. Deletion rehearsal: MySQL ON DELETE RESTRICT must block deleting Susquehanna, Province III, or signed parish_report.
         $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$susquehannaId}");
@@ -735,38 +793,55 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         );
 
         $db->query(
-            'CREATE TABLE `diocesan_sunday_monthly_metrics` (
+            "CREATE TABLE `diocesan_sunday_monthly_metrics` (
                 `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                 `diocese_id` int unsigned NOT NULL,
                 `period_month` date NOT NULL,
+                `sunday_services_count` int unsigned NOT NULL DEFAULT '0',
+                `sunday_attended_total` int unsigned NOT NULL DEFAULT '0',
+                `sunday_communion_total` int unsigned NOT NULL DEFAULT '0',
+                `generated_at` datetime DEFAULT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_dsmm_diocese_period` (`diocese_id`,`period_month`),
                 CONSTRAINT `diocesan_sunday_monthly_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
 
         $db->query(
-            'CREATE TABLE `diocesan_sunday_service_metrics` (
+            "CREATE TABLE `diocesan_sunday_service_metrics` (
                 `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                 `diocese_id` int unsigned NOT NULL,
                 `parish_id` int unsigned DEFAULT NULL,
                 `service_id` int unsigned NOT NULL,
                 `service_date` date NOT NULL,
+                `present_count` int unsigned NOT NULL DEFAULT '0',
+                `communion_count` int unsigned NOT NULL DEFAULT '0',
+                `generated_at` datetime DEFAULT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_dssm_service` (`service_id`),
                 CONSTRAINT `diocesan_sunday_service_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
 
         $db->query(
-            'CREATE TABLE `diocesan_sunday_weekly_metrics` (
+            "CREATE TABLE `diocesan_sunday_weekly_metrics` (
                 `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                 `diocese_id` int unsigned NOT NULL,
                 `period_start` date NOT NULL,
+                `sunday_services_count` int unsigned NOT NULL DEFAULT '0',
+                `sunday_attended_total` int unsigned NOT NULL DEFAULT '0',
+                `sunday_communion_total` int unsigned NOT NULL DEFAULT '0',
+                `generated_at` datetime DEFAULT NULL,
+                `created_at` datetime DEFAULT NULL,
+                `updated_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_dswm_diocese_period` (`diocese_id`,`period_start`),
                 CONSTRAINT `diocesan_sunday_weekly_metrics_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
     }
 
@@ -828,5 +903,48 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             $code = (int) ($db->error()['code'] ?? 0);
         }
         $this->assertSame(1451, $code);
+    }
+
+    private function assertRebuiltSundayRollupTotals(BaseConnection $db, int $susquehannaId): void
+    {
+        $monthlyRows = $db->table('diocesan_sunday_monthly_metrics')
+            ->where('diocese_id', $susquehannaId)
+            ->orderBy('period_month', 'ASC')
+            ->get()
+            ->getResultArray();
+        $this->assertCount(3, $monthlyRows);
+        $monthlyMap = [];
+        foreach ($monthlyRows as $row) {
+            $monthlyMap[(string) $row['period_month']] = [
+                (int) $row['sunday_services_count'],
+                (int) $row['sunday_attended_total'],
+                (int) $row['sunday_communion_total'],
+            ];
+        }
+        $this->assertSame([
+            '2023-03-01' => [2, 100, 85],
+            '2024-06-01' => [3, 300, 245],
+            '2026-01-01' => [2, 150, 120],
+        ], $monthlyMap);
+
+        $weeklyRows = $db->table('diocesan_sunday_weekly_metrics')
+            ->where('diocese_id', $susquehannaId)
+            ->orderBy('period_start', 'ASC')
+            ->get()
+            ->getResultArray();
+        $this->assertCount(3, $weeklyRows);
+        $weeklyMap = [];
+        foreach ($weeklyRows as $row) {
+            $weeklyMap[(string) $row['period_start']] = [
+                (int) $row['sunday_services_count'],
+                (int) $row['sunday_attended_total'],
+                (int) $row['sunday_communion_total'],
+            ];
+        }
+        $this->assertSame([
+            '2024-06-03' => [2, 220, 175],
+            '2024-06-10' => [1, 80, 70],
+            '2025-12-29' => [2, 150, 120],
+        ], $weeklyMap);
     }
 }

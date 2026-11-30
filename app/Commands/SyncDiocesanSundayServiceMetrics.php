@@ -2,6 +2,7 @@
 
 namespace App\Commands;
 
+use App\Libraries\DiocesanSundayMetricsAggregator;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 
@@ -278,10 +279,10 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
      */
     private function rebuildPeriodBucketsFromServiceAggregate($db, string $fromDate, string $toDate, int $dioceseId, string $generatedAt): array
     {
-        $weeklyFrom = $this->alignToWeekStart($fromDate);
-        $weeklyTo = $this->alignToWeekStart($toDate);
-        $monthlyFrom = date('Y-m-01', strtotime($fromDate));
-        $monthlyTo = date('Y-m-01', strtotime($toDate));
+        $weeklyFrom = DiocesanSundayMetricsAggregator::alignToWeekStart($fromDate);
+        $weeklyTo = DiocesanSundayMetricsAggregator::alignToWeekStart($toDate);
+        $monthlyFrom = DiocesanSundayMetricsAggregator::alignToMonthStart($fromDate);
+        $monthlyTo = DiocesanSundayMetricsAggregator::alignToMonthStart($toDate);
 
         $weeklyDelete = $db->table('diocesan_sunday_weekly_metrics')
             ->where('period_start >=', $weeklyFrom)
@@ -298,37 +299,8 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
         $weeklyDelete->delete();
         $monthlyDelete->delete();
 
-        $weeklySql = "
-            SELECT diocese_id,
-                   DATE_SUB(service_date, INTERVAL WEEKDAY(service_date) DAY) AS period_start,
-                   COUNT(*) AS sunday_services_count,
-                   COALESCE(SUM(present_count), 0) AS sunday_attended_total,
-                   COALESCE(SUM(communion_count), 0) AS sunday_communion_total
-            FROM diocesan_sunday_service_metrics
-            WHERE service_date >= ?
-              AND service_date <= ?
-              " . ($dioceseId > 0 ? " AND diocese_id = ?" : "") . "
-            GROUP BY diocese_id, DATE_SUB(service_date, INTERVAL WEEKDAY(service_date) DAY)
-            ORDER BY period_start ASC
-        ";
-        $weeklyParams = $dioceseId > 0 ? [$fromDate, $toDate, $dioceseId] : [$fromDate, $toDate];
-        $weeklyRows = $db->query($weeklySql, $weeklyParams)->getResultArray();
-
-        $monthlySql = "
-            SELECT diocese_id,
-                   DATE_FORMAT(service_date, '%Y-%m-01') AS period_month,
-                   COUNT(*) AS sunday_services_count,
-                   COALESCE(SUM(present_count), 0) AS sunday_attended_total,
-                   COALESCE(SUM(communion_count), 0) AS sunday_communion_total
-            FROM diocesan_sunday_service_metrics
-            WHERE service_date >= ?
-              AND service_date <= ?
-              " . ($dioceseId > 0 ? " AND diocese_id = ?" : "") . "
-            GROUP BY diocese_id, DATE_FORMAT(service_date, '%Y-%m-01')
-            ORDER BY period_month ASC
-        ";
-        $monthlyParams = $dioceseId > 0 ? [$fromDate, $toDate, $dioceseId] : [$fromDate, $toDate];
-        $monthlyRows = $db->query($monthlySql, $monthlyParams)->getResultArray();
+        $weeklyRows = DiocesanSundayMetricsAggregator::aggregateWeeklyBuckets($db, $dioceseId, $fromDate, $toDate);
+        $monthlyRows = DiocesanSundayMetricsAggregator::aggregateMonthlyBuckets($db, $dioceseId, $fromDate, $toDate);
 
         $weeklyUpsertSql = 'INSERT INTO diocesan_sunday_weekly_metrics '
             . '(diocese_id, period_start, sunday_services_count, sunday_attended_total, sunday_communion_total, generated_at, created_at, updated_at) '
@@ -385,16 +357,5 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
             'weekly_count' => count($weeklyRows),
             'monthly_count' => count($monthlyRows),
         ];
-    }
-
-    private function alignToWeekStart(string $ymd): string
-    {
-        $date = \DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
-        if (!$date) {
-            return $ymd;
-        }
-
-        $offset = (int) $date->format('N') - 1;
-        return $date->modify('-' . $offset . ' days')->format('Y-m-d');
     }
 }

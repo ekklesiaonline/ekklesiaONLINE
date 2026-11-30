@@ -2,6 +2,7 @@
 
 namespace App\Database\Migrations;
 
+use App\Libraries\DiocesanSundayMetricsAggregator;
 use CodeIgniter\Database\Migration;
 use RuntimeException;
 
@@ -124,7 +125,7 @@ class AlignSusquehannaDioceseReunion extends Migration
                 $this->reparentDioceseSettings($predecessorIds, $targetId);
                 $this->reparentDioceseAdminPrimary($predecessorIds, $targetId);
                 $this->reparentDeaneries($predecessorIds, $targetId);
-                $this->reparentDerivedMetrics($predecessorIds, $targetId);
+                $this->reparentDerivedMetrics($predecessorIds, $targetId, $now);
                 $this->dissolveEmptyPredecessors($predecessorIds);
             }
 
@@ -402,19 +403,12 @@ class AlignSusquehannaDioceseReunion extends Migration
     /**
      * @param list<int> $predecessorIds
      */
-    private function reparentDerivedMetrics(array $predecessorIds, int $targetId): void
+    private function reparentDerivedMetrics(array $predecessorIds, int $targetId, string $now): void
     {
-        $specs = [
-            ['diocesan_attendance_monthly', ['parish_id', 'period_month']],
-            ['diocesan_sunday_monthly_metrics', ['period_month']],
-            ['diocesan_sunday_weekly_metrics', ['period_start']],
-        ];
+        $table   = 'diocesan_attendance_monthly';
+        $keyCols = ['parish_id', 'period_month'];
 
-        foreach ($specs as [$table, $keyCols]) {
-            if (! $this->db->tableExists($table) || ! $this->db->fieldExists('diocese_id', $table)) {
-                continue;
-            }
-
+        if ($this->db->tableExists($table) && $this->db->fieldExists('diocese_id', $table)) {
             $allExist = true;
             foreach ($keyCols as $col) {
                 if (! $this->db->fieldExists($col, $table)) {
@@ -422,41 +416,206 @@ class AlignSusquehannaDioceseReunion extends Migration
                     break;
                 }
             }
-            if (! $allExist) {
+
+            if ($allExist) {
+                $makeKey = static function (array $row) use ($keyCols): string {
+                    return implode('|', array_map(static fn(string $c): string => (string) ($row[$c] ?? ''), $keyCols));
+                };
+
+                $known = [];
+                $existingRows = $this->db->table($table)
+                    ->select(implode(', ', $keyCols))
+                    ->where('diocese_id', $targetId)
+                    ->get()
+                    ->getResultArray();
+                foreach ($existingRows as $row) {
+                    $known[$makeKey($row)] = true;
+                }
+
+                $candidates = $this->db->table($table)
+                    ->select('id, ' . implode(', ', $keyCols))
+                    ->whereIn('diocese_id', $predecessorIds)
+                    ->orderBy('diocese_id', 'ASC')
+                    ->orderBy('id', 'ASC')
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($candidates as $row) {
+                    $k = $makeKey($row);
+                    if (! isset($known[$k])) {
+                        $this->db->table($table)
+                            ->where('id', (int) $row['id'])
+                            ->update(['diocese_id' => $targetId]);
+                        $known[$k] = true;
+                    }
+                }
+            }
+        }
+
+        $this->rebuildSundayRollupBuckets($predecessorIds, $targetId, $now);
+    }
+
+    /**
+     * Rebuild all weekly and monthly diocesan Sunday buckets from the already-reparented
+     * service-level rows across all history (including periods outside the cron window),
+     * falling back to summing legacy rollup rows for any periods with no service rows.
+     *
+     * @param list<int> $predecessorIds
+     */
+    private function rebuildSundayRollupBuckets(array $predecessorIds, int $targetId, string $now): void
+    {
+        $serviceWeeklyByPeriod  = [];
+        $serviceMonthlyByPeriod = [];
+
+        if (
+            $this->db->tableExists('diocesan_sunday_service_metrics')
+            && $this->db->fieldExists('diocese_id', 'diocesan_sunday_service_metrics')
+            && $this->db->fieldExists('service_date', 'diocesan_sunday_service_metrics')
+            && $this->db->fieldExists('present_count', 'diocesan_sunday_service_metrics')
+            && $this->db->fieldExists('communion_count', 'diocesan_sunday_service_metrics')
+        ) {
+            foreach (DiocesanSundayMetricsAggregator::aggregateWeeklyBuckets($this->db, $targetId) as $bucket) {
+                $period = (string) $bucket['period_start'];
+                $serviceWeeklyByPeriod[$period] = [
+                    'sunday_services_count'  => (int) $bucket['sunday_services_count'],
+                    'sunday_attended_total'  => (int) $bucket['sunday_attended_total'],
+                    'sunday_communion_total' => (int) $bucket['sunday_communion_total'],
+                ];
+            }
+
+            foreach (DiocesanSundayMetricsAggregator::aggregateMonthlyBuckets($this->db, $targetId) as $bucket) {
+                $period = (string) $bucket['period_month'];
+                $serviceMonthlyByPeriod[$period] = [
+                    'sunday_services_count'  => (int) $bucket['sunday_services_count'],
+                    'sunday_attended_total'  => (int) $bucket['sunday_attended_total'],
+                    'sunday_communion_total' => (int) $bucket['sunday_communion_total'],
+                ];
+            }
+        }
+
+        $this->reconcileSundayRollupTable(
+            'diocesan_sunday_weekly_metrics',
+            'period_start',
+            $predecessorIds,
+            $targetId,
+            $serviceWeeklyByPeriod,
+            $now,
+        );
+
+        $this->reconcileSundayRollupTable(
+            'diocesan_sunday_monthly_metrics',
+            'period_month',
+            $predecessorIds,
+            $targetId,
+            $serviceMonthlyByPeriod,
+            $now,
+        );
+    }
+
+    /**
+     * @param list<int> $predecessorIds
+     * @param array<string, array{sunday_services_count: int, sunday_attended_total: int, sunday_communion_total: int}> $serviceBucketsByPeriod
+     */
+    private function reconcileSundayRollupTable(
+        string $table,
+        string $periodCol,
+        array $predecessorIds,
+        int $targetId,
+        array $serviceBucketsByPeriod,
+        string $now,
+    ): void {
+        if (
+            ! $this->db->tableExists($table)
+            || ! $this->db->fieldExists('diocese_id', $table)
+            || ! $this->db->fieldExists($periodCol, $table)
+        ) {
+            return;
+        }
+
+        $hasServicesCount = $this->db->fieldExists('sunday_services_count', $table);
+        $hasAttendedTotal = $this->db->fieldExists('sunday_attended_total', $table);
+        $hasCommunionTotal = $this->db->fieldExists('sunday_communion_total', $table);
+        $hasGeneratedAt   = $this->db->fieldExists('generated_at', $table);
+        $hasCreatedAt     = $this->db->fieldExists('created_at', $table);
+        $hasUpdatedAt     = $this->db->fieldExists('updated_at', $table);
+
+        $selectCols = [$periodCol];
+        if ($hasServicesCount) {
+            $selectCols[] = 'sunday_services_count';
+        }
+        if ($hasAttendedTotal) {
+            $selectCols[] = 'sunday_attended_total';
+        }
+        if ($hasCommunionTotal) {
+            $selectCols[] = 'sunday_communion_total';
+        }
+
+        $allDioceseIds = array_values(array_unique(array_merge([$targetId], $predecessorIds)));
+
+        $existingRows = $this->db->table($table)
+            ->select(implode(', ', $selectCols))
+            ->whereIn('diocese_id', $allDioceseIds)
+            ->orderBy('diocese_id', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $finalBuckets = $serviceBucketsByPeriod;
+
+        foreach ($existingRows as $row) {
+            $period = (string) ($row[$periodCol] ?? '');
+            if ($period === '' || isset($serviceBucketsByPeriod[$period])) {
                 continue;
             }
 
-            $makeKey = static function (array $row) use ($keyCols): string {
-                return implode('|', array_map(static fn(string $c): string => (string) ($row[$c] ?? ''), $keyCols));
-            };
-
-            $known = [];
-            $existingRows = $this->db->table($table)
-                ->select(implode(', ', $keyCols))
-                ->where('diocese_id', $targetId)
-                ->get()
-                ->getResultArray();
-            foreach ($existingRows as $row) {
-                $known[$makeKey($row)] = true;
+            if (! isset($finalBuckets[$period])) {
+                $finalBuckets[$period] = [
+                    'sunday_services_count'  => 0,
+                    'sunday_attended_total'  => 0,
+                    'sunday_communion_total' => 0,
+                ];
             }
 
-            $candidates = $this->db->table($table)
-                ->select('id, ' . implode(', ', $keyCols))
-                ->whereIn('diocese_id', $predecessorIds)
-                ->orderBy('diocese_id', 'ASC')
-                ->orderBy('id', 'ASC')
-                ->get()
-                ->getResultArray();
+            $finalBuckets[$period]['sunday_services_count']  += (int) ($row['sunday_services_count'] ?? 0);
+            $finalBuckets[$period]['sunday_attended_total']  += (int) ($row['sunday_attended_total'] ?? 0);
+            $finalBuckets[$period]['sunday_communion_total'] += (int) ($row['sunday_communion_total'] ?? 0);
+        }
 
-            foreach ($candidates as $row) {
-                $k = $makeKey($row);
-                if (! isset($known[$k])) {
-                    $this->db->table($table)
-                        ->where('id', (int) $row['id'])
-                        ->update(['diocese_id' => $targetId]);
-                    $known[$k] = true;
-                }
+        $this->db->table($table)
+            ->whereIn('diocese_id', $allDioceseIds)
+            ->delete();
+
+        if ($finalBuckets === []) {
+            return;
+        }
+
+        ksort($finalBuckets, SORT_STRING);
+
+        foreach ($finalBuckets as $period => $totals) {
+            $insert = [
+                'diocese_id' => $targetId,
+                $periodCol   => $period,
+            ];
+            if ($hasServicesCount) {
+                $insert['sunday_services_count'] = $totals['sunday_services_count'];
             }
+            if ($hasAttendedTotal) {
+                $insert['sunday_attended_total'] = $totals['sunday_attended_total'];
+            }
+            if ($hasCommunionTotal) {
+                $insert['sunday_communion_total'] = $totals['sunday_communion_total'];
+            }
+            if ($hasGeneratedAt) {
+                $insert['generated_at'] = $now;
+            }
+            if ($hasCreatedAt) {
+                $insert['created_at'] = $now;
+            }
+            if ($hasUpdatedAt) {
+                $insert['updated_at'] = $now;
+            }
+
+            $this->db->table($table)->insert($insert);
         }
     }
 
