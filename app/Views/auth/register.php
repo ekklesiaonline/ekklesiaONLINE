@@ -243,6 +243,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const initialSelectedParish = <?= json_encode($selectedParish, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
+        const usStateCodes = <?= json_encode(\App\Services\RegistrationParishLookupService::stateCodes(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
         const i18n = {
             selectionRequired: <?= json_encode((string) lang('Auth.parishSelectionRequired'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -609,6 +610,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     item.name,
                     item.city,
                     item.state,
+                    usStateCodes[normalizeText(item.state || '')] || '',
                     item.county,
                     item.street,
                     item.zip,
@@ -621,7 +623,15 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 const words = new Set(haystack.split(' ').filter(Boolean));
                 const allMatch = tokens.every((tok) => {
                     if (tok.length <= 2) {
-                        return words.has(tok);
+                        if (words.has(tok)) {
+                            return true;
+                        }
+                        for (const w of words) {
+                            if (w.startsWith(tok)) {
+                                return true;
+                            }
+                        }
+                        return false;
                     }
                     if (haystack.includes(tok)) {
                         return true;
@@ -833,7 +843,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         });
 
         document.addEventListener('click', function (event) {
-            if (!parishSearchArea.contains(event.target)) {
+            if (!parishSearchArea.contains(event.target) &&
+                (!changeParishBtn || !changeParishBtn.contains(event.target))) {
                 closeDropdown();
             }
         });

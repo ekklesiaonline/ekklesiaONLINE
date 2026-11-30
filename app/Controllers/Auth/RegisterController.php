@@ -194,7 +194,6 @@ class RegisterController extends ShieldRegisterController
                 service('monitoring')->log('rate_limit.exceeded', [
                     'path'           => '/register/parishes',
                     'method'         => 'GET',
-                    'ip'             => $ip,
                     'user_id'        => null,
                     'limit'          => $maxAttempts,
                     'window_seconds' => $windowSeconds,

@@ -277,32 +277,29 @@ class RegistrationParishLookupService
         $name = trim((string) ($parish['name'] ?? ''));
         $parishUeid = trim((string) ($parish['parish_ueid'] ?? ''));
 
-        $street = trim((string) ($parish['street'] ?? ''));
-        if ($street === '') {
-            $street = trim((string) ($parish['mailing_street'] ?? ''));
+        // Pick one address group as a whole; never mix physical and mailing fields.
+        $hasPhysical = false;
+        foreach (['street', 'city', 'state', 'county', 'zip'] as $col) {
+            if (trim((string) ($parish[$col] ?? '')) !== '') {
+                $hasPhysical = true;
+                break;
+            }
         }
+        $prefix = $hasPhysical ? '' : 'mailing_';
 
-        $city = trim((string) ($parish['city'] ?? ''));
-        if ($city === '') {
-            $city = trim((string) ($parish['mailing_city'] ?? ''));
-        }
-
-        $state = trim((string) ($parish['state'] ?? ''));
-        if ($state === '') {
-            $state = trim((string) ($parish['mailing_state'] ?? ''));
-        }
-
-        $county = trim((string) ($parish['county'] ?? ''));
-        if ($county === '') {
-            $county = trim((string) ($parish['mailing_county'] ?? ''));
-        }
-
-        $zip = trim((string) ($parish['zip'] ?? ''));
-        if ($zip === '') {
-            $zip = trim((string) ($parish['mailing_zip'] ?? ''));
-        }
+        $street = trim((string) ($parish[$prefix . 'street'] ?? ''));
+        $city = trim((string) ($parish[$prefix . 'city'] ?? ''));
+        $state = trim((string) ($parish[$prefix . 'state'] ?? ''));
+        $county = trim((string) ($parish[$prefix . 'county'] ?? ''));
+        $zip = trim((string) ($parish[$prefix . 'zip'] ?? ''));
 
         $country = trim((string) ($parish['country'] ?? ''));
+        if (! $hasPhysical) {
+            $mailingCountry = trim((string) ($parish['mailing_country'] ?? ''));
+            if ($mailingCountry !== '') {
+                $country = $mailingCountry;
+            }
+        }
         $dioceseName = trim((string) ($parish['diocese_name'] ?? ''));
         $provinceName = trim((string) ($parish['province_name'] ?? ''));
 
@@ -495,6 +492,14 @@ class RegistrationParishLookupService
     }
 
     /**
+     * @return array<string, string>
+     */
+    public static function stateCodes(): array
+    {
+        return self::US_STATE_TO_CODE;
+    }
+
+    /**
      * Load pre-normalized search index, cached per directory fingerprint.
      *
      * @return list<array<string, mixed>>
@@ -630,6 +635,7 @@ class RegistrationParishLookupService
             'mailing_state',
             'mailing_county',
             'mailing_zip',
+            'mailing_country',
         ];
         foreach ($optionalCols as $col) {
             if (in_array($col, $fields, true)) {
@@ -782,7 +788,18 @@ class RegistrationParishLookupService
         }
 
         if (mb_strlen($token) <= 2) {
-            return isset($wordSet[$token]);
+            // Exact word (e.g. state codes like "MA") or word prefix (e.g. "Jo" -> "Johns").
+            // Prefix-only avoids mid-word false positives such as "ma" in "alabama".
+            if (isset($wordSet[$token])) {
+                return true;
+            }
+            foreach ($wordSet as $word => $_) {
+                if (str_starts_with((string) $word, $token)) {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         if (str_contains($haystack, $token)) {
