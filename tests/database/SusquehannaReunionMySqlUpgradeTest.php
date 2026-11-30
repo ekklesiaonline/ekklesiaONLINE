@@ -569,6 +569,79 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         // Deleting the duplicate diocese directly must fail under ON DELETE RESTRICT before migration reparents it.
         $this->assertDeleteBlocked($db, "DELETE FROM `diocese` WHERE `id` = {$duplicateSusquehannaId}");
 
+        // Conflicting active approved diocesan_bishop offices across merging dioceses must abort reunion without partial writes.
+        $db->table('leadership_position')->insertBatch([
+            [
+                'user_id'     => 2001,
+                'scope_type'  => 'diocese',
+                'diocese_id'  => $susquehannaId,
+                'role_code'   => 'diocesan_bishop',
+                'active'      => 1,
+                'started_at'  => '2025-01-01',
+                'ended_at'    => null,
+                'approved_at' => $now,
+                'revoked_at'  => null,
+            ],
+            [
+                'user_id'     => 2002,
+                'scope_type'  => 'diocese',
+                'diocese_id'  => $duplicateSusquehannaId,
+                'role_code'   => 'diocesan_bishop',
+                'active'      => 1,
+                'started_at'  => '2025-02-01',
+                'ended_at'    => null,
+                'approved_at' => $now,
+                'revoked_at'  => null,
+            ],
+        ]);
+        $duplicateBishopPosId = (int) $db->table('leadership_position')
+            ->where('diocese_id', $duplicateSusquehannaId)
+            ->where('role_code', 'diocesan_bishop')
+            ->get()
+            ->getRowArray()['id'];
+
+        $db->table('clergy_access_grant')->insert([
+            'user_id'            => 2002,
+            'permission'         => 'clergy.appointment.manage',
+            'scope_type'         => 'diocese',
+            'scope_id'           => $duplicateSusquehannaId,
+            'source_position_id' => $duplicateBishopPosId,
+            'revoked_at'         => null,
+        ]);
+
+        try {
+            $migration->up();
+            $this->fail('Expected RuntimeException when merging dioceses have conflicting diocesan_bishop offices.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('diocesan_bishop', $e->getMessage());
+        }
+
+        // Duplicate diocese, its parish, and the ordinary grant remain untouched after preflight abort.
+        $this->assertNotNull($db->table('diocese')->where('id', $duplicateSusquehannaId)->get()->getRowArray());
+        $this->assertSame(
+            $duplicateSusquehannaId,
+            (int) $db->table('parish')->where('parish_ueid', '9999-0001')->get()->getRowArray()['diocese_id']
+        );
+        $this->assertSame(
+            1,
+            $db->table('clergy_access_grant')
+                ->where('scope_type', 'diocese')
+                ->where('scope_id', $duplicateSusquehannaId)
+                ->where('source_position_id', $duplicateBishopPosId)
+                ->where('revoked_at', null)
+                ->countAllResults()
+        );
+
+        // End the outgoing ordinary on the duplicate diocese (and revoke their grant), then verify merge + reconciliation succeed.
+        $db->table('leadership_position')->where('id', $duplicateBishopPosId)->update([
+            'active'     => 0,
+            'ended_at'   => date('Y-m-d', strtotime('-1 day')),
+            'revoked_at' => $now,
+        ]);
+        $db->table('clergy_access_grant')
+            ->where('source_position_id', $duplicateBishopPosId)
+            ->update(['revoked_at' => $now]);
+
         $migration->up();
 
         $this->assertNull($db->table('diocese')->where('id', $duplicateSusquehannaId)->get()->getRowArray());
@@ -617,6 +690,15 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $this->assertSame(195, (int) $mergedJuneWeek['sunday_communion_total']);
 
         $this->assertSame(0, $this->runVerifyRollupsCommand($db, $susquehannaId));
+        $this->assertSame(
+            1,
+            $db->table('leadership_position')
+                ->where('diocese_id', $susquehannaId)
+                ->where('role_code', 'diocesan_bishop')
+                ->where('active', 1)
+                ->where('revoked_at', null)
+                ->countAllResults()
+        );
     }
 
     private function runSyncCommand(BaseConnection $db, array $params): int
@@ -816,7 +898,12 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `user_id` int unsigned NOT NULL,
                 `scope_type` varchar(16) NOT NULL DEFAULT 'diocese',
                 `diocese_id` int unsigned DEFAULT NULL,
+                `role_code` varchar(64) DEFAULT NULL,
                 `active` tinyint(1) NOT NULL DEFAULT '1',
+                `started_at` date DEFAULT NULL,
+                `ended_at` date DEFAULT NULL,
+                `approved_at` datetime DEFAULT NULL,
+                `revoked_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`),
                 CONSTRAINT `leadership_positions_diocese_id_foreign` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE CASCADE ON UPDATE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
@@ -906,6 +993,8 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 `permission` varchar(100) NOT NULL,
                 `scope_type` varchar(16) NOT NULL,
                 `scope_id` int unsigned NOT NULL,
+                `source_position_id` int unsigned DEFAULT NULL,
+                `revoked_at` datetime DEFAULT NULL,
                 PRIMARY KEY (`id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );

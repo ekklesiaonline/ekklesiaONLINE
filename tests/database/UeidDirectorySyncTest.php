@@ -694,4 +694,170 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $this->assertSame($provI, (int) $this->connection->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
         $this->assertSame($bethlehemId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']);
     }
+
+    public function testSusquehannaReunionAbortsWhenPredecessorsHaveConflictingApprovedBishops(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insert([
+            'province_number' => 'III',
+            'name'            => 'Province III',
+            'sort_order'      => 3,
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provIII, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Central Pennsylvania', 'alias_norm' => 'central pennsylvania', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $bethlehemId = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+        $centralPaId = (int) $this->connection->table('diocese')->where('name', 'Central Pennsylvania')->get()->getRowArray()['id'];
+
+        $this->connection->table('parish')->insert([
+            'name'              => 'All Saints Episcopal Church',
+            'parish_ueid'       => '2777-3753',
+            'is_active'         => 1,
+            'diocese_id'        => $bethlehemId,
+            'city'              => 'Lehighton',
+            'state'             => 'Pennsylvania',
+            'county'            => 'Carbon',
+            'public_token'      => bin2hex(random_bytes(32)),
+            'congregation_type' => 'parish',
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ]);
+
+        $leadershipTable = $this->connection->prefixTable('leadership_position');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$leadershipTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            scope_type TEXT NOT NULL,
+            diocese_id INTEGER NULL,
+            role_code TEXT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            started_at TEXT NULL,
+            ended_at TEXT NULL,
+            approved_at TEXT NULL,
+            revoked_at TEXT NULL
+        )");
+
+        $this->connection->table('leadership_position')->insertBatch([
+            [
+                'user_id'     => 101,
+                'scope_type'  => 'diocese',
+                'diocese_id'  => $bethlehemId,
+                'role_code'   => 'diocesan_bishop',
+                'active'      => 1,
+                'started_at'  => '2024-01-01',
+                'ended_at'    => null,
+                'approved_at' => $now,
+                'revoked_at'  => null,
+            ],
+            [
+                'user_id'     => 102,
+                'scope_type'  => 'diocese',
+                'diocese_id'  => $centralPaId,
+                'role_code'   => 'diocesan_bishop',
+                'active'      => 1,
+                'started_at'  => '2024-06-01',
+                'ended_at'    => null,
+                'approved_at' => $now,
+                'revoked_at'  => null,
+            ],
+        ]);
+        $bethlehemBishopPosId = (int) $this->connection->table('leadership_position')
+            ->where('diocese_id', $bethlehemId)
+            ->get()
+            ->getRowArray()['id'];
+        $centralPaBishopPosId = (int) $this->connection->table('leadership_position')
+            ->where('diocese_id', $centralPaId)
+            ->get()
+            ->getRowArray()['id'];
+
+        $grantTable = $this->connection->prefixTable('clergy_access_grant');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$grantTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            permission TEXT NOT NULL,
+            scope_type TEXT NOT NULL,
+            scope_id INTEGER NOT NULL,
+            source_position_id INTEGER NULL,
+            grant_type TEXT NULL,
+            revoked_at TEXT NULL
+        )");
+        $this->connection->table('clergy_access_grant')->insertBatch([
+            [
+                'user_id'            => 101,
+                'permission'         => 'clergy.appointment.manage',
+                'scope_type'         => 'diocese',
+                'scope_id'           => $bethlehemId,
+                'source_position_id' => $bethlehemBishopPosId,
+                'grant_type'         => 'office',
+                'revoked_at'         => null,
+            ],
+            [
+                'user_id'            => 102,
+                'permission'         => 'clergy.appointment.manage',
+                'scope_type'         => 'diocese',
+                'scope_id'           => $centralPaId,
+                'source_position_id' => $centralPaBishopPosId,
+                'grant_type'         => 'office',
+                'revoked_at'         => null,
+            ],
+        ]);
+
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+
+        try {
+            $migration->up();
+            $this->fail('Expected RuntimeException when predecessors have conflicting diocesan bishops.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('diocesan_bishop', $e->getMessage());
+        }
+
+        // Zero mutations on abort.
+        $this->assertNull($this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray());
+        $this->assertSame(2, $this->connection->table('diocese')->whereIn('id', [$bethlehemId, $centralPaId])->countAllResults());
+        $this->assertSame($bethlehemId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']);
+        $this->assertSame(1, $this->connection->table('clergy_access_grant')->where('scope_id', $bethlehemId)->where('revoked_at', null)->countAllResults());
+        $this->assertSame(1, $this->connection->table('clergy_access_grant')->where('scope_id', $centralPaId)->where('revoked_at', null)->countAllResults());
+
+        // End Bethlehem's outgoing bishop office + grant and verify reunion now succeeds cleanly.
+        $this->connection->table('leadership_position')->where('id', $bethlehemBishopPosId)->update([
+            'active'     => 0,
+            'ended_at'   => date('Y-m-d', strtotime('-1 day')),
+            'revoked_at' => $now,
+        ]);
+        $this->connection->table('clergy_access_grant')
+            ->where('source_position_id', $bethlehemBishopPosId)
+            ->update(['revoked_at' => $now]);
+
+        $migration->up();
+
+        $susquehanna = $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray();
+        $this->assertIsArray($susquehanna);
+        $susquehannaId = (int) $susquehanna['id'];
+        $this->assertSame($susquehannaId, (int) $this->connection->table('parish')->where('parish_ueid', '2777-3753')->get()->getRowArray()['diocese_id']);
+        $this->assertSame(
+            1,
+            $this->connection->table('leadership_position')
+                ->where('diocese_id', $susquehannaId)
+                ->where('role_code', 'diocesan_bishop')
+                ->where('active', 1)
+                ->where('revoked_at', null)
+                ->countAllResults()
+        );
+        $this->assertSame(
+            1,
+            $this->connection->table('clergy_access_grant')
+                ->where('scope_type', 'diocese')
+                ->where('scope_id', $susquehannaId)
+                ->where('permission', 'clergy.appointment.manage')
+                ->where('revoked_at', null)
+                ->countAllResults()
+        );
+    }
 }

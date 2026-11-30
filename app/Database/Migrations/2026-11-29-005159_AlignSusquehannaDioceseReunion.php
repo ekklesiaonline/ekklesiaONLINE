@@ -93,6 +93,13 @@ class AlignSusquehannaDioceseReunion extends Migration
             }
         }
 
+        $predecessorIds = array_values(array_map(static fn(array $row): int => (int) $row['id'], $predecessors));
+        sort($predecessorIds);
+
+        $mergingDioceseIds = $target !== null
+            ? array_values(array_unique(array_merge([(int) $target['id']], $predecessorIds)))
+            : $predecessorIds;
+
         $now = date('Y-m-d H:i:s');
         $hasCreatedAt = $this->db->fieldExists('created_at', 'diocese');
         $hasUpdatedAt = $this->db->fieldExists('updated_at', 'diocese');
@@ -100,6 +107,8 @@ class AlignSusquehannaDioceseReunion extends Migration
         $this->db->transBegin();
 
         try {
+            $this->assertNoConflictingDiocesanBishops($mergingDioceseIds);
+
             if ($target === null) {
                 $insert = [
                     'province_id' => $provinceId,
@@ -143,9 +152,6 @@ class AlignSusquehannaDioceseReunion extends Migration
             }
 
             $this->ensureDioceseAlias($targetId, $now);
-
-            $predecessorIds = array_values(array_map(static fn(array $row): int => (int) $row['id'], $predecessors));
-            sort($predecessorIds);
 
             if ($predecessorIds !== []) {
                 $this->reparentSimpleReferences($predecessorIds, $targetId);
@@ -205,6 +211,109 @@ class AlignSusquehannaDioceseReunion extends Migration
         }
 
         return $matches[0];
+    }
+
+    /**
+     * Prevent merging multiple concurrent active approved ordinary offices into one diocese.
+     *
+     * @param list<int> $dioceseIds
+     */
+    private function assertNoConflictingDiocesanBishops(array $dioceseIds): void
+    {
+        if (count($dioceseIds) < 2 || ! $this->db->tableExists('leadership_position')) {
+            return;
+        }
+
+        foreach (['diocese_id', 'scope_type', 'role_code', 'active', 'approved_at', 'revoked_at'] as $requiredColumn) {
+            if (! $this->db->fieldExists($requiredColumn, 'leadership_position')) {
+                return;
+            }
+        }
+
+        $hasStartedAt = $this->db->fieldExists('started_at', 'leadership_position');
+        $hasEndedAt   = $this->db->fieldExists('ended_at', 'leadership_position');
+        $select       = ['id', 'diocese_id'];
+        if ($hasStartedAt) {
+            $select[] = 'started_at';
+        }
+        if ($hasEndedAt) {
+            $select[] = 'ended_at';
+        }
+
+        if ($this->db->DBDriver === 'MySQLi') {
+            $cleanIds     = array_values(array_filter(array_map('intval', $dioceseIds), static fn(int $id): bool => $id > 0));
+            $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+            if ($placeholders !== '') {
+                $this->db->query(
+                    'SELECT id FROM ' . $this->db->protectIdentifiers('diocese')
+                    . " WHERE id IN ({$placeholders}) FOR UPDATE",
+                    $cleanIds
+                );
+            }
+        }
+
+        $rows = $this->db->table('leadership_position')
+            ->select(implode(', ', $select))
+            ->where('scope_type', 'diocese')
+            ->whereIn('diocese_id', $dioceseIds)
+            ->where('role_code', 'diocesan_bishop')
+            ->where('active', 1)
+            ->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at', null)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        if (count($rows) < 2) {
+            return;
+        }
+
+        $today   = date('Y-m-d');
+        $current = [];
+        foreach ($rows as $row) {
+            $endedRaw = $hasEndedAt ? trim((string) ($row['ended_at'] ?? '')) : '';
+            $endedAt  = $endedRaw !== '' ? substr($endedRaw, 0, 10) : null;
+            if ($endedAt !== null && $endedAt < $today) {
+                continue;
+            }
+
+            $startedRaw = $hasStartedAt ? trim((string) ($row['started_at'] ?? '')) : '';
+            $startedAt  = $startedRaw !== '' ? substr($startedRaw, 0, 10) : null;
+
+            $current[] = [
+                'id'         => (int) ($row['id'] ?? 0),
+                'started_at' => $startedAt,
+                'ended_at'   => $endedAt,
+            ];
+        }
+
+        $conflictIds = [];
+        $total       = count($current);
+        for ($i = 0; $i < $total; $i++) {
+            for ($j = $i + 1; $j < $total; $j++) {
+                $a = $current[$i];
+                $b = $current[$j];
+                $overlaps = ($a['ended_at'] === null || $b['started_at'] === null || $b['started_at'] <= $a['ended_at'])
+                    && ($b['ended_at'] === null || $a['started_at'] === null || $a['started_at'] <= $b['ended_at']);
+                if ($overlaps) {
+                    $conflictIds[$a['id']] = true;
+                    $conflictIds[$b['id']] = true;
+                }
+            }
+        }
+
+        if ($conflictIds === []) {
+            return;
+        }
+
+        $ids = array_keys($conflictIds);
+        sort($ids);
+
+        throw new RuntimeException(
+            'Cannot align Susquehanna diocese reunion: conflicting overlapping approved diocesan_bishop offices exist across merging dioceses (position IDs: '
+            . implode(', ', $ids)
+            . '). End or revoke the outgoing ordinary office(s) before running this migration.'
+        );
     }
 
     private function ensureDioceseAlias(int $targetId, string $now): void
