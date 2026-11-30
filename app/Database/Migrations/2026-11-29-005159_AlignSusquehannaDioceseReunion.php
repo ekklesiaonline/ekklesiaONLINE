@@ -461,55 +461,70 @@ class AlignSusquehannaDioceseReunion extends Migration
         }
 
         $hasUserId = $this->db->fieldExists('user_id', 'diocese_admin_primary');
-        $select    = $hasUserId ? 'id, user_id' : 'id';
+        $select    = $hasUserId ? 'id, diocese_id, user_id' : 'id, diocese_id';
 
-        $kept = $this->db->table('diocese_admin_primary')
+        $targetRow = $this->db->table('diocese_admin_primary')
             ->select($select)
             ->where('diocese_id', $targetId)
+            ->orderBy('id', 'ASC')
             ->limit(1)
             ->get()
             ->getRowArray();
 
-        if ($kept === null) {
-            $candidate = $this->db->table('diocese_admin_primary')
-                ->select($select)
-                ->whereIn('diocese_id', $predecessorIds)
-                ->orderBy('diocese_id', 'ASC')
-                ->orderBy('id', 'ASC')
-                ->limit(1)
-                ->get()
-                ->getRowArray();
+        $predecessorRows = $this->db->table('diocese_admin_primary')
+            ->select($select)
+            ->whereIn('diocese_id', $predecessorIds)
+            ->orderBy('diocese_id', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
 
-            if ($candidate !== null) {
-                $this->db->table('diocese_admin_primary')
-                    ->where('id', (int) $candidate['id'])
-                    ->update(['diocese_id' => $targetId]);
-                $kept = $candidate;
+        if ($targetRow === null && $predecessorRows === []) {
+            return;
+        }
+
+        $kept = null;
+        if ($hasUserId) {
+            if ($targetRow !== null && $this->isEligiblePrimaryAdmin((int) ($targetRow['user_id'] ?? 0))) {
+                $kept = $targetRow;
+            } else {
+                foreach ($predecessorRows as $candidate) {
+                    if ($this->isEligiblePrimaryAdmin((int) ($candidate['user_id'] ?? 0))) {
+                        $kept = $candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        $kept ??= ($targetRow ?? $predecessorRows[0]);
+
+        $allRows    = $targetRow !== null ? array_merge([$targetRow], $predecessorRows) : $predecessorRows;
+        $keptRowId  = (int) ($kept['id'] ?? 0);
+        $keptUserId = $hasUserId ? (int) ($kept['user_id'] ?? 0) : 0;
+
+        $displacedRows = array_values(array_filter(
+            $allRows,
+            static fn(array $row): bool => (int) ($row['id'] ?? 0) !== $keptRowId
+        ));
+
+        // Delete displaced rows first so an eligible predecessor can cleanly replace an ineligible
+        // existing target primary without violating UNIQUE(diocese_id).
+        if ($displacedRows !== []) {
+            $displacedRowIds = array_values(array_map(static fn(array $row): int => (int) ($row['id'] ?? 0), $displacedRows));
+            $displacedRowIds = array_values(array_filter($displacedRowIds, static fn(int $id): bool => $id > 0));
+            if ($displacedRowIds !== []) {
+                $this->db->table('diocese_admin_primary')->whereIn('id', $displacedRowIds)->delete();
             }
         }
 
-        if (! $hasUserId) {
+        if ((int) ($kept['diocese_id'] ?? 0) !== $targetId && $keptRowId > 0) {
+            $this->db->table('diocese_admin_primary')
+                ->where('id', $keptRowId)
+                ->update(['diocese_id' => $targetId]);
+        }
+
+        if (! $hasUserId || $displacedRows === []) {
             return;
-        }
-
-        $keptRowId  = (int) ($kept['id'] ?? 0);
-        $keptUserId = (int) ($kept['user_id'] ?? 0);
-
-        $displacedBuilder = $this->db->table('diocese_admin_primary')
-            ->select('id, user_id')
-            ->whereIn('diocese_id', $predecessorIds);
-        if ($keptRowId > 0) {
-            $displacedBuilder->where('id !=', $keptRowId);
-        }
-        $displacedRows = $displacedBuilder->get()->getResultArray();
-        if ($displacedRows === []) {
-            return;
-        }
-
-        $displacedRowIds  = array_values(array_map(static fn(array $row): int => (int) ($row['id'] ?? 0), $displacedRows));
-        $displacedRowIds  = array_values(array_filter($displacedRowIds, static fn(int $id): bool => $id > 0));
-        if ($displacedRowIds !== []) {
-            $this->db->table('diocese_admin_primary')->whereIn('id', $displacedRowIds)->delete();
         }
 
         $displacedUserIds = [];
@@ -549,6 +564,74 @@ class AlignSusquehannaDioceseReunion extends Migration
                     ->delete();
             }
         }
+    }
+
+    private function isEligiblePrimaryAdmin(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        if ($this->db->tableExists('users') && $this->db->fieldExists('active', 'users')) {
+            $hasDeletedAt = $this->db->fieldExists('deleted_at', 'users');
+            $hasStatus    = $this->db->fieldExists('status', 'users');
+            $select       = ['id', 'active'];
+            if ($hasDeletedAt) {
+                $select[] = 'deleted_at';
+            }
+            if ($hasStatus) {
+                $select[] = 'status';
+            }
+
+            $userRow = $this->db->table('users')
+                ->select(implode(', ', $select))
+                ->where('id', $userId)
+                ->get()
+                ->getRowArray();
+            if ($userRow === null || (int) ($userRow['active'] ?? 0) !== 1) {
+                return false;
+            }
+            if ($hasDeletedAt && $userRow['deleted_at'] !== null) {
+                return false;
+            }
+            if ($hasStatus && strtolower(trim((string) ($userRow['status'] ?? ''))) === 'banned') {
+                return false;
+            }
+        }
+
+        if ($this->db->tableExists('auth_groups_users')
+            && $this->db->fieldExists('user_id', 'auth_groups_users')
+            && $this->db->fieldExists('group', 'auth_groups_users')
+        ) {
+            $hasDioceseAdminGroup = $this->db->table('auth_groups_users')
+                ->where('user_id', $userId)
+                ->where('group', 'dioceseadmin')
+                ->countAllResults() > 0;
+            if (! $hasDioceseAdminGroup) {
+                return false;
+            }
+        }
+
+        if ($this->db->tableExists('user_registration_requests')
+            && $this->db->fieldExists('user_id', 'user_registration_requests')
+            && $this->db->fieldExists('status', 'user_registration_requests')
+        ) {
+            $regRow = $this->db->table('user_registration_requests')
+                ->select('status')
+                ->where('user_id', $userId)
+                ->orderBy('id', 'DESC')
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+            if ($regRow !== null) {
+                $status = strtolower(trim((string) ($regRow['status'] ?? '')));
+                if (in_array($status, ['dismissed', 'banned', 'pending_profile'], true)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**

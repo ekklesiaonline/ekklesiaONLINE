@@ -937,4 +937,132 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
         $this->assertSame(1, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->where('permission', 'diocese.admin')->countAllResults());
     }
+
+    public function testSusquehannaReunionPrefersEligibleActivePrimaryOverDeactivatedIncumbent(): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $this->connection->table('province')->insertBatch([
+            ['province_number' => 'I', 'name' => 'Province I', 'sort_order' => 1, 'created_at' => $now, 'updated_at' => $now],
+            ['province_number' => 'III', 'name' => 'Province III', 'sort_order' => 3, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $provI   = (int) $this->connection->table('province')->where('province_number', 'I')->get()->getRowArray()['id'];
+        $provIII = (int) $this->connection->table('province')->where('province_number', 'III')->get()->getRowArray()['id'];
+
+        $this->connection->table('diocese')->insertBatch([
+            ['province_id' => $provIII, 'name' => 'Bethlehem', 'alias_norm' => 'bethlehem', 'created_at' => $now, 'updated_at' => $now],
+            ['province_id' => $provIII, 'name' => 'Central Pennsylvania', 'alias_norm' => 'central pennsylvania', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $bethlehemId = (int) $this->connection->table('diocese')->where('name', 'Bethlehem')->get()->getRowArray()['id'];
+        $centralPaId = (int) $this->connection->table('diocese')->where('name', 'Central Pennsylvania')->get()->getRowArray()['id'];
+
+        $usersTable = $this->connection->prefixTable('users');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$usersTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NULL,
+            status TEXT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NULL,
+            updated_at TEXT NULL,
+            deleted_at TEXT NULL
+        )");
+        $groupsTable = $this->connection->prefixTable('auth_groups_users');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$groupsTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            \"group\" TEXT NOT NULL,
+            created_at TEXT NULL
+        )");
+        $primaryTable = $this->connection->prefixTable('diocese_admin_primary');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$primaryTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            diocese_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            UNIQUE(diocese_id)
+        )");
+        $permsTable = $this->connection->prefixTable('auth_permissions_users');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$permsTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            permission TEXT NOT NULL,
+            created_at TEXT NULL
+        )");
+        $regTable = $this->connection->prefixTable('user_registration_requests');
+        $this->connection->query("CREATE TABLE IF NOT EXISTS {$regTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            diocese_id INTEGER NULL,
+            status TEXT NULL
+        )");
+
+        $this->connection->table('users')->insertBatch([
+            ['id' => 1001, 'username' => 'disabled.primary', 'status' => null, 'active' => 0, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
+            ['id' => 1002, 'username' => 'active.primary', 'status' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
+            ['id' => 1003, 'username' => 'replacement.primary', 'status' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null],
+        ]);
+        $this->connection->table('auth_groups_users')->insertBatch([
+            ['user_id' => 1001, 'group' => 'dioceseadmin', 'created_at' => $now],
+            ['user_id' => 1002, 'group' => 'dioceseadmin', 'created_at' => $now],
+            ['user_id' => 1003, 'group' => 'dioceseadmin', 'created_at' => $now],
+        ]);
+        $this->connection->table('diocese_admin_primary')->insertBatch([
+            ['diocese_id' => $bethlehemId, 'user_id' => 1001],
+            ['diocese_id' => $centralPaId, 'user_id' => 1002],
+        ]);
+        $primaryPerms = [
+            'diocese.primary',
+            'diocese.admin.create',
+            'diocese.admin.update',
+            'diocese.admin.delete',
+            'diocese.admin.reset_password',
+        ];
+        foreach ([1001, 1002, 1003] as $uid) {
+            foreach (array_merge(['diocese.admin'], $primaryPerms) as $perm) {
+                $this->connection->table('auth_permissions_users')->insert([
+                    'user_id'    => $uid,
+                    'permission' => $perm,
+                    'created_at' => $now,
+                ]);
+            }
+        }
+
+        require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
+        $migration = new AlignSusquehannaDioceseReunion(\Config\Database::forge($this->connection));
+        $migration->up();
+
+        $susquehanna = $this->connection->table('diocese')->where('name', 'Susquehanna')->get()->getRowArray();
+        $this->assertIsArray($susquehanna);
+        $susquehannaId = (int) $susquehanna['id'];
+
+        // Active Central PA primary (1002) is chosen over lower-ID deactivated Bethlehem primary (1001).
+        $kept = $this->connection->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray();
+        $this->assertIsArray($kept);
+        $this->assertSame(1002, (int) $kept['user_id']);
+        $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1001)->whereIn('permission', $primaryPerms)->countAllResults());
+
+        // Case 2: If existing Susquehanna primary becomes deactivated and a duplicate row brings an active primary, replace it cleanly.
+        $this->connection->table('users')->where('id', 1002)->update(['active' => 0]);
+        $this->connection->table('diocese')->insert([
+            'province_id' => $provI,
+            'name'        => 'Susquehanna',
+            'alias_norm'  => 'susquehanna',
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
+        $dupId = (int) $this->connection->insertID();
+        $this->connection->table('diocese_admin_primary')->insert([
+            'diocese_id' => $dupId,
+            'user_id'    => 1003,
+        ]);
+
+        $migration->up();
+
+        $replaced = $this->connection->table('diocese_admin_primary')->where('diocese_id', $susquehannaId)->get()->getRowArray();
+        $this->assertIsArray($replaced);
+        $this->assertSame(1003, (int) $replaced['user_id']);
+        $this->assertSame(1, $this->connection->table('diocese_admin_primary')->countAllResults());
+        $this->assertSame(5, $this->connection->table('auth_permissions_users')->where('user_id', 1003)->whereIn('permission', $primaryPerms)->countAllResults());
+        $this->assertSame(0, $this->connection->table('auth_permissions_users')->where('user_id', 1002)->whereIn('permission', $primaryPerms)->countAllResults());
+    }
 }
