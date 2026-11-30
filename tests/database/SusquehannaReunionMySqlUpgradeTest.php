@@ -524,20 +524,44 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $db->table('diocese')->where('id', $susquehannaId)->update(['province_id' => 1]);
         $this->assertSame(1, (int) $db->table('diocese')->where('id', $susquehannaId)->get()->getRowArray()['province_id']);
 
-        $db->table('users')->insert([
-            'id'         => 3001,
-            'username'   => 'applicant.misplaced',
-            'status'     => null,
-            'active'     => 1,
-            'created_at' => $now,
-            'updated_at' => $now,
-            'deleted_at' => null,
+        $db->table('users')->insertBatch([
+            [
+                'id'         => 3001,
+                'username'   => 'applicant.misplaced',
+                'status'     => null,
+                'active'     => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'deleted_at' => null,
+            ],
+            [
+                'id'         => 3050,
+                'username'   => 'prov1.nonprimary.susqhome',
+                'status'     => null,
+                'active'     => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'deleted_at' => null,
+            ],
         ]);
-        $db->table('profile')->insert([
-            'user_id'     => 3001,
-            'province_id' => 1,
-            'diocese_id'  => $susquehannaId,
-            'parish_id'   => 101,
+        $db->table('auth_groups_users')->insert([
+            'user_id'    => 3050,
+            'group'      => 'provinceadmin',
+            'created_at' => $now,
+        ]);
+        $db->table('profile')->insertBatch([
+            [
+                'user_id'     => 3001,
+                'province_id' => 1,
+                'diocese_id'  => $susquehannaId,
+                'parish_id'   => 101,
+            ],
+            [
+                'user_id'     => 3050,
+                'province_id' => 1,
+                'diocese_id'  => $susquehannaId,
+                'parish_id'   => 101,
+            ],
         ]);
         $db->table('user_registration_requests')->insert([
             'user_id'     => 3001,
@@ -556,6 +580,9 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $movedApplicantReq = $db->table('user_registration_requests')->where('user_id', 3001)->get()->getRowArray();
         $this->assertSame(3, (int) $movedApplicantReq['province_id']);
         $this->assertSame($susquehannaId, (int) $movedApplicantReq['diocese_id']);
+        $provAdmin3050Profile = $db->table('profile')->where('user_id', 3050)->get()->getRowArray();
+        $this->assertSame(1, (int) $provAdmin3050Profile['province_id']);
+        $this->assertSame($susquehannaId, (int) $provAdmin3050Profile['diocese_id']);
 
         // 7. Duplicate Susquehanna diocese merge & constrained deletion under real MySQL FKs.
         $db->table('diocese')->insert([
@@ -586,20 +613,48 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $duplicateParishId = (int) $db->insertID();
         $this->assertGreaterThan(0, $duplicateParishId);
 
-        $db->table('users')->insert([
-            'id'         => 3002,
-            'username'   => 'applicant.duplicate',
-            'status'     => null,
-            'active'     => 1,
-            'created_at' => $now,
-            'updated_at' => $now,
-            'deleted_at' => null,
+        $db->table('users')->insertBatch([
+            [
+                'id'         => 3002,
+                'username'   => 'applicant.duplicate',
+                'status'     => null,
+                'active'     => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'deleted_at' => null,
+            ],
+            [
+                'id'         => 3051,
+                'username'   => 'prov1.primary.duphome',
+                'status'     => null,
+                'active'     => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'deleted_at' => null,
+            ],
         ]);
-        $db->table('profile')->insert([
-            'user_id'     => 3002,
+        $db->table('auth_groups_users')->insert([
+            'user_id'    => 3051,
+            'group'      => 'provinceadmin',
+            'created_at' => $now,
+        ]);
+        $db->table('province_admin_primary')->insert([
             'province_id' => 1,
-            'diocese_id'  => $duplicateSusquehannaId,
-            'parish_id'   => $duplicateParishId,
+            'user_id'     => 3051,
+        ]);
+        $db->table('profile')->insertBatch([
+            [
+                'user_id'     => 3002,
+                'province_id' => 1,
+                'diocese_id'  => $duplicateSusquehannaId,
+                'parish_id'   => $duplicateParishId,
+            ],
+            [
+                'user_id'     => 3051,
+                'province_id' => 1,
+                'diocese_id'  => $duplicateSusquehannaId,
+                'parish_id'   => $duplicateParishId,
+            ],
         ]);
         $db->table('user_registration_requests')->insert([
             'user_id'     => 3002,
@@ -757,6 +812,9 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
         $mergedDupReq = $db->table('user_registration_requests')->where('user_id', 3002)->get()->getRowArray();
         $this->assertSame(3, (int) $mergedDupReq['province_id']);
         $this->assertSame($susquehannaId, (int) $mergedDupReq['diocese_id']);
+        $mergedAdmin3051Profile = $db->table('profile')->where('user_id', 3051)->get()->getRowArray();
+        $this->assertSame(1, (int) $mergedAdmin3051Profile['province_id']);
+        $this->assertSame($susquehannaId, (int) $mergedAdmin3051Profile['diocese_id']);
 
         $mergedDeaneries = $db->table('deanery')->where('diocese_id', $susquehannaId)->orderBy('id', 'ASC')->get()->getResultArray();
         $this->assertCount(3, $mergedDeaneries);
@@ -976,6 +1034,17 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uq_diocese_admin_primary` (`diocese_id`),
                 CONSTRAINT `fk_dap_diocese` FOREIGN KEY (`diocese_id`) REFERENCES `diocese` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
+        );
+
+        $db->query(
+            'CREATE TABLE `province_admin_primary` (
+                `id` int unsigned NOT NULL AUTO_INCREMENT,
+                `province_id` int unsigned NOT NULL,
+                `user_id` int unsigned NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_province_admin_primary` (`province_id`),
+                CONSTRAINT `fk_pap_province` FOREIGN KEY (`province_id`) REFERENCES `province` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci'
         );
 
@@ -1282,6 +1351,7 @@ final class SusquehannaReunionMySqlUpgradeTest extends CIUnitTestCase
             'auth_groups_users',
             'users',
             'diocese_admin_primary',
+            'province_admin_primary',
             'diocese_setting',
             'deanery_parish_membership',
             'deanery',

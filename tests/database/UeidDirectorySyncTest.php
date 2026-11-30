@@ -1112,10 +1112,16 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
         $regTable        = $this->connection->prefixTable('user_registration_requests');
         $profileTable    = $this->connection->prefixTable('profile');
         $leadershipTable = $this->connection->prefixTable('leadership_position');
+        $groupsTable     = $this->connection->prefixTable('auth_groups_users');
+        $provPrimaryTbl  = $this->connection->prefixTable('province_admin_primary');
+        $permsTable      = $this->connection->prefixTable('auth_permissions_users');
 
         $this->connection->query("DROP TABLE IF EXISTS {$regTable}");
         $this->connection->query("DROP TABLE IF EXISTS {$profileTable}");
         $this->connection->query("DROP TABLE IF EXISTS {$leadershipTable}");
+        $this->connection->query("DROP TABLE IF EXISTS {$groupsTable}");
+        $this->connection->query("DROP TABLE IF EXISTS {$provPrimaryTbl}");
+        $this->connection->query("DROP TABLE IF EXISTS {$permsTable}");
 
         $this->connection->query("CREATE TABLE {$regTable} (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1146,9 +1152,35 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             revoked_at TEXT NULL,
             updated_at TEXT NULL
         )");
+        $this->connection->query("CREATE TABLE {$groupsTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            \"group\" TEXT NOT NULL,
+            created_at TEXT NULL
+        )");
+        $this->connection->query("CREATE TABLE {$provPrimaryTbl} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            province_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL
+        )");
+        $this->connection->query("CREATE TABLE {$permsTable} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            permission TEXT NOT NULL,
+            created_at TEXT NULL
+        )");
 
         try {
             // Case 1: standalone misplaced Susquehanna under Province I with no predecessors.
+            $this->connection->table('auth_groups_users')->insertBatch([
+                ['user_id' => 4050, 'group' => 'provinceadmin', 'created_at' => $now],
+                ['user_id' => 4051, 'group' => 'provinceadmin', 'created_at' => $now],
+                ['user_id' => 4052, 'group' => 'provinceadmin', 'created_at' => $now],
+            ]);
+            $this->connection->table('province_admin_primary')->insert([
+                'province_id' => $provI,
+                'user_id'     => 4050,
+            ]);
             $this->connection->table('user_registration_requests')->insertBatch([
                 [
                     'user_id'     => 4001,
@@ -1166,6 +1198,30 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
                     'status'      => 'pending_profile',
                     'updated_at'  => $now,
                 ],
+                [
+                    'user_id'     => 4050,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'status'      => 'approved',
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4051,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'status'      => 'pending_profile',
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4053,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'status'      => 'approved',
+                    'updated_at'  => $now,
+                ],
             ]);
             $this->connection->table('profile')->insertBatch([
                 [
@@ -1180,6 +1236,27 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
                     'province_id' => $provI,
                     'diocese_id'  => $maineId,
                     'parish_id'   => $maineParishId,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4050,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4051,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4053,
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'parish_id'   => $susqParishId,
                     'updated_at'  => $now,
                 ],
             ]);
@@ -1206,6 +1283,17 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
                     'revoked_at'  => null,
                     'updated_at'  => $now,
                 ],
+                [
+                    'user_id'     => 4103,
+                    'scope_type'  => 'province',
+                    'province_id' => $provI,
+                    'diocese_id'  => $susquehannaId,
+                    'role_code'   => 'province_coordinator',
+                    'active'      => 1,
+                    'approved_at' => $now,
+                    'revoked_at'  => null,
+                    'updated_at'  => $now,
+                ],
             ]);
 
             require_once APPPATH . 'Database/Migrations/2026-11-29-005159_AlignSusquehannaDioceseReunion.php';
@@ -1223,11 +1311,30 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             $this->assertSame($provIII, (int) $susqProfile['province_id']);
             $this->assertSame($susquehannaId, (int) $susqProfile['diocese_id']);
 
+            // Province I primary and non-primary admins with a Susquehanna home parish must NOT be promoted to Province III.
+            $admin4050Profile = $this->connection->table('profile')->where('user_id', 4050)->get()->getRowArray();
+            $this->assertSame($provI, (int) $admin4050Profile['province_id']);
+            $this->assertSame($susquehannaId, (int) $admin4050Profile['diocese_id']);
+
+            $admin4051Profile = $this->connection->table('profile')->where('user_id', 4051)->get()->getRowArray();
+            $this->assertSame($provI, (int) $admin4051Profile['province_id']);
+            $admin4051Req = $this->connection->table('user_registration_requests')->where('user_id', 4051)->get()->getRowArray();
+            $this->assertSame($provI, (int) $admin4051Req['province_id']);
+
+            // Approved regular parishioners keep their historical profile/request province unchanged.
+            $approvedProfile = $this->connection->table('profile')->where('user_id', 4053)->get()->getRowArray();
+            $this->assertSame($provI, (int) $approvedProfile['province_id']);
+            $approvedReq = $this->connection->table('user_registration_requests')->where('user_id', 4053)->get()->getRowArray();
+            $this->assertSame($provI, (int) $approvedReq['province_id']);
+
             $nonNullPos = $this->connection->table('leadership_position')->where('user_id', 4101)->get()->getRowArray();
             $this->assertSame($provIII, (int) $nonNullPos['province_id']);
 
             $nullPos = $this->connection->table('leadership_position')->where('user_id', 4102)->get()->getRowArray();
             $this->assertNull($nullPos['province_id']);
+
+            $provPos = $this->connection->table('leadership_position')->where('user_id', 4103)->get()->getRowArray();
+            $this->assertSame($provI, (int) $provPos['province_id']);
 
             // Control Maine rows remain untouched.
             $maineReq = $this->connection->table('user_registration_requests')->where('user_id', 4002)->get()->getRowArray();
@@ -1268,12 +1375,21 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
                 'status'      => 'pending_profile',
                 'updated_at'  => $now,
             ]);
-            $this->connection->table('profile')->insert([
-                'user_id'     => 4003,
-                'province_id' => $provI,
-                'diocese_id'  => $dupId,
-                'parish_id'   => $dupParishId,
-                'updated_at'  => $now,
+            $this->connection->table('profile')->insertBatch([
+                [
+                    'user_id'     => 4003,
+                    'province_id' => $provI,
+                    'diocese_id'  => $dupId,
+                    'parish_id'   => $dupParishId,
+                    'updated_at'  => $now,
+                ],
+                [
+                    'user_id'     => 4052,
+                    'province_id' => $provI,
+                    'diocese_id'  => $dupId,
+                    'parish_id'   => $dupParishId,
+                    'updated_at'  => $now,
+                ],
             ]);
 
             $migration->up();
@@ -1288,6 +1404,10 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             $this->assertSame($provIII, (int) $mergedProfile['province_id']);
             $this->assertSame($susquehannaId, (int) $mergedProfile['diocese_id']);
 
+            $mergedAdmin4052Profile = $this->connection->table('profile')->where('user_id', 4052)->get()->getRowArray();
+            $this->assertSame($provI, (int) $mergedAdmin4052Profile['province_id']);
+            $this->assertSame($susquehannaId, (int) $mergedAdmin4052Profile['diocese_id']);
+
             // Control Maine rows still untouched after merge.
             $maineReqAfter = $this->connection->table('user_registration_requests')->where('user_id', 4002)->get()->getRowArray();
             $this->assertSame($provI, (int) $maineReqAfter['province_id']);
@@ -1296,6 +1416,9 @@ final class UeidDirectorySyncTest extends CIUnitTestCase
             $this->connection->query("DROP TABLE IF EXISTS {$regTable}");
             $this->connection->query("DROP TABLE IF EXISTS {$profileTable}");
             $this->connection->query("DROP TABLE IF EXISTS {$leadershipTable}");
+            $this->connection->query("DROP TABLE IF EXISTS {$groupsTable}");
+            $this->connection->query("DROP TABLE IF EXISTS {$provPrimaryTbl}");
+            $this->connection->query("DROP TABLE IF EXISTS {$permsTable}");
         }
     }
 }
