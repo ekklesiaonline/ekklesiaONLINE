@@ -162,11 +162,11 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         $provOneDioceseId   = $this->insertDiocese($provinceOneId, 'Province One Diocese');
         $provThreeDioceseId = $this->insertDiocese($provinceThreeId, 'Province Three Diocese');
 
-        $adminId        = $this->insertUser('reassigned.prov.admin');
-        $provOneMember  = $this->insertUser('member.prov1');
+        $actorId         = $this->insertUser('system.admin.actor.reassign');
+        $adminId         = $this->insertUser('reassigned.prov.admin');
+        $provOneMember   = $this->insertUser('member.prov1');
         $provThreeMember = $this->insertUser('member.prov3');
 
-        // Reassigned admin's profile now points to Province III while a stale province_admin_primary row still points to Province I.
         $provPrimaryTable = $this->createTableName('province_admin_primary');
         if (! $this->tableExists('province_admin_primary')) {
             $this->db->query("CREATE TABLE IF NOT EXISTS {$provPrimaryTable} (
@@ -188,13 +188,36 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
             )");
         }
 
-        $this->insertProfile($adminId, ['province_id' => $provinceThreeId]);
+        // Start the target as the Province I primary admin, then drive the move to
+        // Province III through the real updateAdminUser save path.
+        $this->insertProfile($actorId);
+        $this->insertProfile($adminId, ['province_id' => $provinceOneId]);
+        $this->insertPrimarySystemAdmin($actorId);
+
+        $now = date('Y-m-d H:i:s');
+        foreach ([[$actorId, 'systemadmin'], [$adminId, 'provinceadmin']] as [$userId, $group]) {
+            $this->db->table($this->resolveTableName('auth_groups_users'))->insert([
+                'user_id'    => $userId,
+                'group'      => $group,
+                'created_at' => $now,
+            ]);
+        }
+
         $this->db->table($this->resolveTableName('province_admin_primary'))->insert([
             'province_id' => $provinceOneId,
             'user_id'     => $adminId,
-            'created_at'  => date('Y-m-d H:i:s'),
-            'updated_at'  => date('Y-m-d H:i:s'),
+            'created_at'  => $now,
+            'updated_at'  => $now,
         ]);
+
+        $permsTable = $this->resolveTableName('auth_permissions_users');
+        foreach (['province.admin', 'province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'] as $perm) {
+            $this->db->table($permsTable)->insert([
+                'user_id'    => $adminId,
+                'permission' => $perm,
+                'created_at' => $now,
+            ]);
+        }
 
         $provOnePhoto   = $this->createProfilePictureFileForUser($provOneMember, 'prov1-private-photo');
         $provThreePhoto = $this->createProfilePictureFileForUser($provThreeMember, 'prov3-private-photo');
@@ -208,6 +231,55 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
             'diocese_id'      => $provThreeDioceseId,
             'profile_picture' => $provThreePhoto,
         ]);
+
+        $this->injectAuthUser($actorId, ['systemadmin'], true);
+        $controller = $this->makeSystemAdminUsersController('post', [
+            'role_group'  => 'provinceadmin',
+            'first_name'  => 'Reassigned',
+            'last_name'   => 'Administrator',
+            'province_id' => $provinceThreeId,
+            'diocese_id'  => 0,
+            'phone'       => '+1 809 555 0100',
+        ]);
+        $response = $controller->updateAdminUser($adminId);
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+        $this->assertSame(base_url('system/province-admins'), $response->getHeaderLine('Location'));
+
+        $adminProfile = $this->db->table($this->resolveTableName('profile'))
+            ->where('user_id', $adminId)
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($adminProfile);
+        $this->assertSame($provinceThreeId, (int) ($adminProfile['province_id'] ?? 0));
+        $this->assertSame(0, (int) ($adminProfile['diocese_id'] ?? 0));
+        $this->assertSame('Reassigned', $adminProfile['first_name'] ?? null);
+        $this->assertSame('Administrator', $adminProfile['last_name'] ?? null);
+
+        $adminGroups = array_map(
+            static fn (array $row): string => (string) ($row['group'] ?? ''),
+            $this->db->table($this->resolveTableName('auth_groups_users'))
+                ->select('group')
+                ->where('user_id', $adminId)
+                ->whereIn('group', ['systemadmin', 'provinceadmin', 'dioceseadmin'])
+                ->get()
+                ->getResultArray()
+        );
+        $this->assertSame(['provinceadmin'], $adminGroups);
+
+        $auditRow = $this->db->table($this->resolveTableName('audit_log'))
+            ->where('action', 'system.admin_user.updated')
+            ->where('entity_id', $adminId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($auditRow);
+        $auditOldValues = json_decode((string) ($auditRow['old_values'] ?? ''), true);
+        $this->assertSame([$provinceOneId], $auditOldValues['cleared_primary_scopes']['province'] ?? null);
+
+        $this->assertSame(0, $this->db->table($this->resolveTableName('province_admin_primary'))->where('user_id', $adminId)->countAllResults());
+        $this->assertSame(0, $this->db->table($permsTable)->where('user_id', $adminId)->whereIn('permission', ['province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'])->countAllResults());
+        $this->assertSame(1, $this->db->table($permsTable)->where('user_id', $adminId)->where('permission', 'province.admin')->countAllResults());
 
         $this->injectAuthUser($adminId, ['provinceadmin'], true);
 
@@ -232,25 +304,51 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         } catch (\CodeIgniter\Exceptions\PageNotFoundException) {
             // Expected.
         }
+    }
 
-        // SystemAdminUserService::reconcileScopePrimaryAssignments clears stale primary row and primary permissions.
-        $permsTable = $this->resolveTableName('auth_permissions_users');
-        $now        = date('Y-m-d H:i:s');
-        foreach (['province.admin', 'province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'] as $perm) {
-            $this->db->table($permsTable)->insert([
-                'user_id'    => $adminId,
-                'permission' => $perm,
-                'created_at' => $now,
-            ]);
+    private function makeSystemAdminUsersController(string $method, array $postData = []): \App\Controllers\SystemAdminUsers
+    {
+        $request = service('request');
+        $request->setMethod($method);
+
+        if ($postData !== []) {
+            $request->setGlobal('post', $postData);
+            $request->setGlobal('request', $postData);
         }
 
-        $service = new \App\Services\SystemAdminUserService($this->db);
-        $cleared = $service->reconcileScopePrimaryAssignments($adminId, 'provinceadmin', $provinceThreeId, 0);
+        $controller = new \App\Controllers\SystemAdminUsers();
+        $controller->initController($request, service('response'), service('logger'));
 
-        $this->assertSame(['province' => [$provinceOneId], 'diocese' => []], $cleared);
-        $this->assertSame(0, $this->db->table($this->resolveTableName('province_admin_primary'))->where('user_id', $adminId)->countAllResults());
-        $this->assertSame(0, $this->db->table($permsTable)->where('user_id', $adminId)->whereIn('permission', ['province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'])->countAllResults());
-        $this->assertSame(1, $this->db->table($permsTable)->where('user_id', $adminId)->where('permission', 'province.admin')->countAllResults());
+        return $controller;
+    }
+
+    private function insertPrimarySystemAdmin(int $userId): void
+    {
+        $systemPrimaryTable = $this->createTableName('system_admin_primary');
+        if (! $this->tableExists('system_admin_primary')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$systemPrimaryTable} (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL
+            )");
+        }
+
+        $table = $this->resolveTableName('system_admin_primary');
+        $this->ensureColumnExists($table, 'created_at', 'TEXT NULL');
+        $this->ensureColumnExists($table, 'updated_at', 'TEXT NULL');
+
+        if ($this->db->table($table)->where('id', 1)->countAllResults() > 0) {
+            $this->db->table($table)->where('id', 1)->update(['user_id' => $userId]);
+            return;
+        }
+
+        $this->db->table($table)->insert([
+            'id'         => 1,
+            'user_id'    => $userId,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
     }
 
     /**
