@@ -747,13 +747,13 @@ script to pass — instead:
    `ready`), and scoped dashboard/route boundaries.
 3. Confirm SMTP delivery with a real test message, verify `www.` redirects to
    the apex HTTPS URL (§3.2), and confirm real client IPs appear in
-   `writable/logs/monitoring-*.log` / `audit_logs`.
+   `audit_logs` / `auth_logins.ip_address`.
 
 Go/no-go signals specific to this host:
 
 - `/health` is 200 at `https://ekklessia.online/health` without `/public` or `/index.php/`
 - No HTTPS redirect loop and `https://www.ekklessia.online/` redirects 301 → `https://ekklessia.online/` (§3.2)
-- Real client IP (not nginx proxy IP) is recorded by `RequestMonitoringFilter` / audit logs (§3.2)
+- Real client IP (not nginx proxy IP) is recorded in `audit_logs` / `auth_logins.ip_address` (§3.2)
 - `/composer.json`, `/composer.lock`, `/spark`, `/env`, `/.env`, `/app/Config/App.php`, `/.htaccess` never return 200, and `/.user.ini` / `/php.ini` never leak INI directives (§3.1)
 - `ProductionSecurityPosture` critical log absent from `writable/logs/`
 - `"$PHP_BIN" spark migrate:status --all` shows 0 pending
