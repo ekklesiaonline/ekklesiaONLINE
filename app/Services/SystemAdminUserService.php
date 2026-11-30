@@ -207,6 +207,99 @@ class SystemAdminUserService
     // ------------------------------------------------------------------
 
     /**
+     * Remove any province/diocese primary-admin assignments that no longer match
+     * the user's updated role group or scope, and revoke their primary-scoped
+     * permissions when no primary assignment remains for that tier.
+     *
+     * Intended to run inside a caller-managed transaction.
+     *
+     * @return array{province: list<int>, diocese: list<int>}
+     */
+    public function reconcileScopePrimaryAssignments(int $userId, string $newGroup, int $newProvinceId, int $newDioceseId): array
+    {
+        $cleared = ['province' => [], 'diocese' => []];
+
+        $tierSpecs = [
+            'province' => [
+                'table'       => 'province_admin_primary',
+                'column'      => 'province_id',
+                'group'       => 'provinceadmin',
+                'targetScope' => $newProvinceId,
+                'permissions' => [
+                    'province.primary',
+                    'province.admin.create',
+                    'province.admin.update',
+                    'province.admin.delete',
+                    'province.admin.reset_password',
+                ],
+            ],
+            'diocese' => [
+                'table'       => 'diocese_admin_primary',
+                'column'      => 'diocese_id',
+                'group'       => 'dioceseadmin',
+                'targetScope' => $newDioceseId,
+                'permissions' => [
+                    'diocese.primary',
+                    'diocese.admin.create',
+                    'diocese.admin.update',
+                    'diocese.admin.delete',
+                    'diocese.admin.reset_password',
+                ],
+            ],
+        ];
+
+        $hasPermsTable = $this->db->tableExists('auth_permissions_users');
+
+        foreach ($tierSpecs as $tier => $spec) {
+            if (! $this->db->tableExists($spec['table'])) {
+                continue;
+            }
+
+            $rows = $this->db->table($spec['table'])
+                ->select('id, ' . $spec['column'])
+                ->where('user_id', $userId)
+                ->get()
+                ->getResultArray();
+
+            if ($rows === []) {
+                continue;
+            }
+
+            $staleRowIds = [];
+            foreach ($rows as $row) {
+                $scopeId = (int) ($row[$spec['column']] ?? 0);
+                if ($newGroup !== $spec['group'] || $scopeId !== $spec['targetScope']) {
+                    $staleRowIds[] = (int) $row['id'];
+                    if ($scopeId > 0) {
+                        $cleared[$tier][] = $scopeId;
+                    }
+                }
+            }
+
+            if ($staleRowIds === []) {
+                continue;
+            }
+
+            $this->db->table($spec['table'])->whereIn('id', $staleRowIds)->delete();
+
+            if ($hasPermsTable) {
+                $stillPrimary = $this->db->table($spec['table'])
+                    ->where('user_id', $userId)
+                    ->countAllResults() > 0;
+
+                if (! $stillPrimary) {
+                    $this->db->table('auth_permissions_users')
+                        ->where('user_id', $userId)
+                        ->whereIn('permission', $spec['permissions'])
+                        ->delete();
+                }
+            }
+        }
+
+        return $cleared;
+    }
+
+    /**
      * Update admin profile fields. Intended to run inside a caller-managed
      * transaction.
      */

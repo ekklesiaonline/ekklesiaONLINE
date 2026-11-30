@@ -154,6 +154,103 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
         $this->assertStringContainsString('current-province-image', (string) $response->getBody());
     }
 
+    public function testReassignedPrimaryProvinceAdminDoesNotRetainFormerProvinceOversightOrPhotoAccess(): void
+    {
+        [$provinceOneId, $provinceThreeId] = $this->seedProvinces();
+        $provOneDioceseId   = $this->insertDiocese($provinceOneId, 'Province One Diocese');
+        $provThreeDioceseId = $this->insertDiocese($provinceThreeId, 'Province Three Diocese');
+
+        $adminId        = $this->insertUser('reassigned.prov.admin');
+        $provOneMember  = $this->insertUser('member.prov1');
+        $provThreeMember = $this->insertUser('member.prov3');
+
+        // Reassigned admin's profile now points to Province III while a stale province_admin_primary row still points to Province I.
+        $provPrimaryTable = $this->createTableName('province_admin_primary');
+        if (! $this->tableExists('province_admin_primary')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$provPrimaryTable} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                province_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_by INTEGER NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL
+            )");
+        }
+        $permsTableName = $this->createTableName('auth_permissions_users');
+        if (! $this->tableExists('auth_permissions_users')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS {$permsTableName} (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                permission TEXT NOT NULL,
+                created_at TEXT NULL
+            )");
+        }
+
+        $this->insertProfile($adminId, ['province_id' => $provinceThreeId]);
+        $this->db->table($this->resolveTableName('province_admin_primary'))->insert([
+            'province_id' => $provinceOneId,
+            'user_id'     => $adminId,
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $provOnePhoto   = $this->createProfilePictureFileForUser($provOneMember, 'prov1-private-photo');
+        $provThreePhoto = $this->createProfilePictureFileForUser($provThreeMember, 'prov3-private-photo');
+        $this->insertProfile($provOneMember, [
+            'province_id'     => $provinceOneId,
+            'diocese_id'      => $provOneDioceseId,
+            'profile_picture' => $provOnePhoto,
+        ]);
+        $this->insertProfile($provThreeMember, [
+            'province_id'     => $provinceThreeId,
+            'diocese_id'      => $provThreeDioceseId,
+            'profile_picture' => $provThreePhoto,
+        ]);
+
+        $this->injectAuthUser($adminId, ['provinceadmin'], true);
+
+        // ProvinceOversight must resolve to the reassigned profile province (Province III), never stale Province I.
+        $oversight = new class extends \Province\Controllers\ProvinceOversight {
+            public function resolvedProvinceId(): ?int
+            {
+                return $this->provinceId();
+            }
+        };
+        $oversight->initController(service('request'), service('response'), service('logger'));
+        $this->assertSame($provinceThreeId, $oversight->resolvedProvinceId());
+
+        // PublicAssets must allow Province III photo and deny former Province I photo.
+        $assets = new \MemberPortal\Controllers\PublicAssets();
+        $assets->initController(service('request'), service('response'), service('logger'));
+        $this->assertSame(200, $assets->profilePicture($provThreeMember)->getStatusCode());
+
+        try {
+            $assets->profilePicture($provOneMember);
+            $this->fail('Expected PageNotFoundException for former province member photo.');
+        } catch (\CodeIgniter\Exceptions\PageNotFoundException) {
+            // Expected.
+        }
+
+        // SystemAdminUserService::reconcileScopePrimaryAssignments clears stale primary row and primary permissions.
+        $permsTable = $this->resolveTableName('auth_permissions_users');
+        $now        = date('Y-m-d H:i:s');
+        foreach (['province.admin', 'province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'] as $perm) {
+            $this->db->table($permsTable)->insert([
+                'user_id'    => $adminId,
+                'permission' => $perm,
+                'created_at' => $now,
+            ]);
+        }
+
+        $service = new \App\Services\SystemAdminUserService($this->db);
+        $cleared = $service->reconcileScopePrimaryAssignments($adminId, 'provinceadmin', $provinceThreeId, 0);
+
+        $this->assertSame(['province' => [$provinceOneId], 'diocese' => []], $cleared);
+        $this->assertSame(0, $this->db->table($this->resolveTableName('province_admin_primary'))->where('user_id', $adminId)->countAllResults());
+        $this->assertSame(0, $this->db->table($permsTable)->where('user_id', $adminId)->whereIn('permission', ['province.primary', 'province.admin.create', 'province.admin.update', 'province.admin.delete', 'province.admin.reset_password'])->countAllResults());
+        $this->assertSame(1, $this->db->table($permsTable)->where('user_id', $adminId)->where('permission', 'province.admin')->countAllResults());
+    }
+
     /**
      * @return array{0: int, 1: int}
      */

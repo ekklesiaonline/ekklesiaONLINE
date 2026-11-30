@@ -428,6 +428,13 @@ class SystemAdminUsers extends BaseController
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
 
+            $clearedPrimaries = $this->adminUserService()->reconcileScopePrimaryAssignments(
+                $userId,
+                $group,
+                $provinceId,
+                $dioceseId
+            );
+
             $db->transComplete();
             if ($db->transStatus() === false) {
                 throw new \RuntimeException('Transaction failed');
@@ -443,6 +450,7 @@ class SystemAdminUsers extends BaseController
                 'old_values' => [
                     'role_group' => $oldGroup !== '' ? $oldGroup : null,
                     'delegation_permissions' => $revokedDelegationPermissions,
+                    'cleared_primary_scopes' => $clearedPrimaries,
                 ],
                 'new_values' => [
                     'role_group' => $group,
