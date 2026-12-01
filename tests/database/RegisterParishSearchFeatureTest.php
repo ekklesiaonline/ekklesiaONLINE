@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\RegistrationParishLookupService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -57,6 +58,24 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
         $this->assertSame('Lowell, Massachusetts', $body['parishes'][0]['location']);
         $this->assertArrayNotHasKey('tax_id', $body['parishes'][0]);
         $this->assertArrayNotHasKey('public_token', $body['parishes'][0]);
+    }
+
+    public function testGetRegisterParishesExposesNumericDigitThreshold(): void
+    {
+        $unfiltered = $this->get('register/parishes?q=10');
+        $unfiltered->assertStatus(200);
+        $unfilteredBody = json_decode($unfiltered->getJSON(), true);
+
+        $this->assertSame([], $unfilteredBody['parishes']);
+        $this->assertSame(2, $unfilteredBody['min_chars']);
+        $this->assertSame(RegistrationParishLookupService::MIN_NUMERIC_DIGITS, $unfilteredBody['min_numeric_digits']);
+
+        $scoped = $this->get('register/parishes?q=10&diocese_id=9802');
+        $scoped->assertStatus(200);
+        $scopedBody = json_decode($scoped->getJSON(), true);
+
+        $this->assertSame(RegistrationParishLookupService::MIN_NUMERIC_DIGITS, $scopedBody['min_numeric_digits']);
+        $this->assertSame([9802], array_column($scopedBody['parishes'], 'id'));
     }
 
     public function testGetRegisterParishesRouteReturns429WhenRateLimited(): void
