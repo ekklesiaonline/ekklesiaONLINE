@@ -149,6 +149,44 @@ final class SystemChartOfAccountsIntegrationTest extends CIUnitTestCase
         $this->assertSame('expense.management.utilities', $account['category']);
     }
 
+    public function testStorePreservesIpShapedAccountCodeInAuditSnapshot(): void
+    {
+        $userId = $this->insertUser('system.coa.ip-shaped-code', 'system.coa.ip-shaped-code@example.org');
+        $this->insertProfile($userId, null, null, 'System', 'CoA');
+        $this->injectSystemAdminAuth($userId);
+
+        $categoryId = $this->categoryIdForKey('expense.management.utilities');
+        $code = '10.20.30.40';
+
+        $controller = $this->makeController('post', [
+            'code' => $code,
+            'name' => 'Network Equipment',
+            'account_type' => 'expense',
+            'sort_order' => 8999,
+            'parent_account_id' => '',
+            'category_id' => (string) $categoryId,
+        ]);
+
+        $response = $controller->store();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+
+        $model = new ChartOfAccountModel($this->db);
+        $account = $model->where('code', $code)->first();
+        $this->assertNotNull($account);
+        $this->assertSame($code, $account['code']);
+
+        $auditRow = $this->db->table('audit_log')
+            ->where('action', 'system.chart_account.created')
+            ->where('entity_id', (int) $account['id'])
+            ->get()
+            ->getRowArray();
+
+        $this->assertNotNull($auditRow);
+        $newValues = json_decode((string) $auditRow['new_values'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame($code, $newValues['code']);
+    }
+
     public function testStoreRejectsDuplicateSystemCode(): void
     {
         $userId = $this->insertUser('system.coa.duplicate', 'system.coa.duplicate@example.org');

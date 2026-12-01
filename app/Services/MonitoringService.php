@@ -95,10 +95,20 @@ class MonitoringService
 
     public function sanitizeContext(array $payload): array
     {
+        return $this->sanitizePayload($payload, true);
+    }
+
+    public function sanitizeKeyBasedContext(array $payload): array
+    {
+        return $this->sanitizePayload($payload, false);
+    }
+
+    private function sanitizePayload(array $payload, bool $redactIpLiterals): array
+    {
         $sanitized = [];
 
         foreach ($payload as $key => $value) {
-            $sanitized[$key] = $this->sanitizeValue($value, is_string($key) ? $key : null);
+            $sanitized[$key] = $this->sanitizeValue($value, is_string($key) ? $key : null, $redactIpLiterals);
         }
 
         return $sanitized;
@@ -114,7 +124,7 @@ class MonitoringService
         return trim($sql);
     }
 
-    private function sanitizeValue(mixed $value, ?string $key = null): mixed
+    private function sanitizeValue(mixed $value, ?string $key, bool $redactIpLiterals): mixed
     {
         if ($key !== null && ($this->isSensitiveKey($key) || $this->isNetworkIdentifierKey($key))) {
             return '[REDACTED]';
@@ -123,7 +133,7 @@ class MonitoringService
         if (is_array($value)) {
             $sanitized = [];
             foreach ($value as $childKey => $childValue) {
-                $sanitized[$childKey] = $this->sanitizeValue($childValue, is_string($childKey) ? $childKey : null);
+                $sanitized[$childKey] = $this->sanitizeValue($childValue, is_string($childKey) ? $childKey : null, $redactIpLiterals);
             }
 
             return $sanitized;
@@ -134,7 +144,7 @@ class MonitoringService
         }
 
         if (is_string($value)) {
-            if (filter_var(trim($value), FILTER_VALIDATE_IP) !== false) {
+            if ($redactIpLiterals && filter_var(trim($value), FILTER_VALIDATE_IP) !== false) {
                 return '[REDACTED]';
             }
 

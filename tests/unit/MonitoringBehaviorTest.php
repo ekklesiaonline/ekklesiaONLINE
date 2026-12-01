@@ -143,10 +143,11 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
             'path' => '/register/parishes',
             'method' => 'GET',
             'ip' => '203.0.113.10',
-            'clientIp' => '2001:db8::10',
+            'clientIp' => 'client-unresolved',
             'meta' => [
                 'ip_address' => '198.51.100.20',
                 'x_forwarded_for' => '203.0.113.10, 198.51.100.20',
+                'literal_ipv6' => '2001:db8::10',
                 'fingerprint' => '192.0.2.55',
                 'status' => 'throttled',
             ],
@@ -162,6 +163,7 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"clientIp":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"ip_address":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"x_forwarded_for":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"literal_ipv6":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"fingerprint":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"status":"throttled"', $contents);
     }

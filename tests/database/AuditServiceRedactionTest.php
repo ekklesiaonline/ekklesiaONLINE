@@ -98,6 +98,40 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         $this->assertStringNotContainsString('Private giving note', $monitorContents);
     }
 
+    public function testAuditSnapshotsPreserveSchemaValuesThatLookLikeIpAddresses(): void
+    {
+        $service = new AuditService(model(AuditLogModel::class), new MonitoringService());
+
+        $service->log('system.chart_account.created', [
+            'user_id' => 5,
+            'entity_type' => 'chart_account',
+            'entity_id' => 31,
+            'old_values' => [
+                'code' => '10.20.30.40',
+                'remote_ip' => '2001:db8::10',
+            ],
+            'new_values' => [
+                'code' => '10.20.30.40',
+                'name' => 'Network Equipment',
+                'account_type' => 'asset',
+                'client_ip' => '192.0.2.10',
+            ],
+        ]);
+
+        $row = $this->db->table('audit_log')->where('action', 'system.chart_account.created')->get()->getRowArray();
+
+        $this->assertNotNull($row);
+
+        $oldValues = json_decode((string) $row['old_values'], true, 512, JSON_THROW_ON_ERROR);
+        $newValues = json_decode((string) $row['new_values'], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame('10.20.30.40', $oldValues['code']);
+        $this->assertSame('10.20.30.40', $newValues['code']);
+        $this->assertSame('Network Equipment', $newValues['name']);
+        $this->assertSame('[REDACTED]', $oldValues['remote_ip']);
+        $this->assertSame('[REDACTED]', $newValues['client_ip']);
+    }
+
     private function rebuildAuditSchema(): void
     {
         $forge = \Config\Database::forge();
