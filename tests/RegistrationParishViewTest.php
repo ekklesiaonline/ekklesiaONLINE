@@ -180,8 +180,8 @@ final class RegistrationParishViewTest extends CIUnitTestCase
 
     public function testPreloadedParishFilterHandlesStateCodeLikeNamePrefixes(): void
     {
-        if (! function_exists('shell_exec')) {
-            $this->markTestSkipped('shell_exec is required to exercise the preloaded JavaScript filter.');
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required to exercise the preloaded JavaScript filter.');
         }
 
         $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
@@ -213,7 +213,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'diocese_id'    => 10,
                 'diocese_name'  => 'Massachusetts',
                 'province_name' => 'Province I',
-                'search_groups' => ['lowell massachusetts ma middlesex 01852'],
+                'search_groups' => $this->addressGroupTerms(['city' => 'Lowell', 'state' => 'Massachusetts']),
             ],
             [
                 'id'            => 2,
@@ -224,7 +224,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'diocese_id'    => 11,
                 'diocese_name'  => 'Alabama',
                 'province_name' => 'Province IV',
-                'search_groups' => ['montgomery alabama al'],
+                'search_groups' => $this->addressGroupTerms(['city' => 'Montgomery', 'state' => 'Alabama']),
             ],
             [
                 'id'            => 3,
@@ -235,7 +235,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'diocese_id'    => 12,
                 'diocese_name'  => 'Texas',
                 'province_name' => 'Province VII',
-                'search_groups' => ['big spring texas tx'],
+                'search_groups' => $this->addressGroupTerms(['city' => 'Big Spring', 'state' => 'Texas']),
             ],
         ];
 
@@ -324,6 +324,23 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             preg_match($pattern, $filtersSource, $matches);
             $this->assertStringContainsString("'register/parishes'", $matches[1], "{$filterName} must exempt register/parishes");
         }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return list<string>
+     */
+    private function addressGroupTerms(array $row): array
+    {
+        $reflection = new \ReflectionClass(\App\Services\RegistrationParishLookupService::class);
+        $service = $reflection->newInstanceWithoutConstructor();
+        $method = $reflection->getMethod('addressGroupTerms');
+        $method->setAccessible(true);
+
+        $groups = $method->invoke($service, $row);
+        $this->assertIsArray($groups);
+
+        return $groups;
     }
 
     private function extractJavaScriptBlock(string $source, string $needle): string
