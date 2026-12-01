@@ -118,6 +118,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
             $blockedModel->setPrimary($provinceOneId, $replacementUserId, null),
             'Concurrent transfer should block on the reconciliation row lock and fail while that transaction is open'
         );
+        $this->assertFailedOnLockingPrimaryRowRead(
+            $connB,
+            'province_admin_primary',
+            'province_id',
+            $provinceOneId,
+            'Concurrent province transfer'
+        );
 
         $connA->transComplete();
         $this->assertTrue($connA->transStatus());
@@ -171,6 +178,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
                 1205,
                 (int) ($error['code'] ?? 0),
                 'Expected InnoDB lock wait timeout while the transfer is in flight, got: ' . $e->getMessage()
+            );
+            $this->assertFailedOnLockingPrimaryRowRead(
+                $connA,
+                'province_admin_primary',
+                'user_id',
+                $oldUserId,
+                'Province reassignment'
             );
         }
 
@@ -242,6 +256,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
             $blockedModel->setPrimary($dioceseOneId, $replacementUserId, null),
             'Concurrent diocesan transfer should block on the reconciliation row lock and fail while that transaction is open'
         );
+        $this->assertFailedOnLockingPrimaryRowRead(
+            $connB,
+            'diocese_admin_primary',
+            'diocese_id',
+            $dioceseOneId,
+            'Concurrent diocesan transfer'
+        );
 
         $connA->transComplete();
         $this->assertTrue($connA->transStatus());
@@ -297,6 +318,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
                 (int) ($error['code'] ?? 0),
                 'Expected InnoDB lock wait timeout while the diocesan transfer is in flight, got: ' . $e->getMessage()
             );
+            $this->assertFailedOnLockingPrimaryRowRead(
+                $connA,
+                'diocese_admin_primary',
+                'user_id',
+                $oldUserId,
+                'Diocese reassignment'
+            );
         }
 
         $connA->transRollback();
@@ -325,6 +353,24 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         } finally {
             $connC->close();
         }
+    }
+
+    private function assertFailedOnLockingPrimaryRowRead(
+        BaseConnection $db,
+        string $table,
+        string $whereColumn,
+        int $whereValue,
+        string $scenario
+    ): void {
+        $lastQuery = $db->showLastQuery();
+        $tablePattern = preg_quote($db->protectIdentifiers($db->prefixTable($table)), '/');
+        $whereColumnPattern = preg_quote($whereColumn, '/');
+
+        $this->assertMatchesRegularExpression(
+            '/^SELECT\s+.+\s+FROM\s+' . $tablePattern . '\s+WHERE\s+' . $whereColumnPattern . '\s*=\s*' . $whereValue . '\s+FOR UPDATE$/i',
+            $lastQuery,
+            $scenario . ' must fail on the primary-table FOR UPDATE read, not on a later write. Last query: ' . $lastQuery
+        );
     }
 
     /**
