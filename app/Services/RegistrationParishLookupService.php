@@ -18,6 +18,7 @@ class RegistrationParishLookupService
     public const DEFAULT_SEARCH_LIMIT = 20;
     public const MAX_SEARCH_LIMIT = 25;
     public const MIN_QUERY_CHARS = 2;
+    public const MIN_NUMERIC_DIGITS = 3;
     private const INDEX_CACHE_TTL_SECONDS = 300;
     // Bump whenever the cached index shape or formatItem() output changes so a
     // warm cache surviving a deploy never serves entries built by older code.
@@ -394,7 +395,7 @@ class RegistrationParishLookupService
     /**
      * Search eligible parishes by query and optional diocese filter.
      *
-     * @return array{parishes: list<array<string, mixed>>, total_matches: int, truncated: bool, min_chars: int}
+     * @return array{parishes: list<array<string, mixed>>, total_matches: int, truncated: bool, min_chars: int, min_numeric_digits: int}
      */
     public function search(string $query, ?int $dioceseId = null, int $limit = self::DEFAULT_SEARCH_LIMIT): array
     {
@@ -405,7 +406,7 @@ class RegistrationParishLookupService
         $normalizedQuery = self::normalizeText($query);
         $queryDigits = self::normalizeDigits($query);
         $isNumericOnly = $query !== '' && preg_match('/^[\d\-\s]+$/', $query) === 1;
-        $minUeidDigits = $dioceseId !== null ? 2 : 3;
+        $minUeidDigits = $dioceseId !== null ? 2 : self::MIN_NUMERIC_DIGITS;
         $isUeidLike = $isNumericOnly && strlen($queryDigits) >= $minUeidDigits;
 
         $index = $this->loadSearchIndex($dioceseId);
@@ -418,27 +419,30 @@ class RegistrationParishLookupService
                 );
 
                 return [
-                    'parishes'      => $items,
-                    'total_matches' => count($index),
-                    'truncated'     => count($index) > $limit,
-                    'min_chars'     => self::MIN_QUERY_CHARS,
+                    'parishes'           => $items,
+                    'total_matches'      => count($index),
+                    'truncated'          => count($index) > $limit,
+                    'min_chars'          => self::MIN_QUERY_CHARS,
+                    'min_numeric_digits' => self::MIN_NUMERIC_DIGITS,
                 ];
             }
 
             return [
-                'parishes'      => [],
-                'total_matches' => 0,
-                'truncated'     => false,
-                'min_chars'     => self::MIN_QUERY_CHARS,
+                'parishes'           => [],
+                'total_matches'      => 0,
+                'truncated'          => false,
+                'min_chars'          => self::MIN_QUERY_CHARS,
+                'min_numeric_digits' => self::MIN_NUMERIC_DIGITS,
             ];
         }
 
         if ($dioceseId === null && ! $isUeidLike && ($isNumericOnly || mb_strlen($normalizedQuery) < self::MIN_QUERY_CHARS)) {
             return [
-                'parishes'      => [],
-                'total_matches' => 0,
-                'truncated'     => false,
-                'min_chars'     => self::MIN_QUERY_CHARS,
+                'parishes'           => [],
+                'total_matches'      => 0,
+                'truncated'          => false,
+                'min_chars'          => self::MIN_QUERY_CHARS,
+                'min_numeric_digits' => self::MIN_NUMERIC_DIGITS,
             ];
         }
 
@@ -451,10 +455,11 @@ class RegistrationParishLookupService
             $totalMatches = count($filtered);
 
             return [
-                'parishes'      => array_slice($filtered, 0, $limit),
-                'total_matches' => $totalMatches,
-                'truncated'     => $totalMatches > $limit,
-                'min_chars'     => self::MIN_QUERY_CHARS,
+                'parishes'           => array_slice($filtered, 0, $limit),
+                'total_matches'      => $totalMatches,
+                'truncated'          => $totalMatches > $limit,
+                'min_chars'          => self::MIN_QUERY_CHARS,
+                'min_numeric_digits' => $minUeidDigits,
             ];
         }
 
@@ -520,10 +525,11 @@ class RegistrationParishLookupService
         );
 
         return [
-            'parishes'      => $topItems,
-            'total_matches' => $totalMatches,
-            'truncated'     => $totalMatches > $limit,
-            'min_chars'     => self::MIN_QUERY_CHARS,
+            'parishes'           => $topItems,
+            'total_matches'      => $totalMatches,
+            'truncated'          => $totalMatches > $limit,
+            'min_chars'          => self::MIN_QUERY_CHARS,
+            'min_numeric_digits' => $minUeidDigits,
         ];
     }
 

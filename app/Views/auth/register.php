@@ -47,6 +47,7 @@ $initialParishes = $initialParishes ?? [];
 $dioceses = $dioceses ?? [];
 $parishSearchUrl = (string) ($parishSearchUrl ?? site_url('register/parishes'));
 $minQueryChars = (int) ($minQueryChars ?? 2);
+$minNumericDigits = (int) ($minNumericDigits ?? \App\Services\RegistrationParishLookupService::MIN_NUMERIC_DIGITS);
 
 $formatDioceseLabel = static function (string $dioceseName, string $prefix): string {
     $trimmed = trim($dioceseName);
@@ -243,6 +244,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const initialSelectedParish = <?= json_encode($selectedParish, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
+        const minNumericDigits = <?= (int) $minNumericDigits ?>;
         const usStateCodes = <?= json_encode(\App\Services\RegistrationParishLookupService::stateCodes(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
         const i18n = {
@@ -259,6 +261,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             showPassword: <?= json_encode((string) lang('Auth.showPassword'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             hidePassword: <?= json_encode((string) lang('Auth.hidePassword'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         };
+
+        const hasPreloadedParishes = Array.isArray(initialParishes) && initialParishes.length > 0;
 
         let currentItems = [];
         let activeIndex = -1;
@@ -602,7 +606,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             const normQuery = normalizeText(query);
             const queryDigits = normalizeDigits(query);
             const tokens = normQuery ? normQuery.split(' ').filter(Boolean) : [];
-            const isUeidLike = /^[\d\-\s]+$/.test(query.trim()) && queryDigits.length >= (dioceseId ? 2 : 3);
+            const isUeidLike = /^[\d\-\s]+$/.test(query.trim()) && queryDigits.length >= (dioceseId ? 2 : minNumericDigits);
 
             const scored = [];
             initialParishes.forEach((item) => {
@@ -754,12 +758,16 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
 
             const digits = normalizeDigits(query);
             const isNumericOnly = query !== '' && /^[\d\-\s]+$/.test(query);
-            const minUeidDigits = dioceseId ? 2 : 3;
+            const minUeidDigits = dioceseId ? 2 : minNumericDigits;
             const isUeidLike = isNumericOnly && digits.length >= minUeidDigits;
             const normLen = normalizeText(query).length;
 
-            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
+            if (hasPreloadedParishes) {
                 cancelPendingSearch();
+                if (query === '') {
+                    filterInitialParishes(query, dioceseId);
+                    return;
+                }
                 if (!dioceseId && isNumericOnly && !isUeidLike) {
                     setStatus(i18n.typeMoreDigits, false, false);
                     return;
@@ -804,7 +812,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         }
 
         parishLookupInput.addEventListener('focus', function () {
-            if ((Array.isArray(initialParishes) && initialParishes.length > 0) || (dioceseFilter && dioceseFilter.value)) {
+            if (hasPreloadedParishes || (dioceseFilter && dioceseFilter.value)) {
                 triggerSearch(true);
             }
         });
