@@ -60,6 +60,33 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
         $this->assertArrayNotHasKey('public_token', $body['parishes'][0]);
     }
 
+    public function testRegisterViewPreloadsSearchGroupsFromLookupService(): void
+    {
+        $result = $this->get('register');
+
+        $result->assertStatus(200);
+        $html = (string) $result->getBody();
+
+        $matched = preg_match(
+            '/const initialParishes = (\[.*?\]);\s*const initialSelectedParish/s',
+            $html,
+            $matches
+        );
+        $this->assertSame(1, $matched, 'Unable to extract the preloaded parish JSON from the registration page.');
+
+        $items = json_decode($matches[1], true);
+        $this->assertIsArray($items);
+        $this->assertCount(3, $items);
+
+        $itemsById = array_column($items, null, 'id');
+        $this->assertArrayHasKey(9803, $itemsById);
+        $this->assertSame(
+            ['big spring texas tx'],
+            $itemsById[9803]['search_groups'] ?? null,
+            'The registration page must preload the same address search groups used by the lookup service.'
+        );
+    }
+
     public function testStateCodeTokenDoesNotMatchInsideUnrelatedStateName(): void
     {
         $result = $this->get('register/parishes?q=St+Johns+MA');
