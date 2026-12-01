@@ -2,6 +2,7 @@
 
 use App\Filters\ApiRateLimitFilter;
 use App\Filters\RequestMonitoringFilter;
+use App\Services\MonitoringService;
 use CodeIgniter\Database\QueryInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -83,6 +84,24 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringNotContainsString('alice@example.org', $contents);
         $this->assertStringNotContainsString('45.50', $contents);
         $this->assertStringNotContainsString('99', $contents);
+    }
+
+    public function testDefaultMonitoringServiceWritesToWritepathLogsDirectory(): void
+    {
+        $marker = 'default-path-' . bin2hex(random_bytes(8));
+        $logPath = rtrim(WRITEPATH . 'logs', '/\\') . DIRECTORY_SEPARATOR . 'monitoring-' . date('Y-m-d') . '.log';
+
+        try {
+            (new MonitoringService())->log('test.default_log_path', ['marker' => $marker]);
+
+            $this->assertFileExists($logPath);
+            $contents = file_get_contents($logPath);
+            $this->assertNotFalse($contents);
+            $this->assertStringContainsString('"event":"test.default_log_path"', (string) $contents);
+            $this->assertStringContainsString('"marker":"' . $marker . '"', (string) $contents);
+        } finally {
+            $this->removeMonitoringLogLinesContaining($logPath, $marker);
+        }
     }
 
     public function testRequestMonitoringLogsSlowRequestsAndServerErrors(): void
@@ -207,6 +226,47 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"membership":"member"', $contents);
+    }
+
+    private function removeMonitoringLogLinesContaining(string $path, string $needle): void
+    {
+        if (!is_file($path)) {
+            return;
+        }
+
+        $handle = fopen($path, 'c+');
+        if ($handle === false) {
+            return;
+        }
+
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                return;
+            }
+
+            try {
+                $contents = stream_get_contents($handle);
+                if ($contents === false || !str_contains($contents, $needle)) {
+                    return;
+                }
+
+                $lines = explode(PHP_EOL, $contents);
+                $filteredLines = array_values(array_filter(
+                    $lines,
+                    static fn (string $line): bool => !str_contains($line, $needle)
+                ));
+                $filteredContents = implode(PHP_EOL, $filteredLines);
+
+                rewind($handle);
+                ftruncate($handle, 0);
+                fwrite($handle, $filteredContents);
+                fflush($handle);
+            } finally {
+                flock($handle, LOCK_UN);
+            }
+        } finally {
+            fclose($handle);
+        }
     }
 
     private function setEnvValue(string $key, string $value): void
