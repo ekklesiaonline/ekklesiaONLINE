@@ -495,6 +495,31 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $this->assertCount(1, $body3['parishes']);
         $this->assertSame(302, $body3['parishes'][0]['id']);
 
+        $reqTwoDigit = service('request');
+        $reqTwoDigit->setMethod('get');
+        $reqTwoDigit->setGlobal('get', ['q' => '78']);
+        $ctrlTwoDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlTwoDigit->initController($reqTwoDigit, service('response'), service('logger'));
+        $bodyTwoDigit = json_decode((string) $ctrlTwoDigit->searchParishes()->getBody(), true);
+        $this->assertSame([], $bodyTwoDigit['parishes']);
+        $this->assertSame(0, $bodyTwoDigit['total_matches']);
+
+        $reqThreeDigit = service('request');
+        $reqThreeDigit->setMethod('get');
+        $reqThreeDigit->setGlobal('get', ['q' => '780']);
+        $ctrlThreeDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlThreeDigit->initController($reqThreeDigit, service('response'), service('logger'));
+        $bodyThreeDigit = json_decode((string) $ctrlThreeDigit->searchParishes()->getBody(), true);
+        $this->assertContains(302, array_column($bodyThreeDigit['parishes'], 'id'));
+
+        $reqDioceseTwoDigit = service('request');
+        $reqDioceseTwoDigit->setMethod('get');
+        $reqDioceseTwoDigit->setGlobal('get', ['q' => '78', 'diocese_id' => '31']);
+        $ctrlDioceseTwoDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlDioceseTwoDigit->initController($reqDioceseTwoDigit, service('response'), service('logger'));
+        $bodyDioceseTwoDigit = json_decode((string) $ctrlDioceseTwoDigit->searchParishes()->getBody(), true);
+        $this->assertContains(302, array_column($bodyDioceseTwoDigit['parishes'], 'id'));
+
         // 4. Diocese filter with empty query
         $req4 = service('request');
         $req4->setMethod('get');
