@@ -19,6 +19,10 @@ class RegistrationParishLookupService
     public const MAX_SEARCH_LIMIT = 25;
     public const MIN_QUERY_CHARS = 2;
     private const INDEX_CACHE_TTL_SECONDS = 300;
+    // Bump whenever the cached index shape or formatItem() output changes so a
+    // warm cache surviving a deploy never serves entries built by older code.
+    private const INDEX_CACHE_VERSION = 'v4';
+    private const ADDRESS_COLUMNS = ['street', 'city', 'state', 'county', 'zip'];
 
     private const US_STATE_TO_CODE = [
         'alabama'                  => 'al',
@@ -200,7 +204,7 @@ class RegistrationParishLookupService
         $items = [];
         foreach ($rows as $row) {
             $item = $this->formatItem($row);
-            $item['search_terms'] = $this->alternateAddressTerms($row);
+            $item['search_groups'] = $this->addressGroupTerms($row);
             $items[] = $item;
         }
 
@@ -208,24 +212,57 @@ class RegistrationParishLookupService
     }
 
     /**
-     * Normalized address fields from both groups (physical + mailing), so a
-     * parish stays searchable by fields the displayed address group omits.
+     * Normalized search text for each address group (physical, mailing), with
+     * postal aliases for recognized US state names. Groups are matched one at a
+     * time so a query never pairs, say, a physical city with a mailing ZIP. Only
+     * a blank country is borrowed from the other group.
      *
      * @param array<string, mixed> $row
+     * @return list<string>
      */
-    private function alternateAddressTerms(array $row): string
+    private function addressGroupTerms(array $row): array
     {
-        $parts = [];
-        foreach (['street', 'city', 'state', 'county', 'zip'] as $col) {
-            foreach ([$col, 'mailing_' . $col] as $key) {
-                $value = self::normalizeText((string) ($row[$key] ?? ''));
-                if ($value !== '') {
-                    $parts[$value] = true;
+        $groups = [];
+        foreach (['' => 'mailing_', 'mailing_' => ''] as $own => $other) {
+            $parts = [];
+            foreach (self::ADDRESS_COLUMNS as $col) {
+                $value = self::normalizeText((string) ($row[$own . $col] ?? ''));
+                if ($value === '') {
+                    continue;
+                }
+                $parts[$value] = true;
+                if ($col === 'state') {
+                    $code = self::stateCodeFor($value);
+                    if ($code !== '') {
+                        $parts[$code] = true;
+                    }
                 }
             }
+            if ($parts === []) {
+                continue;
+            }
+
+            $country = self::normalizeText((string) ($row[$own . 'country'] ?? ''));
+            if ($country === '') {
+                $country = self::normalizeText((string) ($row[$other . 'country'] ?? ''));
+            }
+            if ($country !== '') {
+                $parts[$country] = true;
+            }
+
+            $groups[implode(' ', array_keys($parts))] = true;
         }
 
-        return implode(' ', array_keys($parts));
+        if ($groups === []) {
+            $country = self::normalizeText((string) ($row['country'] ?? ''));
+            if ($country === '') {
+                $country = self::normalizeText((string) ($row['mailing_country'] ?? ''));
+            }
+
+            return [$country];
+        }
+
+        return array_keys($groups);
     }
 
     /**
@@ -371,7 +408,7 @@ class RegistrationParishLookupService
         $minUeidDigits = $dioceseId !== null ? 2 : 3;
         $isUeidLike = $isNumericOnly && strlen($queryDigits) >= $minUeidDigits;
 
-        $index = $this->loadSearchIndex();
+        $index = $this->loadSearchIndex($dioceseId);
 
         if ($dioceseId === null && $normalizedQuery === '') {
             if (count($index) <= self::INLINE_PRELOAD_THRESHOLD) {
@@ -408,9 +445,6 @@ class RegistrationParishLookupService
         if ($normalizedQuery === '') {
             $filtered = [];
             foreach ($index as $entry) {
-                if ($dioceseId !== null && $entry['diocese_id'] !== $dioceseId) {
-                    continue;
-                }
                 $filtered[] = $entry['item'];
             }
 
@@ -428,30 +462,36 @@ class RegistrationParishLookupService
         $scored = [];
 
         foreach ($index as $entry) {
-            if ($dioceseId !== null && $entry['diocese_id'] !== $dioceseId) {
-                continue;
-            }
-
-            $allTokensMatch = true;
-            foreach ($tokens as $token) {
-                if (! $this->matchesToken($token, $entry['full_haystack'], $entry['full_words'])) {
-                    $allTokensMatch = false;
-                    break;
-                }
-            }
-
             $ueidPartialMatch = $isUeidLike && $entry['ueid_digits'] !== '' && str_contains($entry['ueid_digits'], $queryDigits);
-            if (! $allTokensMatch && ! $ueidPartialMatch) {
-                continue;
+            $score = null;
+
+            foreach ($entry['groups'] as $group) {
+                $allTokensMatch = true;
+                foreach ($tokens as $token) {
+                    if (! $this->matchesToken($token, $group['full_haystack'], $group['full_words'])) {
+                        $allTokensMatch = false;
+                        break;
+                    }
+                }
+
+                if (! $allTokensMatch && ! $ueidPartialMatch) {
+                    continue;
+                }
+
+                $groupScore = $this->scoreMatch(
+                    $normalizedQuery,
+                    $queryDigits,
+                    $tokens,
+                    $entry,
+                    $group,
+                    $isUeidLike
+                );
+                $score = max($score ?? $groupScore, $groupScore);
             }
 
-            $score = $this->scoreMatch(
-                $normalizedQuery,
-                $queryDigits,
-                $tokens,
-                $entry,
-                $isUeidLike
-            );
+            if ($score === null) {
+                continue;
+            }
 
             $scored[] = [
                 'score' => $score,
@@ -514,9 +554,16 @@ class RegistrationParishLookupService
         return preg_replace('/\D+/', '', $value) ?? '';
     }
 
+    /**
+     * Postal code for a normalized US state name or code ("texas" or "tx" -> "tx").
+     */
     public static function stateCodeFor(string $normalizedState): string
     {
-        return self::US_STATE_TO_CODE[$normalizedState] ?? '';
+        if (isset(self::US_STATE_TO_CODE[$normalizedState])) {
+            return self::US_STATE_TO_CODE[$normalizedState];
+        }
+
+        return in_array($normalizedState, self::US_STATE_TO_CODE, true) ? $normalizedState : '';
     }
 
     /**
@@ -528,19 +575,20 @@ class RegistrationParishLookupService
     }
 
     /**
-     * Load pre-normalized search index, cached per directory fingerprint.
+     * Load pre-normalized search index, cached per directory fingerprint and
+     * diocese so diocesan searches read only that diocese's entries.
      *
      * @return list<array<string, mixed>>
      */
-    private function loadSearchIndex(): array
+    private function loadSearchIndex(?int $dioceseId = null): array
     {
-        $cacheKey = 'reg_parish_idx_v3_' . md5($this->directoryFingerprint());
+        $cacheKey = 'reg_parish_idx_' . self::INDEX_CACHE_VERSION . '_' . ($dioceseId ?? 'all') . '_' . md5($this->directoryFingerprint());
         $cached = $this->cacheGet($cacheKey);
         if (is_array($cached)) {
             return $cached;
         }
 
-        $builder = $this->baseParishBuilder();
+        $builder = $this->baseParishBuilder($dioceseId);
         $builder->orderBy('p.name', 'ASC');
         if ($this->hasHierarchyTables()) {
             $builder->orderBy('d.name', 'ASC');
@@ -554,47 +602,39 @@ class RegistrationParishLookupService
             $item = $this->formatItem($row);
 
             $normName = self::normalizeText($item['name']);
-            $normCity = self::normalizeText($item['city']);
-            $normState = self::normalizeText($item['state']);
-            $stateCode = self::stateCodeFor($normState);
-            $normCounty = self::normalizeText($item['county']);
-            $normStreet = self::normalizeText($item['street']);
-            $normZip = self::normalizeText($item['zip']);
-            $normCountry = self::normalizeText($item['country']);
-            $normDiocese = self::normalizeText($item['diocese_name']);
-            $normProvince = self::normalizeText($item['province_name']);
+            $commonGeo = array_filter([
+                self::normalizeText($item['diocese_name']),
+                self::normalizeText($item['province_name']),
+            ], static fn(string $part): bool => $part !== '');
             $ueidDigits = self::normalizeDigits($item['parish_ueid']);
 
-            $geoHaystack = trim(implode(' ', array_filter([
-                $normCity,
-                $normState,
-                $stateCode,
-                $normCounty,
-                $normStreet,
-                $normZip,
-                $normCountry,
-                $normDiocese,
-                $normProvince,
-                $this->alternateAddressTerms($row),
-            ], static fn(string $part): bool => $part !== '')));
+            $groups = [];
+            foreach ($this->addressGroupTerms($row) as $addressTerms) {
+                $geoHaystack = trim(implode(' ', array_filter(
+                    [$addressTerms, ...$commonGeo],
+                    static fn(string $part): bool => $part !== ''
+                )));
+                $fullHaystack = trim(implode(' ', array_filter(
+                    [$normName, $geoHaystack, $ueidDigits],
+                    static fn(string $part): bool => $part !== ''
+                )));
 
-            $fullHaystack = trim(implode(' ', array_filter([
-                $normName,
-                $geoHaystack,
-                $ueidDigits,
-            ], static fn(string $part): bool => $part !== '')));
+                $groups[] = [
+                    'geo_haystack'  => $geoHaystack,
+                    'geo_words'     => $this->wordSetFor($geoHaystack),
+                    'full_haystack' => $fullHaystack,
+                    'full_words'    => $this->wordSetFor($fullHaystack),
+                ];
+            }
 
             $index[] = [
-                'item'          => $item,
-                'diocese_id'    => (int) ($item['diocese_id'] ?? 0),
-                'norm_name'     => $normName,
-                'name_words'    => $this->wordSetFor($normName),
-                'geo_haystack'  => $geoHaystack,
-                'geo_words'     => $this->wordSetFor($geoHaystack),
-                'full_haystack' => $fullHaystack,
-                'full_words'    => $this->wordSetFor($fullHaystack),
-                'ueid_digits'   => $ueidDigits,
-                'state_code'    => $stateCode,
+                'item'        => $item,
+                'diocese_id'  => (int) ($item['diocese_id'] ?? 0),
+                'norm_name'   => $normName,
+                'name_words'  => $this->wordSetFor($normName),
+                'groups'      => $groups,
+                'ueid_digits' => $ueidDigits,
+                'state_code'  => self::stateCodeFor(self::normalizeText($item['state'])),
             ];
         }
 
@@ -846,19 +886,21 @@ class RegistrationParishLookupService
     /**
      * @param list<string>         $tokens
      * @param array<string, mixed> $entry
+     * @param array<string, mixed> $group
      */
     private function scoreMatch(
         string $normalizedQuery,
         string $queryDigits,
         array $tokens,
         array $entry,
+        array $group,
         bool $isUeidLike
     ): int {
         $ueidDigits = (string) $entry['ueid_digits'];
         $normName = (string) $entry['norm_name'];
         $nameWords = $entry['name_words'];
-        $geoHaystack = (string) $entry['geo_haystack'];
-        $geoWords = $entry['geo_words'];
+        $geoHaystack = (string) $group['geo_haystack'];
+        $geoWords = $group['geo_words'];
 
         if ($queryDigits !== '' && $ueidDigits !== '' && $ueidDigits === $queryDigits) {
             return 1000;

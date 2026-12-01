@@ -164,6 +164,9 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString('.list-group-item.active .text-body-secondary', $view);
         $this->assertStringContainsString('formatProvince', $view);
         $this->assertStringContainsString('cancelPendingSearch', $view);
+        $this->assertStringContainsString('i18n.typeMoreDigits', $view);
+        $this->assertStringContainsString('item.search_groups', $view);
+        $this->assertStringContainsString('function stateCodeFor', $view);
     }
 
     public function testRegisterGetRouteUsesApplicationController(): void
@@ -189,6 +192,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             'parishSearching',
             'parishNoResults',
             'parishTypeMore',
+            'parishTypeMoreDigits',
             'parishShowingTruncated',
             'parishSearchError',
             'parishRateLimited',
