@@ -15,6 +15,22 @@ use Config\Database;
  */
 final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
 {
+    private const PROVINCE_PRIMARY_PERMISSIONS = [
+        'province.primary',
+        'province.admin.create',
+        'province.admin.update',
+        'province.admin.delete',
+        'province.admin.reset_password',
+    ];
+
+    private const DIOCESE_PRIMARY_PERMISSIONS = [
+        'diocese.primary',
+        'diocese.admin.create',
+        'diocese.admin.update',
+        'diocese.admin.delete',
+        'diocese.admin.reset_password',
+    ];
+
     private ?BaseConnection $connA = null;
     private ?BaseConnection $connB = null;
 
@@ -70,17 +86,7 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $transferModel = new ProvinceAdminPrimaryModel($connB);
         $this->assertTrue($transferModel->setPrimary($provinceOneId, $replacementUserId, null));
 
-        $primaryPermissions = [
-            'province.primary',
-            'province.admin.create',
-            'province.admin.update',
-            'province.admin.delete',
-            'province.admin.reset_password',
-        ];
-        foreach ($primaryPermissions as $permission) {
-            $this->assertSame(0, $connA->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', $permission)->countAllResults());
-            $this->assertSame(1, $connA->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', $permission)->countAllResults());
-        }
+        $this->assertPrimaryPermissionsTransferred($connA, self::PROVINCE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
 
         $connA->transStart();
         $cleared = (new SystemAdminUserService($connA))
@@ -190,14 +196,7 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
                 $replacementUserId,
                 (int) ($connC->table('province_admin_primary')->where('province_id', $provinceOneId)->get()->getRowArray()['user_id'] ?? 0)
             );
-            $this->assertSame(
-                0,
-                $connC->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', 'province.primary')->countAllResults()
-            );
-            $this->assertSame(
-                1,
-                $connC->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', 'province.primary')->countAllResults()
-            );
+            $this->assertPrimaryPermissionsTransferred($connC, self::PROVINCE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
         } finally {
             $connC->close();
         }
@@ -210,6 +209,7 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
 
         $transferModel = new DioceseAdminPrimaryModel($connB);
         $this->assertTrue($transferModel->setPrimary($dioceseOneId, $replacementUserId, null));
+        $this->assertPrimaryPermissionsTransferred($connA, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
 
         $connA->transStart();
         $cleared = (new SystemAdminUserService($connA))
@@ -222,17 +222,17 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
             $replacementUserId,
             (int) ($connA->table('diocese_admin_primary')->where('diocese_id', $dioceseOneId)->get()->getRowArray()['user_id'] ?? 0)
         );
+        $this->assertPrimaryPermissionsTransferred($connA, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+    }
 
-        $diocesePermissions = [
-            'diocese.primary',
-            'diocese.admin.create',
-            'diocese.admin.update',
-            'diocese.admin.delete',
-            'diocese.admin.reset_password',
-        ];
-        foreach ($diocesePermissions as $permission) {
-            $this->assertSame(0, $connA->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', $permission)->countAllResults());
-            $this->assertSame(1, $connA->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', $permission)->countAllResults());
+    /**
+     * @param list<string> $permissions
+     */
+    private function assertPrimaryPermissionsTransferred(BaseConnection $db, array $permissions, int $oldUserId, int $replacementUserId): void
+    {
+        foreach ($permissions as $permission) {
+            $this->assertSame(0, $db->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', $permission)->countAllResults());
+            $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', $permission)->countAllResults());
         }
     }
 
@@ -292,11 +292,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        $db->table('auth_permissions_users')->insert([
-            'user_id' => $userIds[0],
-            'permission' => 'province.primary',
-            'created_at' => $now,
-        ]);
+        foreach (self::PROVINCE_PRIMARY_PERMISSIONS as $permission) {
+            $db->table('auth_permissions_users')->insert([
+                'user_id' => $userIds[0],
+                'permission' => $permission,
+                'created_at' => $now,
+            ]);
+        }
 
         return [$provinceIds[0], $provinceIds[1], $userIds[0], $userIds[1]];
     }
@@ -349,11 +351,13 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        $db->table('auth_permissions_users')->insert([
-            'user_id' => $userIds[0],
-            'permission' => 'diocese.primary',
-            'created_at' => $now,
-        ]);
+        foreach (self::DIOCESE_PRIMARY_PERMISSIONS as $permission) {
+            $db->table('auth_permissions_users')->insert([
+                'user_id' => $userIds[0],
+                'permission' => $permission,
+                'created_at' => $now,
+            ]);
+        }
 
         return [$dioceseIds[0], $dioceseIds[1], $userIds[0], $userIds[1]];
     }
