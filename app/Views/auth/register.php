@@ -752,17 +752,21 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             const dioceseId = dioceseFilter ? dioceseFilter.value : '';
             lastSearchQuery = query;
 
-            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
-                cancelPendingSearch();
-                filterInitialParishes(query, dioceseId);
-                return;
-            }
-
             const digits = normalizeDigits(query);
             const isNumericOnly = query !== '' && /^[\d\-\s]+$/.test(query);
             const minUeidDigits = dioceseId ? 2 : 3;
             const isUeidLike = isNumericOnly && digits.length >= minUeidDigits;
             const normLen = normalizeText(query).length;
+
+            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
+                cancelPendingSearch();
+                if (!dioceseId && isNumericOnly && !isUeidLike) {
+                    setStatus(i18n.typeMoreDigits, false, false);
+                    return;
+                }
+                filterInitialParishes(query, dioceseId);
+                return;
+            }
 
             if (!dioceseId && !isUeidLike && (isNumericOnly || normLen < minQueryChars)) {
                 cancelPendingSearch();

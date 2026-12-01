@@ -873,6 +873,15 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         // Diocese-scoped searches only see that diocese.
         $this->assertSame([9805, 9803], $ids($service->search('Church', 9802)));
 
+        // Unknown diocese IDs from public input never leave a cached empty index.
+        Services::cache()->clean();
+        $this->assertSame([], $ids($service->search('Church', 987654)));
+        $cachedKeys = array_keys((array) Services::cache()->getCacheInfo());
+        $this->assertSame([], preg_grep('/^reg_parish_idx_.*_987654_/', $cachedKeys));
+        $service->search('Church', 9802);
+        $cachedKeys = array_keys((array) Services::cache()->getCacheInfo());
+        $this->assertCount(1, preg_grep('/^reg_parish_idx_.*_9802_/', $cachedKeys));
+
         // Preloaded browser data carries the same per-group search terms.
         $groupTerms = new \ReflectionMethod($service, 'addressGroupTerms');
         $rows = array_column(

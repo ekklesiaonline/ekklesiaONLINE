@@ -638,7 +638,11 @@ class RegistrationParishLookupService
             ];
         }
 
-        $this->cacheSave($cacheKey, $index, self::INDEX_CACHE_TTL_SECONDS);
+        // Diocese IDs come from public input; never cache an empty scoped index so
+        // unknown IDs cannot fill the cache.
+        if ($index !== [] || $dioceseId === null) {
+            $this->cacheSave($cacheKey, $index, self::INDEX_CACHE_TTL_SECONDS);
+        }
 
         return $index;
     }
