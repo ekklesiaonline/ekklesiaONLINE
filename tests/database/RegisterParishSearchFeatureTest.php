@@ -74,7 +74,7 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
         $scoped->assertStatus(200);
         $scopedBody = json_decode($scoped->getJSON(), true);
 
-        $this->assertSame(RegistrationParishLookupService::MIN_NUMERIC_DIGITS, $scopedBody['min_numeric_digits']);
+        $this->assertSame(2, $scopedBody['min_numeric_digits']);
         $this->assertSame([9802], array_column($scopedBody['parishes'], 'id'));
     }
 

@@ -459,7 +459,7 @@ class RegistrationParishLookupService
                 'total_matches'      => $totalMatches,
                 'truncated'          => $totalMatches > $limit,
                 'min_chars'          => self::MIN_QUERY_CHARS,
-                'min_numeric_digits' => self::MIN_NUMERIC_DIGITS,
+                'min_numeric_digits' => $minUeidDigits,
             ];
         }
 
@@ -529,7 +529,7 @@ class RegistrationParishLookupService
             'total_matches'      => $totalMatches,
             'truncated'          => $totalMatches > $limit,
             'min_chars'          => self::MIN_QUERY_CHARS,
-            'min_numeric_digits' => self::MIN_NUMERIC_DIGITS,
+            'min_numeric_digits' => $minUeidDigits,
         ];
     }
 
