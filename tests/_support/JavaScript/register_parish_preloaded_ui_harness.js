@@ -224,7 +224,9 @@ document.body.appendChild(parishSearchArea);
 document.body.appendChild(selectedParishCard);
 document.body.appendChild(form);
 
-__REGISTRATION_SCRIPT__
+if (typeof window.__REGISTRATION_SCRIPT__ === 'function') {
+    window.__REGISTRATION_SCRIPT__();
+}
 
 function visible(element) {
     return !element.classList.contains('d-none');
