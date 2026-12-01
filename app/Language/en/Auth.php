@@ -120,7 +120,7 @@ return [
     'parishSearching'         => 'Searching parishes…',
     'parishNoResults'         => 'No matching parishes found. Try another spelling, city, state, or diocese.',
     'parishTypeMore'          => 'Type at least 2 characters to search, or choose a diocese above.',
-    'parishTypeMoreNumeric'   => 'Type at least 3 digits for a numeric or UEID search, or choose a diocese above.',
+    'parishTypeMoreDigits'    => 'Type at least 3 digits for a numeric or UEID search, or choose a diocese above.',
     'parishShowingTruncated'  => 'Showing {shown} of {total} matches — add your city, state, or diocese to narrow results.',
     'parishSearchError'       => 'Could not load parishes right now. Please try again.',
     'parishRateLimited'       => 'Too many searches. Please wait a moment and try again.',

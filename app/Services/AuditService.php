@@ -141,7 +141,7 @@ class AuditService
             return $value;
         }
 
-        $sanitized = $this->monitoring->sanitizeContext(['payload' => $value]);
+        $sanitized = $this->monitoring->sanitizeKeyBasedContext(['payload' => $value]);
 
         return $sanitized['payload'] ?? null;
     }

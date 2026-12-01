@@ -11,12 +11,15 @@ use CodeIgniter\Shield\Auth;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
  */
 final class MonitoringBehaviorTest extends CIUnitTestCase
 {
+    use IsolatedMonitoringLogs;
+
     private array $originalEnv = [];
 
     protected function setUp(): void
@@ -28,8 +31,8 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.slowQueryMs', '100');
         $this->setEnvValue('monitoring.slowRequestMs', '800');
 
-        $this->cleanupMonitoringLog();
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
 
         $auth = new class(config('Auth')) extends Auth {
             public function setAuthenticator(?string $alias = null): self
@@ -83,6 +86,14 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringNotContainsString('99', $contents);
     }
 
+    public function testDefaultMonitoringServiceUsesWritepathLogsDirectory(): void
+    {
+        $service = new MonitoringService();
+        $property = new \ReflectionProperty(MonitoringService::class, 'fileLogDirectory');
+
+        $this->assertSame(rtrim(WRITEPATH . 'logs', '/\\'), $property->getValue($service));
+    }
+
     public function testRequestMonitoringLogsSlowRequestsAndServerErrors(): void
     {
         $filter = new RequestMonitoringFilter();
@@ -110,6 +121,62 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"status":503', $contents);
         $this->assertStringContainsString('"path":"/follow-up/tasks"', $contents);
         $this->assertStringContainsString('"method":"POST"', $contents);
+        $this->assertStringNotContainsString('127.0.0.1', $contents);
+    }
+
+    public function testStructuredLogRedactsIpKeysWithoutOvermatchingNonSensitiveKeys(): void
+    {
+        service('monitoring')->log('test.redaction', [
+            'ip' => '192.0.2.44',
+            'client_ip' => '2001:db8::10',
+            'nested' => [
+                'remote_ip' => '198.51.100.23',
+            ],
+            'leadership' => 'rector',
+            'parish_id' => 42,
+        ]);
+
+        $contents = $this->readMonitoringLog();
+
+        $this->assertStringNotContainsString('192.0.2.44', $contents);
+        $this->assertStringNotContainsString('2001:db8::10', $contents);
+        $this->assertStringNotContainsString('198.51.100.23', $contents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"remote_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"leadership":"rector"', $contents);
+        $this->assertStringContainsString('"parish_id":42', $contents);
+    }
+
+    public function testMonitoringLogRedactsIpAddressesInStructuredPayloads(): void
+    {
+        service('monitoring')->log('rate_limit.exceeded', [
+            'path' => '/register/parishes',
+            'method' => 'GET',
+            'ip' => '203.0.113.10',
+            'clientIp' => 'client-unresolved',
+            'meta' => [
+                'ip_address' => '198.51.100.20',
+                'x_forwarded_for' => '203.0.113.10, 198.51.100.20',
+                'literal_ipv6' => '2001:db8::10',
+                'fingerprint' => '192.0.2.55',
+                'status' => 'throttled',
+            ],
+        ], 'warning');
+
+        $contents = $this->readMonitoringLog();
+
+        foreach (['203.0.113.10', '2001:db8::10', '198.51.100.20', '192.0.2.55'] as $ipAddress) {
+            $this->assertStringNotContainsString($ipAddress, $contents);
+        }
+
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"clientIp":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"ip_address":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"x_forwarded_for":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"literal_ipv6":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"fingerprint":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"status":"throttled"', $contents);
     }
 
     public function testRateLimitMonitoringRedactsClientIp(): void
@@ -126,10 +193,14 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $request->method('getUri')->willReturn(new URI('https://example.test/custom-write'));
         $request->method('getIPAddress')->willReturn($clientIp);
 
-        $this->assertNull($filter->before($request));
-        $rateLimited = $filter->before($request);
+        $firstResult = $filter->before($request);
+        $this->assertNull($firstResult);
 
-        $this->assertSame(429, $rateLimited?->getStatusCode());
+        $rateLimited = $filter->before($request);
+        if (!$rateLimited instanceof ResponseInterface) {
+            $this->fail('Expected the second request to be rate limited.');
+        }
+        $this->assertSame(429, $rateLimited->getStatusCode());
 
         $contents = $this->readMonitoringLog();
 
@@ -145,30 +216,6 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"membership":"member"', $contents);
-    }
-
-    private function monitoringLogPath(): string
-    {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
-    }
-
-    private function cleanupMonitoringLog(): void
-    {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function readMonitoringLog(): string
-    {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
-
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
-
-        return (string) $contents;
     }
 
     private function setEnvValue(string $key, string $value): void

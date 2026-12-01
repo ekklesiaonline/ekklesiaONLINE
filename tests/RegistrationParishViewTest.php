@@ -6,6 +6,7 @@ namespace Tests;
 
 use App\Controllers\Auth\RegisterController;
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\Services;
 use ReflectionMethod;
 
 final class RegistrationParishViewTest extends CIUnitTestCase
@@ -23,6 +24,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => 'Massachusetts',
                 'county'        => 'Middlesex',
                 'zip'           => '01852',
+                'country'       => 'United States',
                 'diocese_id'    => '10',
                 'diocese_name'  => 'Massachusetts',
                 'province_name' => 'Province I',
@@ -36,6 +38,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Peravia',
                 'zip'           => '',
+                'country'       => 'Dominican Republic',
                 'diocese_id'    => '12',
                 'diocese_name'  => 'Dominican Republic',
                 'province_name' => 'Province IX',
@@ -49,9 +52,29 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Tortola',
                 'zip'           => '',
+                'country'       => '',
                 'diocese_id'    => '15',
                 'diocese_name'  => 'Virgin Islands',
                 'province_name' => 'Province II',
+            ],
+            [
+                'id'             => '45',
+                'name'           => 'Cathedral of the Holy Trinity',
+                'parish_ueid'    => '7762-9483',
+                'street'         => '',
+                'city'           => '',
+                'state'          => '',
+                'county'         => '',
+                'zip'            => '',
+                'mailing_street' => '23 Avenue George V',
+                'mailing_city'   => 'Paris',
+                'mailing_state'  => '',
+                'mailing_county' => '',
+                'mailing_zip'    => '75008',
+                'country'        => 'France',
+                'diocese_id'     => '16',
+                'diocese_name'   => 'Convocation of Episcopal Churches in Europe',
+                'province_name'  => 'Province II',
             ],
         ]);
 
@@ -65,6 +88,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => 'Massachusetts',
                 'county'        => 'Middlesex',
                 'zip'           => '01852',
+                'country'       => 'United States',
                 'diocese_id'    => 10,
                 'diocese_name'  => 'Massachusetts',
                 'province_name' => 'Province I',
@@ -81,6 +105,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Peravia',
                 'zip'           => '',
+                'country'       => 'Dominican Republic',
                 'diocese_id'    => 12,
                 'diocese_name'  => 'Dominican Republic',
                 'province_name' => 'Province IX',
@@ -97,6 +122,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'state'         => '',
                 'county'        => 'Tortola',
                 'zip'           => '',
+                'country'       => '',
                 'diocese_id'    => 15,
                 'diocese_name'  => 'Virgin Islands',
                 'province_name' => 'Province II',
@@ -104,10 +130,27 @@ final class RegistrationParishViewTest extends CIUnitTestCase
                 'address_line'  => 'Tortola',
                 'label'         => "St Paul's Episcopal Church — Tortola (Virgin Islands)",
             ],
+            [
+                'id'            => 45,
+                'name'          => 'Cathedral of the Holy Trinity',
+                'parish_ueid'   => '7762-9483',
+                'street'        => '23 Avenue George V',
+                'city'          => 'Paris',
+                'state'         => '',
+                'county'        => '',
+                'zip'           => '75008',
+                'country'       => 'France',
+                'diocese_id'    => 16,
+                'diocese_name'  => 'Convocation of Episcopal Churches in Europe',
+                'province_name' => 'Province II',
+                'location'      => 'Paris, France',
+                'address_line'  => '23 Avenue George V, Paris, France 75008',
+                'label'         => 'Cathedral of the Holy Trinity — Paris, France (Convocation of Episcopal Churches in Europe)',
+            ],
         ], $items);
     }
 
-    public function testRegistrationViewContainsNoDatabaseQuery(): void
+    public function testRegistrationViewContainsNoDatabaseQueryAndUsesAccessibleCombobox(): void
     {
         $view = file_get_contents(APPPATH . 'Views/auth/register.php');
 
@@ -117,6 +160,14 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString('$selectedParish', $view);
         $this->assertStringContainsString('$parishSearchUrl', $view);
         $this->assertStringContainsString('role="combobox"', $view);
+        $this->assertStringContainsString('role="status"', $view);
+        $this->assertStringContainsString('aria-live="polite"', $view);
+        $this->assertStringContainsString('.list-group-item.active .text-body-secondary', $view);
+        $this->assertStringContainsString('formatProvince', $view);
+        $this->assertStringContainsString('cancelPendingSearch', $view);
+        $this->assertStringContainsString('i18n.typeMoreDigits', $view);
+        $this->assertStringContainsString('item.search_groups', $view);
+        $this->assertStringContainsString('function stateCodeFor', $view);
     }
 
     public function testRegisterGetRouteUsesApplicationController(): void
@@ -128,49 +179,81 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString("App\\\\Controllers\\\\Auth\\\\RegisterController::searchParishes", $routes);
     }
 
-    public function testChangeButtonIsExcludedFromOutsideClickDropdownClose(): void
+    public function testBlankFocusAndChangeRenderPreloadedParishes(): void
     {
-        $view = file_get_contents(APPPATH . 'Views/auth/register.php');
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required to exercise the registration UI JavaScript.');
+        }
 
-        $this->assertIsString($view);
-        $this->assertMatchesRegularExpression(
-            "/document\\.addEventListener\\('click',\\s*function\\s*\\(event\\)\\s*\\{\\s*if\\s*\\(changeParishBtn\\s*&&\\s*changeParishBtn\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*return;\\s*\\}\\s*if\\s*\\(!parishSearchArea\\.contains\\(event\\.target\\)\\s*\\)\\s*\\{\\s*closeListbox\\(\\);\\s*\\}/s",
-            $view
-        );
-    }
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        if ($node === '') {
+            $this->markTestSkipped('node is required to exercise the registration UI JavaScript.');
+        }
 
-    public function testBlankFocusAndChangeFlowsRenderPreloadedParishesBeforeMinimumGate(): void
-    {
-        $view = file_get_contents(APPPATH . 'Views/auth/register.php');
+        $items = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $name = 'St Test ' . $i;
+            $items[] = [
+                'id'            => $i,
+                'name'          => $name,
+                'parish_ueid'   => '1000-000' . $i,
+                'street'        => '',
+                'city'          => 'Lowell',
+                'state'         => 'Massachusetts',
+                'county'        => '',
+                'zip'           => '',
+                'country'       => '',
+                'diocese_id'    => 1,
+                'diocese_name'  => 'Massachusetts',
+                'province_name' => 'Province I',
+                'location'      => 'Lowell, Massachusetts',
+                'address_line'  => 'Lowell, Massachusetts',
+                'label'         => $name . ' — Lowell, Massachusetts (Massachusetts)',
+                'search_groups' => ['lowell massachusetts ma'],
+            ];
+        }
 
-        $this->assertIsString($view);
-        $this->assertStringContainsString(
-            'const hasInitialParishes = Array.isArray(initialParishes) && initialParishes.length > 0;',
-            $view
-        );
+        $routes = Services::routes();
+        $routes->get('register', 'App\\Controllers\\Auth\\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\\Controllers\\Auth\\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\\Shield\\Controllers\\LoginController::loginView', ['as' => 'login']);
 
-        $blankPreloadedBranch = strpos($view, "if (query === '' && hasInitialParishes) {");
-        $numericMinimum = strpos($view, 'digits.length < minNumericDigits');
-        $minimumGuard = strpos($view, 'if (!dioceseId && belowMinimum)');
+        $html = view(config('Auth')->views['register'], [
+            'selectedParish'  => null,
+            'initialParishes' => $items,
+            'dioceses'        => [],
+            'parishSearchUrl' => 'http://example.com/register/parishes',
+            'minQueryChars'   => 2,
+        ]);
 
-        $this->assertNotFalse($blankPreloadedBranch);
-        $this->assertNotFalse($numericMinimum);
-        $this->assertNotFalse($minimumGuard);
-        $this->assertLessThan($minimumGuard, $blankPreloadedBranch);
-        $this->assertLessThan($minimumGuard, $numericMinimum);
+        $registrationScript = $this->extractInlineScriptContaining($html, 'function triggerSearch');
+        $this->assertNotSame('', $registrationScript, 'Unable to extract the registration parish lookup script.');
 
-        $this->assertMatchesRegularExpression(
-            "/parishLookupInput\\.addEventListener\\('focus',\\s*function\\s*\\(\\)\\s*\\{\\s*if\\s*\\(hasInitialParishes\\s*\\|\\|\\s*\\(dioceseFilter\\s*&&\\s*dioceseFilter\\.value\\)\\)\\s*\\{\\s*triggerSearch\\(true\\);/s",
-            $view
-        );
-        $this->assertMatchesRegularExpression(
-            "/changeParishBtn\\.addEventListener\\('click',\\s*function\\s*\\(\\)\\s*\\{\\s*clearSelection\\(true\\);/s",
-            $view
-        );
-        $this->assertMatchesRegularExpression(
-            "/function clearSelection\\(focusSearch\\)\\s*\\{.*?parishLookupInput\\.value = '';.*?if\\s*\\(focusSearch\\)\\s*\\{\\s*parishLookupInput\\.focus\\(\\);\\s*triggerSearch\\(true\\);/s",
-            $view
-        );
+        $harness = file_get_contents(ROOTPATH . 'tests/_support/JavaScript/register_parish_preloaded_ui_harness.js');
+        $this->assertIsString($harness);
+        $registrationScript = '(function () {' . $registrationScript . "\n})";
+        $harness = str_replace('__REGISTRATION_SCRIPT__', $registrationScript, $harness);
+        $this->assertStringNotContainsString('__REGISTRATION_SCRIPT__', $harness);
+
+        $scriptPath = tempnam(sys_get_temp_dir(), 'register-parish-ui-');
+        $this->assertIsString($scriptPath);
+        file_put_contents($scriptPath, $harness);
+
+        try {
+            $output = [];
+            $exitCode = 1;
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($scriptPath) . ' 2>&1', $output, $exitCode);
+        } finally {
+            @unlink($scriptPath);
+        }
+
+        $this->assertSame(0, $exitCode, implode("\n", $output));
+        $lastLine = $output === [] ? '' : (string) end($output);
+        $result = json_decode($lastLine, true);
+        $this->assertIsArray($result);
+        $this->assertSame(8, $result['focusOptions'] ?? null);
+        $this->assertSame(8, $result['changeOptions'] ?? null);
+        $this->assertNotSame('', (string) ($result['numericStatus'] ?? ''));
     }
 
     public function testRegisterParishLocalizationKeysExistInAllSupportedLocales(): void
@@ -187,7 +270,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             'parishSearching',
             'parishNoResults',
             'parishTypeMore',
-            'parishTypeMoreNumeric',
+            'parishTypeMoreDigits',
             'parishShowingTruncated',
             'parishSearchError',
             'parishRateLimited',
@@ -222,5 +305,18 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             preg_match($pattern, $filtersSource, $matches);
             $this->assertStringContainsString("'register/parishes'", $matches[1], "{$filterName} must exempt register/parishes");
         }
+    }
+
+    private function extractInlineScriptContaining(string $html, string $needle): string
+    {
+        preg_match_all('/<script[^>]*>(.*?)<\/script>/s', $html, $matches);
+
+        foreach ($matches[1] as $script) {
+            if (str_contains($script, $needle)) {
+                return $script;
+            }
+        }
+
+        return '';
     }
 }
