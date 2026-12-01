@@ -231,6 +231,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
 
         $harness = file_get_contents(ROOTPATH . 'tests/_support/JavaScript/register_parish_preloaded_ui_harness.js');
         $this->assertIsString($harness);
+        $registrationScript = 'function () {' . $registrationScript . "\n}";
         $harness = str_replace('__REGISTRATION_SCRIPT__', $registrationScript, $harness);
         $this->assertStringNotContainsString('__REGISTRATION_SCRIPT__', $harness);
 
