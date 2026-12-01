@@ -15,10 +15,17 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     protected $migrate = true;
     protected $refresh = true;
 
+    private array $originalEnv = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         helper('auth');
+        $this->setEnvValue('monitoring.enabled', 'true');
+        $this->setEnvValue('monitoring.fileLogEnabled', 'true');
+        $this->setEnvValue('security.registerParishSearchRateLimitPerWindow', '60');
+        $this->setEnvValue('security.registerParishSearchRateLimitWindowSeconds', '60');
+        $this->cleanupMonitoringLog();
         Services::reset(true);
         Services::cache()->clean();
         $this->ensureUsersTable();
@@ -29,6 +36,8 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         Services::cache()->clean();
+        $this->cleanupMonitoringLog();
+        $this->restoreEnv();
         Services::reset(true);
         parent::tearDown();
     }
@@ -630,7 +639,12 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
     public function testSearchParishesEnforcesRateLimitAndDisabledRegistration(): void
     {
+        $clientIp = '2001:db8::99';
+        $server = $_SERVER;
+        $server['REMOTE_ADDR'] = $clientIp;
+
         $request = service('request');
+        $request->setGlobal('server', $server);
         $request->setMethod('get');
         $request->setGlobal('get', ['q' => 'Saint']);
 
@@ -647,6 +661,15 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $this->assertFalse($rateBody['success']);
         $this->assertSame('RATE_LIMITED', $rateBody['error']['code']);
 
+        $monitorContents = $this->readMonitoringLog();
+        $this->assertStringContainsString('"event":"rate_limit.exceeded"', $monitorContents);
+        $this->assertStringContainsString('"path":"/register/parishes"', $monitorContents);
+        $this->assertStringContainsString('"method":"GET"', $monitorContents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $monitorContents);
+        $this->assertStringContainsString('"limit":60', $monitorContents);
+        $this->assertStringContainsString('"window_seconds":60', $monitorContents);
+        $this->assertStringNotContainsString($clientIp, $monitorContents);
+
         Services::cache()->clean();
         setting('Auth.allowRegistration', false);
 
@@ -661,6 +684,57 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
             $this->assertSame('REGISTRATION_DISABLED', $disabledBody['error']['code']);
         } finally {
             setting('Auth.allowRegistration', true);
+        }
+    }
+
+    private function monitoringLogPath(): string
+    {
+        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
+    }
+
+    private function cleanupMonitoringLog(): void
+    {
+        $path = $this->monitoringLogPath();
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+
+    private function readMonitoringLog(): string
+    {
+        $path = $this->monitoringLogPath();
+        $this->assertFileExists($path);
+
+        $contents = file_get_contents($path);
+        $this->assertNotFalse($contents);
+
+        return (string) $contents;
+    }
+
+    private function setEnvValue(string $key, string $value): void
+    {
+        if (!array_key_exists($key, $this->originalEnv)) {
+            $current = getenv($key);
+            $this->originalEnv[$key] = $current === false ? null : $current;
+        }
+
+        putenv($key . '=' . $value);
+        $_ENV[$key] = $value;
+        $_SERVER[$key] = $value;
+    }
+
+    private function restoreEnv(): void
+    {
+        foreach ($this->originalEnv as $key => $value) {
+            if ($value === null) {
+                putenv($key);
+                unset($_ENV[$key], $_SERVER[$key]);
+                continue;
+            }
+
+            putenv($key . '=' . $value);
+            $_ENV[$key] = $value;
+            $_SERVER[$key] = $value;
         }
     }
 

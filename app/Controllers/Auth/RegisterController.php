@@ -168,6 +168,8 @@ class RegisterController extends ShieldRegisterController
         $attempts = (int) ($cache->get($key) ?? 0);
 
         if ($attempts >= $maxAttempts) {
+            $this->logSearchRateLimitExceeded($maxAttempts, $windowSeconds);
+
             $message = (string) lang('Auth.parishRateLimited');
 
             return $this->response
@@ -200,5 +202,20 @@ class RegisterController extends ShieldRegisterController
         }
 
         return null;
+    }
+
+    private function logSearchRateLimitExceeded(int $maxAttempts, int $windowSeconds): void
+    {
+        try {
+            service('monitoring')->log('rate_limit.exceeded', [
+                'path' => '/register/parishes',
+                'method' => strtoupper((string) $this->request->getMethod()),
+                'ip' => (string) $this->request->getIPAddress(),
+                'limit' => $maxAttempts,
+                'window_seconds' => $windowSeconds,
+            ], 'warning');
+        } catch (\Throwable) {
+            return;
+        }
     }
 }
