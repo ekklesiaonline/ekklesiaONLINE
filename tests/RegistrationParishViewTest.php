@@ -179,6 +179,103 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString("App\\\\Controllers\\\\Auth\\\\RegisterController::searchParishes", $routes);
     }
 
+    public function testPreloadedParishFilterHandlesStateCodeLikeNamePrefixes(): void
+    {
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required to exercise the preloaded JavaScript filter.');
+        }
+
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        if ($node === '') {
+            $this->markTestSkipped('node is required to exercise the preloaded JavaScript filter.');
+        }
+
+        $view = file_get_contents(APPPATH . 'Views/auth/register.php');
+        $this->assertIsString($view);
+
+        $blocks = [];
+        foreach ([
+            'normalizeText'   => 'function normalizeText(text)',
+            'stateCodeFor'    => 'function stateCodeFor(normalizedState)',
+            'normalizeDigits' => 'function normalizeDigits(text)',
+            'filter'          => 'function filterInitialParishes(query, dioceseId)',
+        ] as $key => $needle) {
+            $blocks[$key] = $this->extractJavaScriptBlock($view, $needle);
+            $this->assertNotSame('', $blocks[$key], "Unable to extract {$needle}");
+        }
+
+        $items = [
+            [
+                'id'            => 1,
+                'name'          => 'St Johns Episcopal Church',
+                'parish_ueid'   => '4004-4174',
+                'city'          => 'Lowell',
+                'state'         => 'Massachusetts',
+                'diocese_id'    => 10,
+                'diocese_name'  => 'Massachusetts',
+                'province_name' => 'Province I',
+                'search_groups' => $this->addressGroupTerms(['city' => 'Lowell', 'state' => 'Massachusetts']),
+            ],
+            [
+                'id'            => 2,
+                'name'          => 'St Johns Episcopal Church',
+                'parish_ueid'   => '3050-0001',
+                'city'          => 'Montgomery',
+                'state'         => 'Alabama',
+                'diocese_id'    => 11,
+                'diocese_name'  => 'Alabama',
+                'province_name' => 'Province IV',
+                'search_groups' => $this->addressGroupTerms(['city' => 'Montgomery', 'state' => 'Alabama']),
+            ],
+            [
+                'id'            => 3,
+                'name'          => 'St Mary the Virgin Episcopal Church',
+                'parish_ueid'   => '7725-1100',
+                'city'          => 'Big Spring',
+                'state'         => 'Texas',
+                'diocese_id'    => 12,
+                'diocese_name'  => 'Texas',
+                'province_name' => 'Province VII',
+                'search_groups' => $this->addressGroupTerms(['city' => 'Big Spring', 'state' => 'Texas']),
+            ],
+        ];
+
+        $script = implode("\n", [
+            'const usStateCodes = ' . json_encode(\App\Services\RegistrationParishLookupService::stateCodes()) . ';',
+            'const usStateCodeSet = new Set(Object.values(usStateCodes));',
+            $blocks['normalizeText'],
+            $blocks['stateCodeFor'],
+            $blocks['normalizeDigits'],
+            'const initialParishes = ' . json_encode($items) . ';',
+            'let rendered = null;',
+            'function renderResults(parishes, totalMatches, truncated) { rendered = { parishes, totalMatches, truncated }; }',
+            $blocks['filter'],
+            'filterInitialParishes("St Johns MA", "");',
+            'const stateIds = rendered.parishes.map((item) => item.id);',
+            'filterInitialParishes("St Ma Big Spring", "");',
+            'const maryPrefixIds = rendered.parishes.map((item) => item.id);',
+            'console.log(JSON.stringify({ stateIds, maryPrefixIds }));',
+        ]);
+
+        $scriptPath = tempnam(sys_get_temp_dir(), 'register-filter-');
+        $this->assertIsString($scriptPath);
+        file_put_contents($scriptPath, $script);
+
+        try {
+            $output = [];
+            $exitCode = 1;
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($scriptPath) . ' 2>&1', $output, $exitCode);
+        } finally {
+            @unlink($scriptPath);
+        }
+
+        $this->assertSame(0, $exitCode, implode("\n", $output));
+        $result = json_decode((string) end($output), true);
+        $this->assertIsArray($result);
+        $this->assertSame([1], $result['stateIds']);
+        $this->assertSame([3], $result['maryPrefixIds']);
+    }
+
     public function testBlankFocusAndChangeRenderPreloadedParishes(): void
     {
         if (! function_exists('shell_exec') || ! function_exists('exec')) {
@@ -305,6 +402,50 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             preg_match($pattern, $filtersSource, $matches);
             $this->assertStringContainsString("'register/parishes'", $matches[1], "{$filterName} must exempt register/parishes");
         }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return list<string>
+     */
+    private function addressGroupTerms(array $row): array
+    {
+        $reflection = new \ReflectionClass(\App\Services\RegistrationParishLookupService::class);
+        $service = $reflection->newInstanceWithoutConstructor();
+        $method = $reflection->getMethod('addressGroupTerms');
+
+        $groups = $method->invoke($service, $row);
+        $this->assertIsArray($groups);
+
+        return $groups;
+    }
+
+    private function extractJavaScriptBlock(string $source, string $needle): string
+    {
+        $start = strpos($source, $needle);
+        if ($start === false) {
+            return '';
+        }
+
+        $open = strpos($source, '{', $start);
+        if ($open === false) {
+            return '';
+        }
+
+        $depth = 0;
+        $length = strlen($source);
+        for ($i = $open; $i < $length; $i++) {
+            if ($source[$i] === '{') {
+                $depth++;
+            } elseif ($source[$i] === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    return substr($source, $start, $i - $start + 1);
+                }
+            }
+        }
+
+        return '';
     }
 
     private function extractInlineScriptContaining(string $html, string $needle): string
