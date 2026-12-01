@@ -4,6 +4,7 @@ use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
@@ -11,15 +12,23 @@ use Config\Services;
 final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use IsolatedMonitoringLogs;
 
     protected $migrate = true;
     protected $refresh = true;
+
+    private array $originalEnv = [];
 
     protected function setUp(): void
     {
         parent::setUp();
         helper('auth');
+        $this->setEnvValue('monitoring.enabled', 'true');
+        $this->setEnvValue('monitoring.fileLogEnabled', 'true');
+        $this->setEnvValue('security.registerParishSearchRateLimitPerWindow', '60');
+        $this->setEnvValue('security.registerParishSearchRateLimitWindowSeconds', '60');
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
         Services::cache()->clean();
         $this->ensureUsersTable();
         $this->ensureParishesTable();
@@ -29,6 +38,8 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         Services::cache()->clean();
+        $this->cleanupMonitoringLog();
+        $this->restoreEnv();
         Services::reset(true);
         parent::tearDown();
     }
@@ -630,7 +641,12 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
     public function testSearchParishesEnforcesRateLimitAndDisabledRegistration(): void
     {
+        $clientIp = '2001:db8::99';
+        $server = $_SERVER;
+        $server['REMOTE_ADDR'] = $clientIp;
+
         $request = service('request');
+        $request->setGlobal('server', $server);
         $request->setMethod('get');
         $request->setGlobal('get', ['q' => 'Saint']);
 
@@ -646,6 +662,15 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $rateBody = json_decode((string) $rateLimited->getBody(), true);
         $this->assertFalse($rateBody['success']);
         $this->assertSame('RATE_LIMITED', $rateBody['error']['code']);
+
+        $monitorContents = $this->readMonitoringLog();
+        $this->assertStringContainsString('"event":"rate_limit.exceeded"', $monitorContents);
+        $this->assertStringContainsString('"path":"/register/parishes"', $monitorContents);
+        $this->assertStringContainsString('"method":"GET"', $monitorContents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $monitorContents);
+        $this->assertStringContainsString('"limit":60', $monitorContents);
+        $this->assertStringContainsString('"window_seconds":60', $monitorContents);
+        $this->assertStringNotContainsString($clientIp, $monitorContents);
 
         Services::cache()->clean();
         setting('Auth.allowRegistration', false);
@@ -968,6 +993,33 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
         $this->assertStringContainsString('name="parish_id" value=""', $htmlCleared);
         $this->assertStringNotContainsString('name="parish_id" value="9701"', $htmlCleared);
+    }
+
+    private function setEnvValue(string $key, string $value): void
+    {
+        if (!array_key_exists($key, $this->originalEnv)) {
+            $current = getenv($key);
+            $this->originalEnv[$key] = $current === false ? null : $current;
+        }
+
+        putenv($key . '=' . $value);
+        $_ENV[$key] = $value;
+        $_SERVER[$key] = $value;
+    }
+
+    private function restoreEnv(): void
+    {
+        foreach ($this->originalEnv as $key => $value) {
+            if ($value === null) {
+                putenv($key);
+                unset($_ENV[$key], $_SERVER[$key]);
+                continue;
+            }
+
+            putenv($key . '=' . $value);
+            $_ENV[$key] = $value;
+            $_SERVER[$key] = $value;
+        }
     }
 
     private function ensureUsersTable(): void
