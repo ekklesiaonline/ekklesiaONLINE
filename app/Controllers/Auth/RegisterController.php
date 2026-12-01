@@ -35,13 +35,14 @@ class RegisterController extends ShieldRegisterController
 
         $lookup = $this->parishLookup();
         $selectedParish = null;
-        $oldParishId = (int) (old('parish_id') ?? 0);
+        $rawOldParishId = old('parish_id');
 
-        if ($oldParishId > 0) {
-            $selectedParish = $lookup->findValidById($oldParishId);
-        }
-
-        if ($selectedParish === null) {
+        if ($rawOldParishId !== null) {
+            $oldParishId = (int) $rawOldParishId;
+            if ($oldParishId > 0) {
+                $selectedParish = $lookup->findValidById($oldParishId);
+            }
+        } else {
             $parishToken = trim((string) ($this->request->getGet('parish') ?? ''));
             if ($parishToken !== '') {
                 $selectedParish = $lookup->findValidByPublicToken($parishToken);
@@ -97,19 +98,22 @@ class RegisterController extends ShieldRegisterController
 
         $result = $this->parishLookup()->search($q, $dioceseId, $limit);
 
-        return $this->response->setStatusCode(200)->setJSON([
-            'success'       => true,
-            'status'        => 'success',
-            'message'       => 'Parishes loaded.',
-            'parishes'      => $result['parishes'],
-            'total_matches' => $result['total_matches'],
-            'truncated'     => $result['truncated'],
-            'min_chars'     => $result['min_chars'],
-            'meta'          => [
-                'http_status' => 200,
-                'ts'          => date('c'),
-            ],
-        ]);
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Cache-Control', 'private, max-age=60')
+            ->setJSON([
+                'success'       => true,
+                'status'        => 'success',
+                'message'       => 'Parishes loaded.',
+                'parishes'      => $result['parishes'],
+                'total_matches' => $result['total_matches'],
+                'truncated'     => $result['truncated'],
+                'min_chars'     => $result['min_chars'],
+                'meta'          => [
+                    'http_status' => 200,
+                    'ts'          => date('c'),
+                ],
+            ]);
     }
 
     public function registerAction(): RedirectResponse
@@ -164,8 +168,26 @@ class RegisterController extends ShieldRegisterController
         }
 
         $cache = \Config\Services::cache();
-        $key = 'reg_parish_search_rl_' . md5((string) $this->request->getIPAddress());
-        $attempts = (int) ($cache->get($key) ?? 0);
+        $ip = (string) $this->request->getIPAddress();
+        $key = 'reg_parish_search_rl_' . md5($ip);
+        $now = time();
+        $entry = $cache->get($key);
+
+        if (is_array($entry)) {
+            $attempts = (int) ($entry['count'] ?? 0);
+            $expiresAt = (int) ($entry['expires_at'] ?? ($now + $windowSeconds));
+            if ($expiresAt <= $now) {
+                $attempts = 0;
+                $expiresAt = $now + $windowSeconds;
+            }
+        } elseif (is_numeric($entry)) {
+            $attempts = (int) $entry;
+            $metaExpire = $cache->getMetaData($key)['expire'] ?? null;
+            $expiresAt = (is_numeric($metaExpire) && (int) $metaExpire > $now) ? (int) $metaExpire : ($now + $windowSeconds);
+        } else {
+            $attempts = 0;
+            $expiresAt = $now + $windowSeconds;
+        }
 
         if ($attempts >= $maxAttempts) {
             $this->logSearchRateLimitExceeded($maxAttempts, $windowSeconds);
@@ -174,7 +196,7 @@ class RegisterController extends ShieldRegisterController
 
             return $this->response
                 ->setStatusCode(429)
-                ->setHeader('Retry-After', (string) $windowSeconds)
+                ->setHeader('Retry-After', (string) max(1, $expiresAt - $now))
                 ->setHeader('X-RateLimit-Limit', (string) $maxAttempts)
                 ->setJSON([
                     'success' => false,
@@ -188,18 +210,17 @@ class RegisterController extends ShieldRegisterController
                     'errors'  => [],
                     'meta'    => [
                         'http_status' => 429,
-                        'retry_after' => $windowSeconds,
+                        'retry_after' => max(1, $expiresAt - $now),
                         'ts'          => date('c'),
                     ],
                 ]);
         }
 
-        if ($attempts === 0) {
-            $cache->save($key, 1, $windowSeconds);
-        } else {
-            $ttl = $cache->getMetaData($key)['expire'] ?? (time() + $windowSeconds);
-            $cache->save($key, $attempts + 1, max(1, (int) $ttl - time()));
-        }
+        $ttl = max(1, $expiresAt - $now);
+        $cache->save($key, [
+            'count'      => $attempts + 1,
+            'expires_at' => $expiresAt,
+        ], $ttl);
 
         return null;
     }
@@ -208,10 +229,11 @@ class RegisterController extends ShieldRegisterController
     {
         try {
             service('monitoring')->log('rate_limit.exceeded', [
-                'path' => '/register/parishes',
-                'method' => strtoupper((string) $this->request->getMethod()),
-                'ip' => (string) $this->request->getIPAddress(),
-                'limit' => $maxAttempts,
+                'path'           => '/register/parishes',
+                'method'         => strtoupper((string) $this->request->getMethod()),
+                'ip'             => (string) $this->request->getIPAddress(),
+                'user_id'        => null,
+                'limit'          => $maxAttempts,
                 'window_seconds' => $windowSeconds,
             ], 'warning');
         } catch (\Throwable) {
