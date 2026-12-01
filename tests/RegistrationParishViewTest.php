@@ -139,6 +139,40 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         );
     }
 
+    public function testBlankFocusAndChangeFlowsRenderPreloadedParishesBeforeMinimumGate(): void
+    {
+        $view = file_get_contents(APPPATH . 'Views/auth/register.php');
+
+        $this->assertIsString($view);
+        $this->assertStringContainsString(
+            'const hasInitialParishes = Array.isArray(initialParishes) && initialParishes.length > 0;',
+            $view
+        );
+
+        $blankPreloadedBranch = strpos($view, "if (query === '' && hasInitialParishes) {");
+        $numericMinimum = strpos($view, 'digits.length < minNumericDigits');
+        $minimumGuard = strpos($view, 'if (!dioceseId && belowMinimum)');
+
+        $this->assertNotFalse($blankPreloadedBranch);
+        $this->assertNotFalse($numericMinimum);
+        $this->assertNotFalse($minimumGuard);
+        $this->assertLessThan($minimumGuard, $blankPreloadedBranch);
+        $this->assertLessThan($minimumGuard, $numericMinimum);
+
+        $this->assertMatchesRegularExpression(
+            "/parishLookupInput\\.addEventListener\\('focus',\\s*function\\s*\\(\\)\\s*\\{\\s*if\\s*\\(hasInitialParishes\\s*\\|\\|\\s*\\(dioceseFilter\\s*&&\\s*dioceseFilter\\.value\\)\\)\\s*\\{\\s*triggerSearch\\(true\\);/s",
+            $view
+        );
+        $this->assertMatchesRegularExpression(
+            "/changeParishBtn\\.addEventListener\\('click',\\s*function\\s*\\(\\)\\s*\\{\\s*clearSelection\\(true\\);/s",
+            $view
+        );
+        $this->assertMatchesRegularExpression(
+            "/function clearSelection\\(focusSearch\\)\\s*\\{.*?parishLookupInput\\.value = '';.*?if\\s*\\(focusSearch\\)\\s*\\{\\s*parishLookupInput\\.focus\\(\\);\\s*triggerSearch\\(true\\);/s",
+            $view
+        );
+    }
+
     public function testRegisterParishLocalizationKeysExistInAllSupportedLocales(): void
     {
         $keys = [

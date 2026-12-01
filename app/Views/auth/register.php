@@ -195,6 +195,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
         const minNumericDigits = <?= (int) $minNumericDigits ?>;
+        const hasInitialParishes = Array.isArray(initialParishes) && initialParishes.length > 0;
 
         const i18n = {
             selectionRequired: <?= json_encode((string) lang('Auth.parishSelectionRequired'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -531,6 +532,11 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 ? digits.length < minNumericDigits
                 : normLen < minQueryChars;
 
+            if (query === '' && hasInitialParishes) {
+                filterInitialParishes(query, dioceseId);
+                return;
+            }
+
             if (!dioceseId && belowMinimum) {
                 if (normLen > 0) {
                     showStatusRow(isNumericLike ? i18n.typeMoreNumeric : i18n.typeMore, false);
@@ -540,7 +546,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 return;
             }
 
-            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
+            if (hasInitialParishes) {
                 filterInitialParishes(query, dioceseId);
                 return;
             }
@@ -568,7 +574,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         }
 
         parishLookupInput.addEventListener('focus', function () {
-            if ((Array.isArray(initialParishes) && initialParishes.length > 0) || (dioceseFilter && dioceseFilter.value)) {
+            if (hasInitialParishes || (dioceseFilter && dioceseFilter.value)) {
                 triggerSearch(true);
             }
         });
