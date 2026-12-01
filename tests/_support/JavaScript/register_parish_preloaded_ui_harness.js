@@ -226,7 +226,9 @@ document.body.appendChild(form);
 
 (function runRegistrationScript() {
     // Replaced verbatim with the rendered inline registration script by RegistrationParishViewTest.
-    __REGISTRATION_SCRIPT__;
+    if (typeof __REGISTRATION_SCRIPT__ === 'function') {
+        __REGISTRATION_SCRIPT__();
+    }
 })();
 
 function visible(element) {
