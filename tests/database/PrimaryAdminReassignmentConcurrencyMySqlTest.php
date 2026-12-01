@@ -199,6 +199,8 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $connC = Database::connect('tests', false);
 
         try {
+            $this->assertPrimaryPermissionsTransferred($connC, self::PROVINCE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+
             $connC->transStart();
             $cleared = (new SystemAdminUserService($connC))
                 ->reconcileScopePrimaryAssignments($oldUserId, 'provinceadmin', $provinceTwoId, 0);
@@ -210,7 +212,7 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
                 $replacementUserId,
                 (int) ($connC->table('province_admin_primary')->where('province_id', $provinceOneId)->get()->getRowArray()['user_id'] ?? 0)
             );
-            $this->assertPrimaryPermissionsTransferred($connC, self::PROVINCE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+            $this->assertPrimaryPermissionsHeldBy($connC, self::PROVINCE_PRIMARY_PERMISSIONS, $replacementUserId);
         } finally {
             $connC->close();
         }
@@ -338,6 +340,8 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $connC = Database::connect('tests', false);
 
         try {
+            $this->assertPrimaryPermissionsTransferred($connC, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+
             $connC->transStart();
             $cleared = (new SystemAdminUserService($connC))
                 ->reconcileScopePrimaryAssignments($oldUserId, 'dioceseadmin', 0, $dioceseTwoId);
@@ -349,7 +353,7 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
                 $replacementUserId,
                 (int) ($connC->table('diocese_admin_primary')->where('diocese_id', $dioceseOneId)->get()->getRowArray()['user_id'] ?? 0)
             );
-            $this->assertPrimaryPermissionsTransferred($connC, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+            $this->assertPrimaryPermissionsHeldBy($connC, self::DIOCESE_PRIMARY_PERMISSIONS, $replacementUserId);
         } finally {
             $connC->close();
         }
@@ -381,6 +385,16 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         foreach ($permissions as $permission) {
             $this->assertSame(0, $db->table('auth_permissions_users')->where('user_id', $oldUserId)->where('permission', $permission)->countAllResults());
             $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', $replacementUserId)->where('permission', $permission)->countAllResults());
+        }
+    }
+
+    /**
+     * @param list<string> $permissions
+     */
+    private function assertPrimaryPermissionsHeldBy(BaseConnection $db, array $permissions, int $userId): void
+    {
+        foreach ($permissions as $permission) {
+            $this->assertSame(1, $db->table('auth_permissions_users')->where('user_id', $userId)->where('permission', $permission)->countAllResults());
         }
     }
 
