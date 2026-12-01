@@ -6,6 +6,7 @@ namespace Tests;
 
 use App\Controllers\Auth\RegisterController;
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\Services;
 use ReflectionMethod;
 
 final class RegistrationParishViewTest extends CIUnitTestCase
@@ -178,6 +179,83 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString("App\\\\Controllers\\\\Auth\\\\RegisterController::searchParishes", $routes);
     }
 
+    public function testBlankFocusAndChangeRenderPreloadedParishes(): void
+    {
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required to exercise the registration UI JavaScript.');
+        }
+
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        if ($node === '') {
+            $this->markTestSkipped('node is required to exercise the registration UI JavaScript.');
+        }
+
+        $items = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $name = 'St Test ' . $i;
+            $items[] = [
+                'id'            => $i,
+                'name'          => $name,
+                'parish_ueid'   => '1000-000' . $i,
+                'street'        => '',
+                'city'          => 'Lowell',
+                'state'         => 'Massachusetts',
+                'county'        => '',
+                'zip'           => '',
+                'country'       => '',
+                'diocese_id'    => 1,
+                'diocese_name'  => 'Massachusetts',
+                'province_name' => 'Province I',
+                'location'      => 'Lowell, Massachusetts',
+                'address_line'  => 'Lowell, Massachusetts',
+                'label'         => $name . ' — Lowell, Massachusetts (Massachusetts)',
+                'search_groups' => ['lowell massachusetts ma'],
+            ];
+        }
+
+        $routes = Services::routes();
+        $routes->get('register', 'App\\Controllers\\Auth\\RegisterController::registerView', ['as' => 'register']);
+        $routes->get('register/parishes', 'App\\Controllers\\Auth\\RegisterController::searchParishes', ['as' => 'register-parishes']);
+        $routes->get('login', 'CodeIgniter\\Shield\\Controllers\\LoginController::loginView', ['as' => 'login']);
+
+        $html = view(config('Auth')->views['register'], [
+            'selectedParish'  => null,
+            'initialParishes' => $items,
+            'dioceses'        => [],
+            'parishSearchUrl' => 'http://example.com/register/parishes',
+            'minQueryChars'   => 2,
+        ]);
+
+        $registrationScript = $this->extractInlineScriptContaining($html, 'function triggerSearch');
+        $this->assertNotSame('', $registrationScript, 'Unable to extract the registration parish lookup script.');
+
+        $harness = file_get_contents(ROOTPATH . 'tests/_support/JavaScript/register_parish_preloaded_ui_harness.js');
+        $this->assertIsString($harness);
+        $registrationScript = '(function () {' . $registrationScript . "\n})";
+        $harness = str_replace('__REGISTRATION_SCRIPT__', $registrationScript, $harness);
+        $this->assertStringNotContainsString('__REGISTRATION_SCRIPT__', $harness);
+
+        $scriptPath = tempnam(sys_get_temp_dir(), 'register-parish-ui-');
+        $this->assertIsString($scriptPath);
+        file_put_contents($scriptPath, $harness);
+
+        try {
+            $output = [];
+            $exitCode = 1;
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($scriptPath) . ' 2>&1', $output, $exitCode);
+        } finally {
+            @unlink($scriptPath);
+        }
+
+        $this->assertSame(0, $exitCode, implode("\n", $output));
+        $lastLine = $output === [] ? '' : (string) end($output);
+        $result = json_decode($lastLine, true);
+        $this->assertIsArray($result);
+        $this->assertSame(8, $result['focusOptions'] ?? null);
+        $this->assertSame(8, $result['changeOptions'] ?? null);
+        $this->assertNotSame('', (string) ($result['numericStatus'] ?? ''));
+    }
+
     public function testRegisterParishLocalizationKeysExistInAllSupportedLocales(): void
     {
         $keys = [
@@ -227,5 +305,18 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             preg_match($pattern, $filtersSource, $matches);
             $this->assertStringContainsString("'register/parishes'", $matches[1], "{$filterName} must exempt register/parishes");
         }
+    }
+
+    private function extractInlineScriptContaining(string $html, string $needle): string
+    {
+        preg_match_all('/<script[^>]*>(.*?)<\/script>/s', $html, $matches);
+
+        foreach ($matches[1] as $script) {
+            if (str_contains($script, $needle)) {
+                return $script;
+            }
+        }
+
+        return '';
     }
 }
