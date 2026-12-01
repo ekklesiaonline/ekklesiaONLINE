@@ -225,6 +225,108 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $this->assertPrimaryPermissionsTransferred($connA, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
     }
 
+    public function testDioceseLockedReassignmentBlocksConcurrentTransferUntilCommit(): void
+    {
+        [$connA, $connB] = $this->connections();
+        [$dioceseOneId, $dioceseTwoId, $oldUserId, $replacementUserId] = $this->seedDioceseFixture($connA);
+
+        $connA->transStart();
+        $cleared = (new SystemAdminUserService($connA))
+            ->reconcileScopePrimaryAssignments($oldUserId, 'dioceseadmin', 0, $dioceseTwoId);
+
+        $this->assertSame([$dioceseOneId], $cleared['diocese']);
+
+        $connB->query('SET SESSION innodb_lock_wait_timeout = 1');
+        $blockedModel = new DioceseAdminPrimaryModel($connB);
+        $this->assertFalse(
+            $blockedModel->setPrimary($dioceseOneId, $replacementUserId, null),
+            'Concurrent diocesan transfer should block on the reconciliation row lock and fail while that transaction is open'
+        );
+
+        $connA->transComplete();
+        $this->assertTrue($connA->transStatus());
+
+        // A lock-wait timeout can leave the victim connection's transaction in
+        // a server-dependent state. Use a fresh connection for the post-commit
+        // ordering assertion, mirroring a later request/connection in production.
+        $connC = Database::connect('tests', false);
+        try {
+            $retryModel = new DioceseAdminPrimaryModel($connC);
+            $this->assertTrue($retryModel->setPrimary($dioceseOneId, $replacementUserId, null));
+        } finally {
+            $connC->close();
+        }
+
+        $this->assertSame(
+            $replacementUserId,
+            (int) ($connA->table('diocese_admin_primary')->where('diocese_id', $dioceseOneId)->get()->getRowArray()['user_id'] ?? 0)
+        );
+        $this->assertPrimaryPermissionsTransferred($connA, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+    }
+
+    public function testDioceseInFlightTransferBlocksReassignmentUntilCommit(): void
+    {
+        [$connA, $connB] = $this->connections();
+        [$dioceseOneId, $dioceseTwoId, $oldUserId, $replacementUserId] = $this->seedDioceseFixture($connA);
+
+        // Hold the real transfer open: the outer transStart() nests the model's
+        // transaction, so its inner transComplete() only decrements the depth
+        // without committing. The row lock stays held by an uncommitted
+        // transaction, exactly as in a mid-flight production transfer.
+        $connB->transStart();
+        $transferModel = new DioceseAdminPrimaryModel($connB);
+        $this->assertTrue($transferModel->setPrimary($dioceseOneId, $replacementUserId, null));
+
+        // While the transfer is in flight, the reassignment's FOR UPDATE read of
+        // the primary rows must block on the uncommitted transfer rather than
+        // reading the stale pre-transfer row.
+        $connA->query('SET SESSION innodb_lock_wait_timeout = 1');
+        $connA->transStart();
+
+        try {
+            (new SystemAdminUserService($connA))
+                ->reconcileScopePrimaryAssignments($oldUserId, 'dioceseadmin', 0, $dioceseTwoId);
+            $this->fail('Diocesan reassignment must block on the in-flight transfer row lock instead of reading stale state');
+        } catch (\Throwable $e) {
+            // Inside a transaction CI4 returns false instead of throwing, so the
+            // timeout surfaces as a chained failure; the connection still carries
+            // the InnoDB lock wait timeout (1205) as its last error.
+            $error = $connA->error();
+            $this->assertSame(
+                1205,
+                (int) ($error['code'] ?? 0),
+                'Expected InnoDB lock wait timeout while the diocesan transfer is in flight, got: ' . $e->getMessage()
+            );
+        }
+
+        $connA->transRollback();
+
+        $connB->transComplete();
+        $this->assertTrue($connB->transStatus());
+
+        // After the transfer commits, a later reassignment must observe the
+        // transferred state: nothing is deleted, the replacement keeps the row,
+        // and the old user's primary-scoped permissions are revoked.
+        $connC = Database::connect('tests', false);
+
+        try {
+            $connC->transStart();
+            $cleared = (new SystemAdminUserService($connC))
+                ->reconcileScopePrimaryAssignments($oldUserId, 'dioceseadmin', 0, $dioceseTwoId);
+            $connC->transComplete();
+
+            $this->assertTrue($connC->transStatus());
+            $this->assertSame(['province' => [], 'diocese' => []], $cleared);
+            $this->assertSame(
+                $replacementUserId,
+                (int) ($connC->table('diocese_admin_primary')->where('diocese_id', $dioceseOneId)->get()->getRowArray()['user_id'] ?? 0)
+            );
+            $this->assertPrimaryPermissionsTransferred($connC, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+        } finally {
+            $connC->close();
+        }
+    }
+
     /**
      * @param list<string> $permissions
      */
