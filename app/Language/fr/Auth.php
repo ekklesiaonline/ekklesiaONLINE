@@ -98,6 +98,7 @@ return [
     'parishSearching'         => 'Recherche de paroisses…',
     'parishNoResults'         => 'Aucune paroisse correspondante trouvée. Essayez une autre orthographe, ville, État ou diocèse.',
     'parishTypeMore'          => 'Saisissez au moins 2 caractères pour rechercher ou choisissez un diocèse ci-dessus.',
+    'parishTypeMoreDigits'    => 'Saisissez au moins 3 chiffres pour rechercher par UEID ou choisissez un diocèse ci-dessus.',
     'parishShowingTruncated'  => 'Affichage de {shown} sur {total} résultats — ajoutez votre ville, État ou diocèse pour affiner.',
     'parishSearchError'       => 'Impossible de charger les paroisses pour le moment. Veuillez réessayer.',
     'parishRateLimited'       => 'Trop de recherches. Veuillez patienter un instant et réessayer.',
