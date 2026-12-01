@@ -2,7 +2,6 @@
 
 use App\Filters\ApiRateLimitFilter;
 use App\Filters\RequestMonitoringFilter;
-use App\Services\MonitoringService;
 use CodeIgniter\Database\QueryInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -11,12 +10,15 @@ use CodeIgniter\Shield\Auth;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
  */
 final class MonitoringBehaviorTest extends CIUnitTestCase
 {
+    use IsolatedMonitoringLogs;
+
     private array $originalEnv = [];
 
     protected function setUp(): void
@@ -28,8 +30,8 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.slowQueryMs', '100');
         $this->setEnvValue('monitoring.slowRequestMs', '800');
 
-        $this->cleanupMonitoringLog();
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
 
         $auth = new class(config('Auth')) extends Auth {
             public function setAuthenticator(?string $alias = null): self
@@ -205,30 +207,6 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"membership":"member"', $contents);
-    }
-
-    private function monitoringLogPath(): string
-    {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
-    }
-
-    private function cleanupMonitoringLog(): void
-    {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function readMonitoringLog(): string
-    {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
-
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
-
-        return (string) $contents;
     }
 
     private function setEnvValue(string $key, string $value): void

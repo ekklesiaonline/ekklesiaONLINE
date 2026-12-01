@@ -7,6 +7,8 @@ use Throwable;
 
 class MonitoringService
 {
+    private string $fileLogDirectory;
+
     /**
      * Keys that should never be written to structured logs in plaintext.
      * Partial matches are intentional so variants like token_value also match.
@@ -30,6 +32,14 @@ class MonitoringService
         'reference',
     ];
 
+    public function __construct(?string $fileLogDirectory = null)
+    {
+        $directory = $fileLogDirectory ?? (WRITEPATH . 'logs');
+        $normalizedDirectory = rtrim($directory, '/\\');
+
+        $this->fileLogDirectory = $normalizedDirectory !== '' ? $normalizedDirectory : $directory;
+    }
+
     public function log(string $event, array $payload = [], string $level = 'info'): void
     {
         if (!$this->isEnabled()) {
@@ -49,7 +59,7 @@ class MonitoringService
         log_message($level, 'MONITOR ' . $json);
 
         if ($this->isFileLogEnabled()) {
-            $monitorFile = WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
+            $monitorFile = $this->fileLogDirectory . DIRECTORY_SEPARATOR . 'monitoring-' . date('Y-m-d') . '.log';
             @file_put_contents($monitorFile, $json . PHP_EOL, FILE_APPEND | LOCK_EX);
         }
     }

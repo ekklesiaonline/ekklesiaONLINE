@@ -2,10 +2,10 @@
 
 use App\Models\AuditLogModel;
 use App\Services\AuditService;
-use App\Services\MonitoringService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
@@ -13,6 +13,7 @@ use Config\Services;
 final class AuditServiceRedactionTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use IsolatedMonitoringLogs;
 
     private array $originalEnv = [];
 
@@ -25,7 +26,6 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.auditDbEnabled', 'true');
         $this->setEnvValue('monitoring.auditLogEnabled', 'true');
 
-        $this->cleanupMonitoringLog();
         Services::reset(true);
         $this->rebuildAuditSchema();
     }
@@ -41,7 +41,7 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
 
     public function testAuditServiceRedactsSensitiveFieldsBeforePersistingAndLogging(): void
     {
-        $service = new AuditService(model(AuditLogModel::class), new MonitoringService());
+        $service = new AuditService(model(AuditLogModel::class), $this->isolatedMonitoringService());
 
         $service->log('donation.create', [
             'user_id' => 5,
@@ -100,7 +100,7 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
 
     public function testAuditSnapshotsPreserveSchemaValuesThatLookLikeIpAddresses(): void
     {
-        $service = new AuditService(model(AuditLogModel::class), new MonitoringService());
+        $service = new AuditService(model(AuditLogModel::class), $this->isolatedMonitoringService());
 
         $service->log('system.chart_account.created', [
             'user_id' => 5,
@@ -153,30 +153,6 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         ]);
         $forge->addKey('id', true);
         $forge->createTable('audit_log', true);
-    }
-
-    private function monitoringLogPath(): string
-    {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
-    }
-
-    private function cleanupMonitoringLog(): void
-    {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function readMonitoringLog(): string
-    {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
-
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
-
-        return (string) $contents;
     }
 
     private function setEnvValue(string $key, string $value): void

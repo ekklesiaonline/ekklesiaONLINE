@@ -4,6 +4,7 @@ use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
@@ -11,6 +12,7 @@ use Config\Services;
 final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use IsolatedMonitoringLogs;
 
     protected $migrate = true;
     protected $refresh = true;
@@ -25,8 +27,8 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.fileLogEnabled', 'true');
         $this->setEnvValue('security.registerParishSearchRateLimitPerWindow', '60');
         $this->setEnvValue('security.registerParishSearchRateLimitWindowSeconds', '60');
-        $this->cleanupMonitoringLog();
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
         Services::cache()->clean();
         $this->ensureUsersTable();
         $this->ensureParishesTable();
@@ -991,30 +993,6 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
         $this->assertStringContainsString('name="parish_id" value=""', $htmlCleared);
         $this->assertStringNotContainsString('name="parish_id" value="9701"', $htmlCleared);
-    }
-
-    private function monitoringLogPath(): string
-    {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
-    }
-
-    private function cleanupMonitoringLog(): void
-    {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function readMonitoringLog(): string
-    {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
-
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
-
-        return (string) $contents;
     }
 
     private function setEnvValue(string $key, string $value): void
