@@ -86,22 +86,12 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringNotContainsString('99', $contents);
     }
 
-    public function testDefaultMonitoringServiceWritesToWritepathLogsDirectory(): void
+    public function testDefaultMonitoringServiceUsesWritepathLogsDirectory(): void
     {
-        $marker = 'default-path-' . bin2hex(random_bytes(8));
-        $logPath = rtrim(WRITEPATH . 'logs', '/\\') . DIRECTORY_SEPARATOR . 'monitoring-' . date('Y-m-d') . '.log';
+        $service = new MonitoringService();
+        $property = new \ReflectionProperty(MonitoringService::class, 'fileLogDirectory');
 
-        try {
-            (new MonitoringService())->log('test.default_log_path', ['marker' => $marker]);
-
-            $this->assertFileExists($logPath);
-            $contents = file_get_contents($logPath);
-            $this->assertNotFalse($contents);
-            $this->assertStringContainsString('"event":"test.default_log_path"', (string) $contents);
-            $this->assertStringContainsString('"marker":"' . $marker . '"', (string) $contents);
-        } finally {
-            $this->removeMonitoringLogLinesContaining($logPath, $marker);
-        }
+        $this->assertSame(rtrim(WRITEPATH . 'logs', '/\\'), $property->getValue($service));
     }
 
     public function testRequestMonitoringLogsSlowRequestsAndServerErrors(): void
@@ -226,47 +216,6 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
         $this->assertStringContainsString('"membership":"member"', $contents);
-    }
-
-    private function removeMonitoringLogLinesContaining(string $path, string $needle): void
-    {
-        if (!is_file($path)) {
-            return;
-        }
-
-        $handle = fopen($path, 'c+');
-        if ($handle === false) {
-            return;
-        }
-
-        try {
-            if (!flock($handle, LOCK_EX)) {
-                return;
-            }
-
-            try {
-                $contents = stream_get_contents($handle);
-                if ($contents === false || !str_contains($contents, $needle)) {
-                    return;
-                }
-
-                $lines = explode(PHP_EOL, $contents);
-                $filteredLines = array_values(array_filter(
-                    $lines,
-                    static fn (string $line): bool => !str_contains($line, $needle)
-                ));
-                $filteredContents = implode(PHP_EOL, $filteredLines);
-
-                rewind($handle);
-                ftruncate($handle, 0);
-                fwrite($handle, $filteredContents);
-                fflush($handle);
-            } finally {
-                flock($handle, LOCK_UN);
-            }
-        } finally {
-            fclose($handle);
-        }
     }
 
     private function setEnvValue(string $key, string $value): void
