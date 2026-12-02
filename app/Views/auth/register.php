@@ -147,16 +147,50 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     </div>
 
                     <div id="parishSearchArea" class="<?= $selectedId !== '' ? 'd-none' : '' ?>">
-                        <label for="registerParishLookup" class="form-label mb-1"><?= esc(lang('Auth.parish')) ?></label>
-
                         <?php if (count($dioceses) > 1): ?>
-                            <select class="form-select form-select-sm mb-2" id="registerDioceseFilter" aria-label="<?= esc(lang('Auth.parishFilterDiocese'), 'attr') ?>">
-                                <option value=""><?= esc(lang('Auth.parishAllDioceses')) ?></option>
-                                <?php foreach ($dioceses as $diocese): ?>
-                                    <option value="<?= esc((string) ($diocese['id'] ?? ''), 'attr') ?>"><?= esc((string) ($diocese['name'] ?? '')) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <div class="mb-2" id="diocesePicker">
+                                <div id="selectedDioceseCard" class="card border-primary-subtle bg-body-tertiary mb-2 d-none">
+                                    <div class="card-body p-3">
+                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                            <span class="small text-body-secondary"><?= esc(lang('Auth.dioceseSelectedLabel')) ?></span>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm" id="changeDioceseBtn">
+                                                <?= esc(lang('Auth.parishChange')) ?>
+                                            </button>
+                                        </div>
+                                        <div class="d-flex align-items-start gap-2">
+                                            <i class="bi bi-check-circle-fill text-success mt-1" aria-hidden="true"></i>
+                                            <div class="flex-grow-1 min-w-0">
+                                                <div class="fw-semibold" id="selectedDioceseName"></div>
+                                                <div class="d-flex flex-wrap gap-1 mt-2" id="selectedDioceseMeta"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="dioceseSearchArea">
+                                    <label for="registerDioceseLookup" class="form-label small text-body-secondary mb-1"><?= esc(lang('Auth.parishFilterDiocese')) ?></label>
+                                    <div class="position-relative">
+                                        <input
+                                            type="text"
+                                            class="form-control"
+                                            id="registerDioceseLookup"
+                                            role="combobox"
+                                            aria-autocomplete="list"
+                                            aria-expanded="false"
+                                            aria-controls="registerDioceseListbox"
+                                            autocomplete="off"
+                                            placeholder="<?= esc(lang('Auth.dioceseSearchPlaceholder'), 'attr') ?>"
+                                        >
+                                        <div id="registerDioceseDropdown" class="position-absolute w-100 mt-1 d-none shadow-sm border rounded bg-body register-parish-dropdown">
+                                            <div id="registerDioceseListbox" role="listbox" class="list-group list-group-flush register-parish-listbox"></div>
+                                            <div id="registerDioceseStatus" role="status" aria-live="polite" class="px-3 py-2 small text-body-secondary bg-body-tertiary border-top d-none"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         <?php endif; ?>
+
+                        <label for="registerParishLookup" class="form-label mb-1"><?= esc(lang('Auth.parish')) ?></label>
 
                         <div class="position-relative">
                             <input
@@ -230,7 +264,15 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const parishListbox = document.getElementById('registerParishListbox');
         const parishStatus = document.getElementById('registerParishStatus');
         const parishError = document.getElementById('registerParishError');
-        const dioceseFilter = document.getElementById('registerDioceseFilter');
+        const dioceseLookupInput = document.getElementById('registerDioceseLookup');
+        const dioceseDropdown = document.getElementById('registerDioceseDropdown');
+        const dioceseListbox = document.getElementById('registerDioceseListbox');
+        const dioceseStatus = document.getElementById('registerDioceseStatus');
+        const dioceseSearchArea = document.getElementById('dioceseSearchArea');
+        const selectedDioceseCard = document.getElementById('selectedDioceseCard');
+        const selectedDioceseName = document.getElementById('selectedDioceseName');
+        const selectedDioceseMeta = document.getElementById('selectedDioceseMeta');
+        const changeDioceseBtn = document.getElementById('changeDioceseBtn');
         const parishSearchArea = document.getElementById('parishSearchArea');
         const selectedParishCard = document.getElementById('selectedParishCard');
         const selectedParishName = document.getElementById('selectedParishName');
@@ -242,6 +284,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
 
         const initialParishes = <?= json_encode($initialParishes, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const initialSelectedParish = <?= json_encode($selectedParish, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const dioceseOptions = <?= json_encode(array_values($dioceses), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
         const minNumericDigits = <?= (int) $minNumericDigits ?>;
@@ -253,6 +296,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             provincePrefix: <?= json_encode((string) lang('Auth.parishProvincePrefix'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             searching: <?= json_encode((string) lang('Auth.parishSearching'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             noResults: <?= json_encode((string) lang('Auth.parishNoResults'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            dioceseNoResults: <?= json_encode((string) lang('Auth.dioceseNoResults'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             typeMore: <?= json_encode((string) lang('Auth.parishTypeMore'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             typeMoreDigits: <?= json_encode((string) lang('Auth.parishTypeMoreDigits'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             showingTruncated: <?= json_encode((string) lang('Auth.parishShowingTruncated'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -263,7 +307,15 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         };
 
         const hasPreloadedParishes = Array.isArray(initialParishes) && initialParishes.length > 0;
+        const hasDiocesePicker = Boolean(
+            dioceseLookupInput && dioceseDropdown && dioceseListbox && dioceseStatus &&
+            dioceseSearchArea && selectedDioceseCard && selectedDioceseName && selectedDioceseMeta &&
+            changeDioceseBtn && Array.isArray(dioceseOptions) && dioceseOptions.length > 0
+        );
 
+        let selectedDioceseId = '';
+        let currentDioceseItems = [];
+        let dioceseActiveIndex = -1;
         let currentItems = [];
         let activeIndex = -1;
         let debounceTimer = null;
@@ -328,6 +380,204 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 return trimmed;
             }
             return i18n.provincePrefix + ': ' + trimmed;
+        }
+
+        function openDioceseDropdown() {
+            if (!hasDiocesePicker) {
+                return;
+            }
+            dioceseDropdown.classList.remove('d-none');
+            dioceseLookupInput.setAttribute('aria-expanded', currentDioceseItems.length > 0 ? 'true' : 'false');
+        }
+
+        function closeDioceseDropdown() {
+            if (!hasDiocesePicker) {
+                return;
+            }
+            dioceseDropdown.classList.add('d-none');
+            dioceseListbox.classList.add('d-none');
+            dioceseStatus.classList.add('d-none');
+            dioceseLookupInput.setAttribute('aria-expanded', 'false');
+            dioceseLookupInput.removeAttribute('aria-activedescendant');
+            dioceseActiveIndex = -1;
+        }
+
+        function setDioceseStatus(message, isError, keepListbox) {
+            if (!hasDiocesePicker) {
+                return;
+            }
+
+            if (!keepListbox) {
+                currentDioceseItems = [];
+                dioceseActiveIndex = -1;
+                dioceseListbox.replaceChildren();
+                dioceseListbox.classList.add('d-none');
+            }
+
+            if (message) {
+                dioceseStatus.textContent = message;
+                dioceseStatus.className = 'px-3 py-2 small bg-body-tertiary ' +
+                    (keepListbox ? 'border-top ' : '') +
+                    (isError ? 'text-danger' : 'text-body-secondary');
+                dioceseStatus.classList.remove('d-none');
+            } else {
+                dioceseStatus.textContent = '';
+                dioceseStatus.classList.add('d-none');
+            }
+
+            openDioceseDropdown();
+        }
+
+        function setActiveDioceseOption(index) {
+            if (!hasDiocesePicker) {
+                return;
+            }
+            const options = dioceseListbox.querySelectorAll('[role="option"]');
+            options.forEach((opt, idx) => {
+                if (idx === index) {
+                    opt.classList.add('active');
+                    opt.setAttribute('aria-selected', 'true');
+                    dioceseLookupInput.setAttribute('aria-activedescendant', opt.id);
+                    opt.scrollIntoView({ block: 'nearest' });
+                } else {
+                    opt.classList.remove('active');
+                    opt.setAttribute('aria-selected', 'false');
+                }
+            });
+            dioceseActiveIndex = index;
+        }
+
+        function renderDioceseResults(items) {
+            if (!hasDiocesePicker) {
+                return;
+            }
+
+            currentDioceseItems = Array.isArray(items) ? items : [];
+            dioceseActiveIndex = -1;
+            dioceseListbox.replaceChildren();
+
+            if (currentDioceseItems.length === 0) {
+                setDioceseStatus(i18n.dioceseNoResults, false, false);
+                return;
+            }
+
+            const rawTokens = (dioceseLookupInput.value || '').trim().split(/[\s,]+/).filter(Boolean);
+
+            currentDioceseItems.forEach((item, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.id = 'registerDioceseOption-' + index;
+                button.setAttribute('role', 'option');
+                button.setAttribute('aria-selected', 'false');
+                button.className = 'list-group-item list-group-item-action text-start py-2';
+
+                const topRow = document.createElement('div');
+                topRow.className = 'd-flex justify-content-between align-items-start gap-2';
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'fw-semibold';
+                appendHighlightedText(nameSpan, item.name || '', rawTokens);
+                topRow.appendChild(nameSpan);
+
+                const provinceText = formatProvince(item.province_name || '');
+                if (provinceText !== '') {
+                    const provinceBadge = buildMetaBadge(provinceText, 'flex-shrink-0');
+                    topRow.appendChild(provinceBadge);
+                }
+
+                button.appendChild(topRow);
+
+                button.addEventListener('mousedown', function (event) {
+                    event.preventDefault();
+                });
+
+                button.addEventListener('click', function () {
+                    selectDiocese(item);
+                });
+
+                dioceseListbox.appendChild(button);
+            });
+
+            dioceseListbox.classList.remove('d-none');
+            setDioceseStatus('', false, true);
+        }
+
+        function filterDioceseOptions() {
+            if (!hasDiocesePicker) {
+                return;
+            }
+
+            const normalizedQuery = normalizeText(dioceseLookupInput.value || '');
+            const tokens = normalizedQuery ? normalizedQuery.split(' ').filter(Boolean) : [];
+            const filtered = dioceseOptions.filter((item) => {
+                if (tokens.length === 0) {
+                    return true;
+                }
+                const haystack = normalizeText([
+                    item.name || '',
+                    item.province_name || '',
+                ].join(' '));
+
+                return tokens.every((token) => haystack.includes(token));
+            });
+
+            renderDioceseResults(filtered);
+        }
+
+        function handleDioceseFilterChange(showParishResults) {
+            parishIdInput.value = '';
+            parishLookupInput.required = true;
+            parishLookupInput.classList.remove('is-invalid');
+            parishLookupInput.setCustomValidity('');
+
+            if (showParishResults) {
+                triggerSearch(true);
+                return;
+            }
+
+            cancelPendingSearch();
+            closeDropdown();
+        }
+
+        function selectDiocese(item) {
+            if (!hasDiocesePicker) {
+                return;
+            }
+
+            selectedDioceseId = String(item.id || '');
+            dioceseLookupInput.value = item.name || '';
+            selectedDioceseName.textContent = item.name || '';
+            selectedDioceseMeta.replaceChildren();
+
+            const provinceText = formatProvince(item.province_name || '');
+            if (provinceText !== '') {
+                selectedDioceseMeta.appendChild(buildMetaBadge(provinceText, ''));
+            }
+
+            closeDioceseDropdown();
+            dioceseSearchArea.classList.add('d-none');
+            selectedDioceseCard.classList.remove('d-none');
+            handleDioceseFilterChange(true);
+            parishLookupInput.focus();
+        }
+
+        function clearDioceseSelection(focusSearch) {
+            if (!hasDiocesePicker) {
+                return;
+            }
+
+            selectedDioceseId = '';
+            dioceseLookupInput.value = '';
+            selectedDioceseName.textContent = '';
+            selectedDioceseMeta.replaceChildren();
+            selectedDioceseCard.classList.add('d-none');
+            dioceseSearchArea.classList.remove('d-none');
+            handleDioceseFilterChange(false);
+
+            if (focusSearch) {
+                dioceseLookupInput.focus();
+                filterDioceseOptions();
+            }
         }
 
         function cancelPendingSearch() {
@@ -481,6 +731,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             }
 
             closeDropdown();
+            closeDioceseDropdown();
             parishSearchArea.classList.add('d-none');
             selectedParishCard.classList.remove('d-none');
         }
@@ -753,7 +1004,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
 
         function triggerSearch(immediate) {
             const query = (parishLookupInput.value || '').trim();
-            const dioceseId = dioceseFilter ? dioceseFilter.value : '';
+            const dioceseId = selectedDioceseId;
             lastSearchQuery = query;
 
             const digits = normalizeDigits(query);
@@ -801,18 +1052,56 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             });
         }
 
-        if (dioceseFilter) {
-            dioceseFilter.addEventListener('change', function () {
-                parishIdInput.value = '';
-                parishLookupInput.required = true;
-                parishLookupInput.classList.remove('is-invalid');
-                parishLookupInput.setCustomValidity('');
-                triggerSearch(true);
+        if (hasDiocesePicker) {
+            dioceseLookupInput.addEventListener('focus', filterDioceseOptions);
+            dioceseLookupInput.addEventListener('input', filterDioceseOptions);
+
+            dioceseLookupInput.addEventListener('keydown', function (event) {
+                const isOpen = !dioceseDropdown.classList.contains('d-none') && currentDioceseItems.length > 0;
+
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    if (!isOpen) {
+                        filterDioceseOptions();
+                        return;
+                    }
+                    const next = dioceseActiveIndex + 1 >= currentDioceseItems.length ? 0 : dioceseActiveIndex + 1;
+                    setActiveDioceseOption(next);
+                } else if (event.key === 'ArrowUp') {
+                    if (!isOpen) {
+                        return;
+                    }
+                    event.preventDefault();
+                    const prev = dioceseActiveIndex <= 0 ? currentDioceseItems.length - 1 : dioceseActiveIndex - 1;
+                    setActiveDioceseOption(prev);
+                } else if (event.key === 'Enter') {
+                    if (isOpen) {
+                        event.preventDefault();
+                        if (dioceseActiveIndex >= 0 && currentDioceseItems[dioceseActiveIndex]) {
+                            selectDiocese(currentDioceseItems[dioceseActiveIndex]);
+                        } else if (currentDioceseItems.length === 1) {
+                            selectDiocese(currentDioceseItems[0]);
+                        } else {
+                            setActiveDioceseOption(0);
+                        }
+                    }
+                } else if (event.key === 'Escape') {
+                    if (!dioceseDropdown.classList.contains('d-none')) {
+                        event.preventDefault();
+                        closeDioceseDropdown();
+                    }
+                }
             });
+
+            if (changeDioceseBtn) {
+                changeDioceseBtn.addEventListener('click', function () {
+                    clearDioceseSelection(true);
+                });
+            }
         }
 
         parishLookupInput.addEventListener('focus', function () {
-            if (hasPreloadedParishes || (dioceseFilter && dioceseFilter.value)) {
+            if (hasPreloadedParishes || selectedDioceseId !== '' || (parishLookupInput.value || '').trim() !== '') {
                 triggerSearch(true);
             }
         });
@@ -866,6 +1155,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             const nextFocused = event.relatedTarget;
             if (!nextFocused || !parishSearchArea.contains(nextFocused)) {
                 closeDropdown();
+                closeDioceseDropdown();
             }
         });
 
@@ -873,6 +1163,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             if (!parishSearchArea.contains(event.target) &&
                 (!changeParishBtn || !changeParishBtn.contains(event.target))) {
                 closeDropdown();
+                closeDioceseDropdown();
             }
         });
 

@@ -203,6 +203,15 @@ const parishDropdown = registerElement('registerParishDropdown');
 const parishListbox = registerElement('registerParishListbox');
 const parishStatus = registerElement('registerParishStatus');
 const parishError = registerElement('registerParishError');
+const dioceseLookupInput = registerElement('registerDioceseLookup', 'input');
+const dioceseDropdown = registerElement('registerDioceseDropdown');
+const dioceseListbox = registerElement('registerDioceseListbox');
+const dioceseStatus = registerElement('registerDioceseStatus');
+const dioceseSearchArea = registerElement('dioceseSearchArea');
+const selectedDioceseCard = registerElement('selectedDioceseCard');
+const selectedDioceseName = registerElement('selectedDioceseName');
+const selectedDioceseMeta = registerElement('selectedDioceseMeta');
+const changeDioceseBtn = registerElement('changeDioceseBtn', 'button');
 const parishSearchArea = registerElement('parishSearchArea');
 const selectedParishCard = registerElement('selectedParishCard');
 const selectedParishName = registerElement('selectedParishName');
@@ -214,9 +223,19 @@ const form = registerElement('selfRegisterForm', 'form');
 
 parishDropdown.classList.add('d-none');
 parishStatus.classList.add('d-none');
+dioceseDropdown.classList.add('d-none');
+dioceseStatus.classList.add('d-none');
+selectedDioceseCard.classList.add('d-none');
 selectedParishCard.classList.add('d-none');
 parishDropdown.appendChild(parishListbox);
 parishDropdown.appendChild(parishStatus);
+dioceseDropdown.appendChild(dioceseListbox);
+dioceseDropdown.appendChild(dioceseStatus);
+dioceseSearchArea.appendChild(dioceseLookupInput);
+dioceseSearchArea.appendChild(dioceseDropdown);
+selectedDioceseCard.appendChild(changeDioceseBtn);
+parishSearchArea.appendChild(selectedDioceseCard);
+parishSearchArea.appendChild(dioceseSearchArea);
 parishSearchArea.appendChild(parishLookupInput);
 parishSearchArea.appendChild(parishDropdown);
 selectedParishCard.appendChild(changeParishBtn);
@@ -243,12 +262,39 @@ function optionCount() {
     return parishListbox.querySelectorAll('[role="option"]').length;
 }
 
+function dioceseOptionCount() {
+    return dioceseListbox.querySelectorAll('[role="option"]').length;
+}
+
 parishLookupInput.focus();
 const focusOptions = optionCount();
 assertHarness(visible(parishDropdown), 'blank focus did not open the parish dropdown');
 assertHarness(visible(parishListbox), 'blank focus did not show the parish listbox');
 assertHarness(focusOptions === 8, 'blank focus rendered ' + focusOptions + ' options instead of 8');
 assertHarness(parishLookupInput.getAttribute('aria-expanded') === 'true', 'blank focus did not set aria-expanded');
+
+dioceseLookupInput.focus();
+const dioceseFocusOptions = dioceseOptionCount();
+assertHarness(visible(dioceseDropdown), 'blank focus did not open the diocese dropdown');
+assertHarness(visible(dioceseListbox), 'blank focus did not show the diocese listbox');
+assertHarness(dioceseFocusOptions === 2, 'blank focus rendered ' + dioceseFocusOptions + ' diocese options instead of 2');
+
+const texasDioceseOption = dioceseListbox.querySelectorAll('[role="option"]')[0];
+texasDioceseOption.dispatchEvent({ type: 'click' });
+const filteredParishOptions = optionCount();
+assertHarness(visible(selectedDioceseCard), 'selecting a diocese did not show the selected-diocese card');
+assertHarness(!visible(dioceseSearchArea), 'selecting a diocese did not hide the diocese search area');
+assertHarness(selectedDioceseName.textContent === 'Texas', 'selecting a diocese did not populate the selected-diocese name');
+assertHarness(filteredParishOptions === 5, 'selecting Texas rendered ' + filteredParishOptions + ' parish options instead of 5');
+assertHarness(visible(parishDropdown), 'selecting a diocese did not open the filtered parish dropdown');
+
+changeDioceseBtn.dispatchEvent({ type: 'click' });
+const changedDioceseOptions = dioceseOptionCount();
+assertHarness(!visible(selectedDioceseCard), 'Change did not hide the selected-diocese card');
+assertHarness(visible(dioceseSearchArea), 'Change did not restore the diocese search area');
+assertHarness(visible(dioceseDropdown), 'Change did not reopen the diocese dropdown');
+assertHarness(changedDioceseOptions === 2, 'Change rendered ' + changedDioceseOptions + ' diocese options instead of 2');
+assertHarness(!visible(parishDropdown), 'Change did not close the parish dropdown while changing the diocese');
 
 const firstOption = parishListbox.querySelectorAll('[role="option"]')[0];
 firstOption.dispatchEvent({ type: 'click' });
@@ -276,4 +322,12 @@ parishLookupInput.dispatchEvent({ type: 'input' });
 assertHarness(optionCount() === 0, 'two unfiltered UEID digits rendered parish options');
 assertHarness(parishStatus.textContent.length > 0, 'two unfiltered UEID digits did not show the type-more-digits status');
 
-console.log(JSON.stringify({ focusOptions, changeOptions, postalAliasOptions, numericStatus: parishStatus.textContent }));
+console.log(JSON.stringify({
+    focusOptions,
+    changeOptions,
+    postalAliasOptions,
+    dioceseFocusOptions,
+    filteredParishOptions,
+    changedDioceseOptions,
+    numericStatus: parishStatus.textContent,
+}));
