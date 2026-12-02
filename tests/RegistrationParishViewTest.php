@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Controllers\Auth\RegisterController;
+use App\Services\RegistrationParishLookupService;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Services;
 use ReflectionMethod;
@@ -241,7 +242,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         ];
 
         $script = implode("\n", [
-            'const usStateCodes = ' . json_encode(\App\Services\RegistrationParishLookupService::stateCodes()) . ';',
+            'const usStateCodes = ' . json_encode(RegistrationParishLookupService::stateCodes()) . ';',
             'const usStateCodeSet = new Set(Object.values(usStateCodes));',
             $blocks['normalizeText'],
             $blocks['stateCodeFor'],
@@ -278,37 +279,40 @@ final class RegistrationParishViewTest extends CIUnitTestCase
 
     public function testBlankFocusAndChangeRenderPreloadedParishes(): void
     {
-        if (! function_exists('shell_exec') || ! function_exists('exec')) {
-            $this->markTestSkipped('shell_exec and exec are required to exercise the registration UI JavaScript.');
+        if (! function_exists('exec')) {
+            $this->markTestSkipped('exec is required to exercise the registration UI JavaScript.');
         }
 
-        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
-        if ($node === '') {
+        $nodeVersionOutput = [];
+        $nodeVersionExitCode = 1;
+        exec('node --version 2>&1', $nodeVersionOutput, $nodeVersionExitCode);
+        if ($nodeVersionExitCode !== 0) {
             $this->markTestSkipped('node is required to exercise the registration UI JavaScript.');
         }
 
+        $lookup = new RegistrationParishLookupService();
         $items = [];
         for ($i = 1; $i <= 8; $i++) {
-            $name = 'St Test ' . $i;
-            $items[] = [
+            $row = [
                 'id'            => $i,
-                'name'          => $name,
+                'name'          => 'St Test ' . $i,
                 'parish_ueid'   => '1000-000' . $i,
                 'street'        => '',
-                'city'          => 'Lowell',
-                'state'         => 'Massachusetts',
+                'city'          => 'Austin',
+                'state'         => 'Texas',
                 'county'        => '',
                 'zip'           => '',
-                'country'       => '',
+                'country'       => 'United States',
                 'diocese_id'    => 1,
-                'diocese_name'  => 'Massachusetts',
-                'province_name' => 'Province I',
-                'location'      => 'Lowell, Massachusetts',
-                'address_line'  => 'Lowell, Massachusetts',
-                'label'         => $name . ' — Lowell, Massachusetts (Massachusetts)',
-                'search_groups' => ['lowell massachusetts ma'],
+                'diocese_name'  => 'Texas',
+                'province_name' => 'Province VII',
             ];
+            $item = $lookup->formatItem($row);
+            $item['search_groups'] = $this->addressGroupTerms($row);
+            $items[] = $item;
         }
+
+        $this->assertSame(['austin texas tx united states'], $items[0]['search_groups']);
 
         $routes = Services::routes();
         $routes->get('register', 'App\\Controllers\\Auth\\RegisterController::registerView', ['as' => 'register']);
@@ -339,7 +343,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         try {
             $output = [];
             $exitCode = 1;
-            exec(escapeshellarg($node) . ' ' . escapeshellarg($scriptPath) . ' 2>&1', $output, $exitCode);
+            exec('node ' . escapeshellarg($scriptPath) . ' 2>&1', $output, $exitCode);
         } finally {
             @unlink($scriptPath);
         }
@@ -350,6 +354,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertIsArray($result);
         $this->assertSame(8, $result['focusOptions'] ?? null);
         $this->assertSame(8, $result['changeOptions'] ?? null);
+        $this->assertSame(8, $result['postalAliasOptions'] ?? null);
         $this->assertNotSame('', (string) ($result['numericStatus'] ?? ''));
     }
 
@@ -410,7 +415,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
      */
     private function addressGroupTerms(array $row): array
     {
-        $reflection = new \ReflectionClass(\App\Services\RegistrationParishLookupService::class);
+        $reflection = new \ReflectionClass(RegistrationParishLookupService::class);
         $service = $reflection->newInstanceWithoutConstructor();
         $method = $reflection->getMethod('addressGroupTerms');
 
