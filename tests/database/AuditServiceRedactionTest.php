@@ -2,10 +2,10 @@
 
 use App\Models\AuditLogModel;
 use App\Services\AuditService;
-use App\Services\MonitoringService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
@@ -13,6 +13,7 @@ use Config\Services;
 final class AuditServiceRedactionTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use IsolatedMonitoringLogs;
 
     private array $originalEnv = [];
 
@@ -25,7 +26,6 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.auditDbEnabled', 'true');
         $this->setEnvValue('monitoring.auditLogEnabled', 'true');
 
-        $this->cleanupMonitoringLog();
         Services::reset(true);
         $this->rebuildAuditSchema();
     }
@@ -41,7 +41,7 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
 
     public function testAuditServiceRedactsSensitiveFieldsBeforePersistingAndLogging(): void
     {
-        $service = new AuditService(model(AuditLogModel::class), new MonitoringService());
+        $service = new AuditService(model(AuditLogModel::class), $this->isolatedMonitoringService());
 
         $service->log('donation.create', [
             'user_id' => 5,
@@ -98,6 +98,40 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         $this->assertStringNotContainsString('Private giving note', $monitorContents);
     }
 
+    public function testAuditSnapshotsPreserveSchemaValuesThatLookLikeIpAddresses(): void
+    {
+        $service = new AuditService(model(AuditLogModel::class), $this->isolatedMonitoringService());
+
+        $service->log('system.chart_account.created', [
+            'user_id' => 5,
+            'entity_type' => 'chart_account',
+            'entity_id' => 31,
+            'old_values' => [
+                'code' => '10.20.30.40',
+                'remote_ip' => '2001:db8::10',
+            ],
+            'new_values' => [
+                'code' => '10.20.30.40',
+                'name' => 'Network Equipment',
+                'account_type' => 'asset',
+                'client_ip' => '192.0.2.10',
+            ],
+        ]);
+
+        $row = $this->db->table('audit_log')->where('action', 'system.chart_account.created')->get()->getRowArray();
+
+        $this->assertNotNull($row);
+
+        $oldValues = json_decode((string) $row['old_values'], true, 512, JSON_THROW_ON_ERROR);
+        $newValues = json_decode((string) $row['new_values'], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame('10.20.30.40', $oldValues['code']);
+        $this->assertSame('10.20.30.40', $newValues['code']);
+        $this->assertSame('Network Equipment', $newValues['name']);
+        $this->assertSame('[REDACTED]', $oldValues['remote_ip']);
+        $this->assertSame('[REDACTED]', $newValues['client_ip']);
+    }
+
     private function rebuildAuditSchema(): void
     {
         $forge = \Config\Database::forge();
@@ -119,30 +153,6 @@ final class AuditServiceRedactionTest extends CIUnitTestCase
         ]);
         $forge->addKey('id', true);
         $forge->createTable('audit_log', true);
-    }
-
-    private function monitoringLogPath(): string
-    {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
-    }
-
-    private function cleanupMonitoringLog(): void
-    {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function readMonitoringLog(): string
-    {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
-
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
-
-        return (string) $contents;
     }
 
     private function setEnvValue(string $key, string $value): void

@@ -4,14 +4,38 @@
 
 <?= $this->section('pageStyles') ?>
 <style {csp-style-nonce}>
+    .register-parish-dropdown {
+        z-index: 1050;
+    }
+
     .register-parish-listbox {
         max-height: 20rem;
         overflow-y: auto;
-        z-index: 1050;
     }
 
     .register-parish-listbox .list-group-item.active {
         z-index: 2;
+    }
+
+    .register-parish-listbox .list-group-item.active .text-body-secondary {
+        color: rgba(var(--bs-white-rgb), 0.85) !important;
+    }
+
+    .register-parish-listbox .list-group-item.active .badge {
+        color: var(--bs-white) !important;
+        border-color: rgba(var(--bs-white-rgb), 0.65) !important;
+    }
+
+    .register-parish-mark {
+        padding: 0 0.1em;
+        border-radius: 0.15rem;
+        background-color: rgba(var(--bs-warning-rgb), 0.3);
+        color: inherit;
+    }
+
+    .register-parish-listbox .list-group-item.active .register-parish-mark {
+        background-color: rgba(var(--bs-white-rgb), 0.25);
+        color: var(--bs-white);
     }
 </style>
 <?= $this->endSection() ?>
@@ -23,6 +47,7 @@ $initialParishes = $initialParishes ?? [];
 $dioceses = $dioceses ?? [];
 $parishSearchUrl = (string) ($parishSearchUrl ?? site_url('register/parishes'));
 $minQueryChars = (int) ($minQueryChars ?? 2);
+$minNumericDigits = (int) ($minNumericDigits ?? \App\Services\RegistrationParishLookupService::MIN_NUMERIC_DIGITS);
 
 $formatDioceseLabel = static function (string $dioceseName, string $prefix): string {
     $trimmed = trim($dioceseName);
@@ -37,11 +62,30 @@ $formatDioceseLabel = static function (string $dioceseName, string $prefix): str
     return $prefix . ': ' . $trimmed;
 };
 
+$formatProvinceLabel = static function (string $provinceName, string $prefix): string {
+    $trimmed = trim($provinceName);
+    if ($trimmed === '') {
+        return '';
+    }
+
+    if (preg_match('/^(province|provincia)\b/i', $trimmed) === 1) {
+        return $trimmed;
+    }
+
+    return $prefix . ': ' . $trimmed;
+};
+
+$sessionErrors = session('errors');
+$parishErrorText = is_array($sessionErrors) && isset($sessionErrors['parish_id'])
+    ? trim((string) $sessionErrors['parish_id'])
+    : '';
+$hasParishError = $parishErrorText !== '';
+
 $selectedId = is_array($selectedParish) ? (string) ($selectedParish['id'] ?? '') : '';
 $selectedName = is_array($selectedParish) ? (string) ($selectedParish['name'] ?? '') : '';
 $selectedAddress = is_array($selectedParish) ? (string) ($selectedParish['address_line'] ?? '') : '';
 $selectedDiocese = is_array($selectedParish) ? $formatDioceseLabel((string) ($selectedParish['diocese_name'] ?? ''), (string) lang('Auth.parishDiocesePrefix')) : '';
-$selectedProvince = is_array($selectedParish) ? (string) ($selectedParish['province_name'] ?? '') : '';
+$selectedProvince = is_array($selectedParish) ? $formatProvinceLabel((string) ($selectedParish['province_name'] ?? ''), (string) lang('Auth.parishProvincePrefix')) : '';
 $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ueid'] ?? '') : '';
 ?>
 <div class="container d-flex justify-content-center p-5">
@@ -52,14 +96,14 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
 
             <?php if (session('error') !== null): ?>
                 <div class="alert alert-danger" role="alert"><?= esc((string) session('error')) ?></div>
-            <?php elseif (session('errors') !== null): ?>
+            <?php elseif ($sessionErrors !== null): ?>
                 <div class="alert alert-danger" role="alert">
-                    <?php if (is_array(session('errors'))): ?>
-                        <?php foreach (session('errors') as $error): ?>
+                    <?php if (is_array($sessionErrors)): ?>
+                        <?php foreach ($sessionErrors as $error): ?>
                             <?= esc((string) $error) ?><br>
                         <?php endforeach; ?>
                     <?php else: ?>
-                        <?= esc((string) session('errors')) ?>
+                        <?= esc((string) $sessionErrors) ?>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -91,7 +135,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                                             <span class="badge border border-secondary text-body-secondary fw-normal"><?= esc($selectedDiocese) ?></span>
                                         <?php endif; ?>
                                         <?php if ($selectedProvince !== ''): ?>
-                                            <span class="badge border border-secondary text-body-secondary fw-normal"><?= esc(lang('Auth.parishProvincePrefix') . ': ' . $selectedProvince) ?></span>
+                                            <span class="badge border border-secondary text-body-secondary fw-normal"><?= esc($selectedProvince) ?></span>
                                         <?php endif; ?>
                                         <?php if ($selectedUeid !== ''): ?>
                                             <span class="badge border border-secondary text-body-secondary fw-normal font-monospace"><?= esc($selectedUeid) ?></span>
@@ -103,6 +147,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     </div>
 
                     <div id="parishSearchArea" class="<?= $selectedId !== '' ? 'd-none' : '' ?>">
+                        <label for="registerParishLookup" class="form-label mb-1"><?= esc(lang('Auth.parish')) ?></label>
+
                         <?php if (count($dioceses) > 1): ?>
                             <select class="form-select form-select-sm mb-2" id="registerDioceseFilter" aria-label="<?= esc(lang('Auth.parishFilterDiocese'), 'attr') ?>">
                                 <option value=""><?= esc(lang('Auth.parishAllDioceses')) ?></option>
@@ -113,23 +159,25 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                         <?php endif; ?>
 
                         <div class="position-relative">
-                            <div class="form-floating">
-                                <input
-                                    type="text"
-                                    class="form-control"
-                                    id="registerParishLookup"
-                                    role="combobox"
-                                    aria-autocomplete="list"
-                                    aria-expanded="false"
-                                    aria-controls="registerParishListbox"
-                                    aria-describedby="registerParishHelp"
-                                    autocomplete="off"
-                                    placeholder="<?= esc(lang('Auth.parishSearchPlaceholder'), 'attr') ?>"
-                                    value="<?= esc(is_array($selectedParish) ? (string) ($selectedParish['label'] ?? '') : '', 'attr') ?>"
-                                >
-                                <label for="registerParishLookup"><?= esc(lang('Auth.parish')) ?></label>
+                            <input
+                                type="text"
+                                class="form-control<?= $hasParishError ? ' is-invalid' : '' ?>"
+                                id="registerParishLookup"
+                                role="combobox"
+                                aria-autocomplete="list"
+                                aria-expanded="false"
+                                aria-controls="registerParishListbox"
+                                aria-describedby="registerParishHelp"
+                                autocomplete="off"
+                                placeholder="<?= esc(lang('Auth.parishSearchPlaceholder'), 'attr') ?>"
+                                value="<?= esc(is_array($selectedParish) ? (string) ($selectedParish['label'] ?? '') : '', 'attr') ?>"
+                                <?= $selectedId === '' ? 'required' : '' ?>
+                            >
+                            <div class="invalid-feedback" id="registerParishError"><?= esc($parishErrorText) ?></div>
+                            <div id="registerParishDropdown" class="position-absolute w-100 mt-1 d-none shadow-sm border rounded bg-body register-parish-dropdown">
+                                <div id="registerParishListbox" role="listbox" class="list-group list-group-flush register-parish-listbox"></div>
+                                <div id="registerParishStatus" role="status" aria-live="polite" class="px-3 py-2 small text-body-secondary bg-body-tertiary border-top d-none"></div>
                             </div>
-                            <div id="registerParishListbox" role="listbox" class="list-group shadow-sm position-absolute w-100 mt-1 d-none register-parish-listbox"></div>
                         </div>
                         <div id="registerParishHelp" class="form-text"><?= esc(lang('Auth.parishSearchHelp')) ?></div>
                     </div>
@@ -178,7 +226,10 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const usernameInput = document.getElementById('registerUsername');
         const parishIdInput = document.getElementById('registerParish');
         const parishLookupInput = document.getElementById('registerParishLookup');
+        const parishDropdown = document.getElementById('registerParishDropdown');
         const parishListbox = document.getElementById('registerParishListbox');
+        const parishStatus = document.getElementById('registerParishStatus');
+        const parishError = document.getElementById('registerParishError');
         const dioceseFilter = document.getElementById('registerDioceseFilter');
         const parishSearchArea = document.getElementById('parishSearchArea');
         const selectedParishCard = document.getElementById('selectedParishCard');
@@ -193,6 +244,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         const initialSelectedParish = <?= json_encode($selectedParish, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const parishSearchUrl = <?= json_encode($parishSearchUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const minQueryChars = <?= (int) $minQueryChars ?>;
+        const minNumericDigits = <?= (int) $minNumericDigits ?>;
+        const usStateCodes = <?= json_encode(\App\Services\RegistrationParishLookupService::stateCodes(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
         const i18n = {
             selectionRequired: <?= json_encode((string) lang('Auth.parishSelectionRequired'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -201,6 +254,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             searching: <?= json_encode((string) lang('Auth.parishSearching'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             noResults: <?= json_encode((string) lang('Auth.parishNoResults'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             typeMore: <?= json_encode((string) lang('Auth.parishTypeMore'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            typeMoreDigits: <?= json_encode((string) lang('Auth.parishTypeMoreDigits'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             showingTruncated: <?= json_encode((string) lang('Auth.parishShowingTruncated'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             searchError: <?= json_encode((string) lang('Auth.parishSearchError'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             rateLimited: <?= json_encode((string) lang('Auth.parishRateLimited'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -208,10 +262,13 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             hidePassword: <?= json_encode((string) lang('Auth.hidePassword'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         };
 
+        const hasPreloadedParishes = Array.isArray(initialParishes) && initialParishes.length > 0;
+
         let currentItems = [];
         let activeIndex = -1;
         let debounceTimer = null;
         let activeController = null;
+        let lastSearchQuery = '';
 
         function syncUsername() {
             const email = (emailInput.value || '').trim().toLowerCase();
@@ -229,8 +286,22 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 base = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
             }
             base = base.replace(/['’`.]/g, '');
-            base = base.replace(/[^a-z0-9\u00c0-\u024f]+/gi, ' ');
-            return base.trim();
+            try {
+                base = base.replace(new RegExp('[^\\p{L}\\p{N}]+', 'gu'), ' ');
+            } catch (e) {
+                base = base.replace(/[^a-z0-9]+/gi, ' ');
+            }
+            base = base.replace(/\bsaint\b/g, 'st');
+            return base.replace(/\s+/g, ' ').trim();
+        }
+
+        const usStateCodeSet = new Set(Object.values(usStateCodes));
+
+        function stateCodeFor(normalizedState) {
+            if (Object.prototype.hasOwnProperty.call(usStateCodes, normalizedState)) {
+                return usStateCodes[normalizedState];
+            }
+            return usStateCodeSet.has(normalizedState) ? normalizedState : '';
         }
 
         function normalizeDigits(text) {
@@ -248,28 +319,63 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             return i18n.diocesePrefix + ': ' + trimmed;
         }
 
-        function openListbox() {
-            parishListbox.classList.remove('d-none');
-            parishLookupInput.setAttribute('aria-expanded', 'true');
+        function formatProvince(name) {
+            const trimmed = String(name || '').trim();
+            if (!trimmed) {
+                return '';
+            }
+            if (/^(province|provincia)\b/i.test(trimmed)) {
+                return trimmed;
+            }
+            return i18n.provincePrefix + ': ' + trimmed;
         }
 
-        function closeListbox() {
+        function cancelPendingSearch() {
+            if (debounceTimer !== null) {
+                clearTimeout(debounceTimer);
+                debounceTimer = null;
+            }
+            if (activeController) {
+                activeController.abort();
+                activeController = null;
+            }
+        }
+
+        function openDropdown() {
+            parishDropdown.classList.remove('d-none');
+            parishLookupInput.setAttribute('aria-expanded', currentItems.length > 0 ? 'true' : 'false');
+        }
+
+        function closeDropdown() {
+            cancelPendingSearch();
+            parishDropdown.classList.add('d-none');
             parishListbox.classList.add('d-none');
+            parishStatus.classList.add('d-none');
             parishLookupInput.setAttribute('aria-expanded', 'false');
             parishLookupInput.removeAttribute('aria-activedescendant');
             activeIndex = -1;
         }
 
-        function showStatusRow(message, isError) {
-            currentItems = [];
-            activeIndex = -1;
-            parishListbox.replaceChildren();
+        function setStatus(message, isError, keepListbox) {
+            if (!keepListbox) {
+                currentItems = [];
+                activeIndex = -1;
+                parishListbox.replaceChildren();
+                parishListbox.classList.add('d-none');
+            }
 
-            const row = document.createElement('div');
-            row.className = 'list-group-item small ' + (isError ? 'text-danger' : 'text-body-secondary');
-            row.textContent = message;
-            parishListbox.appendChild(row);
-            openListbox();
+            if (message) {
+                parishStatus.textContent = message;
+                parishStatus.className = 'px-3 py-2 small bg-body-tertiary ' +
+                    (keepListbox ? 'border-top ' : '') +
+                    (isError ? 'text-danger' : 'text-body-secondary');
+                parishStatus.classList.remove('d-none');
+            } else {
+                parishStatus.textContent = '';
+                parishStatus.classList.add('d-none');
+            }
+
+            openDropdown();
         }
 
         function setActiveOption(index) {
@@ -295,10 +401,60 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             return badge;
         }
 
+        function appendHighlightedText(parent, text, rawTokens) {
+            const source = String(text || '');
+            if (!source || !rawTokens || rawTokens.length === 0) {
+                parent.appendChild(document.createTextNode(source));
+                return;
+            }
+
+            const escaped = rawTokens
+                .filter((tok) => tok.length >= 2)
+                .map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+            if (escaped.length === 0) {
+                parent.appendChild(document.createTextNode(source));
+                return;
+            }
+
+            const pattern = new RegExp('(' + escaped.join('|') + ')', 'gi');
+            let lastIndex = 0;
+            let match;
+
+            while ((match = pattern.exec(source)) !== null) {
+                if (match.index > lastIndex) {
+                    parent.appendChild(document.createTextNode(source.slice(lastIndex, match.index)));
+                }
+                const mark = document.createElement('mark');
+                mark.className = 'register-parish-mark';
+                mark.textContent = match[0];
+                parent.appendChild(mark);
+                lastIndex = pattern.lastIndex;
+                if (match[0].length === 0) {
+                    break;
+                }
+            }
+
+            if (lastIndex < source.length) {
+                parent.appendChild(document.createTextNode(source.slice(lastIndex)));
+            }
+        }
+
         function selectParish(item) {
+            cancelPendingSearch();
+            const currentTyped = (parishLookupInput.value || '').trim();
+            if (currentTyped !== '') {
+                lastSearchQuery = currentTyped;
+            }
+
             parishIdInput.value = String(item.id);
             parishLookupInput.value = item.label || item.name || '';
+            parishLookupInput.required = false;
+            parishLookupInput.classList.remove('is-invalid');
             parishLookupInput.setCustomValidity('');
+            if (parishError) {
+                parishError.textContent = '';
+            }
 
             selectedParishName.textContent = item.name || '';
 
@@ -316,27 +472,34 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             if (dioceseText !== '') {
                 selectedParishMeta.appendChild(buildMetaBadge(dioceseText, ''));
             }
-            if (item.province_name) {
-                selectedParishMeta.appendChild(buildMetaBadge(i18n.provincePrefix + ': ' + item.province_name, ''));
+            const provinceText = formatProvince(item.province_name || '');
+            if (provinceText !== '') {
+                selectedParishMeta.appendChild(buildMetaBadge(provinceText, ''));
             }
             if (item.parish_ueid) {
                 selectedParishMeta.appendChild(buildMetaBadge(item.parish_ueid, 'font-monospace'));
             }
 
-            closeListbox();
+            closeDropdown();
             parishSearchArea.classList.add('d-none');
             selectedParishCard.classList.remove('d-none');
         }
 
         function clearSelection(focusSearch) {
+            cancelPendingSearch();
             parishIdInput.value = '';
-            parishLookupInput.value = '';
+            parishLookupInput.value = lastSearchQuery;
+            parishLookupInput.required = true;
+            parishLookupInput.classList.remove('is-invalid');
             parishLookupInput.setCustomValidity('');
             selectedParishCard.classList.add('d-none');
             parishSearchArea.classList.remove('d-none');
 
             if (focusSearch) {
                 parishLookupInput.focus();
+                if (lastSearchQuery !== '') {
+                    parishLookupInput.select();
+                }
                 triggerSearch(true);
             }
         }
@@ -347,9 +510,13 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             parishListbox.replaceChildren();
 
             if (currentItems.length === 0) {
-                showStatusRow(i18n.noResults, false);
+                setStatus(i18n.noResults, false, false);
                 return;
             }
+
+            const rawQuery = (parishLookupInput.value || '').trim();
+            const rawTokens = rawQuery.split(/[\s,]+/).filter(Boolean);
+            const normQuery = normalizeText(rawQuery);
 
             currentItems.forEach((item, index) => {
                 const button = document.createElement('button');
@@ -364,7 +531,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
 
                 const nameSpan = document.createElement('span');
                 nameSpan.className = 'fw-semibold';
-                nameSpan.textContent = item.name || '';
+                appendHighlightedText(nameSpan, item.name || '', rawTokens);
                 topRow.appendChild(nameSpan);
 
                 if (item.parish_ueid) {
@@ -377,13 +544,17 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 button.appendChild(topRow);
 
                 const geoParts = [];
-                if (item.street) {
-                    geoParts.push(item.street);
+                const geoLine = String(item.address_line || item.location || '').trim();
+                if (geoLine !== '') {
+                    geoParts.push(geoLine);
                 }
-                if (item.location) {
-                    geoParts.push(item.location);
+                const county = String(item.county || '').trim();
+                if (county !== '' && normQuery !== '' && normalizeText(county) !== '' &&
+                    normQuery.includes(normalizeText(county)) &&
+                    !normalizeText(geoLine).includes(normalizeText(county))) {
+                    geoParts.push(county);
                 }
-                const geoText = geoParts.join(', ');
+                const geoText = geoParts.join(' \u00b7 ');
                 const dioceseText = formatDiocese(item.diocese_name || '');
 
                 if (geoText !== '' || dioceseText !== '') {
@@ -395,12 +566,14 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                         pin.className = 'bi bi-geo-alt me-1';
                         pin.setAttribute('aria-hidden', 'true');
                         subRow.appendChild(pin);
-                        subRow.appendChild(document.createTextNode(geoText));
+                        appendHighlightedText(subRow, geoText, rawTokens);
                     }
 
                     if (dioceseText !== '') {
-                        const prefix = geoText !== '' ? ' \u00b7 ' : '';
-                        subRow.appendChild(document.createTextNode(prefix + dioceseText));
+                        if (geoText !== '') {
+                            subRow.appendChild(document.createTextNode(' \u00b7 '));
+                        }
+                        appendHighlightedText(subRow, dioceseText, rawTokens);
                     }
 
                     button.appendChild(subRow);
@@ -417,59 +590,111 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 parishListbox.appendChild(button);
             });
 
+            parishListbox.classList.remove('d-none');
+
             if (truncated) {
-                const footer = document.createElement('div');
-                footer.className = 'list-group-item small text-body-secondary bg-body-tertiary';
-                footer.textContent = i18n.showingTruncated
+                const msg = i18n.showingTruncated
                     .replace('{shown}', String(currentItems.length))
                     .replace('{total}', String(totalMatches));
-                parishListbox.appendChild(footer);
+                setStatus(msg, false, true);
+            } else {
+                setStatus('', false, true);
             }
-
-            openListbox();
         }
 
         function filterInitialParishes(query, dioceseId) {
             const normQuery = normalizeText(query);
             const queryDigits = normalizeDigits(query);
             const tokens = normQuery ? normQuery.split(' ').filter(Boolean) : [];
+            const isUeidLike = /^[\d\-\s]+$/.test(query.trim()) && queryDigits.length >= (dioceseId ? 2 : minNumericDigits);
 
-            const filtered = initialParishes.filter((item) => {
+            const scored = [];
+            initialParishes.forEach((item) => {
                 if (dioceseId && String(item.diocese_id || '') !== String(dioceseId)) {
-                    return false;
-                }
-                if (tokens.length === 0) {
-                    return true;
+                    return;
                 }
                 const ueidDigits = normalizeDigits(item.parish_ueid || '');
-                if (/^[\d\-\s]+$/.test(query.trim()) && queryDigits.length >= 2 && ueidDigits.includes(queryDigits)) {
-                    return true;
+                if (tokens.length === 0) {
+                    scored.push({ score: 100, item: item });
+                    return;
                 }
-                const haystack = normalizeText([
-                    item.name,
-                    item.city,
-                    item.state,
-                    item.county,
-                    item.street,
-                    item.zip,
-                    item.diocese_name,
-                    item.province_name,
-                    ueidDigits,
-                ].join(' '));
 
-                return tokens.every((tok) => haystack.includes(tok));
+                const normName = normalizeText(item.name || '');
+                const stateCode = stateCodeFor(normalizeText(item.state || ''));
+                // Match each address group on its own so one query never pairs fields
+                // from the physical and mailing addresses.
+                const groups = Array.isArray(item.search_groups) && item.search_groups.length > 0
+                    ? item.search_groups
+                    : [''];
+
+                const allMatch = groups.some((groupTerms) => {
+                    const haystack = normalizeText([
+                        item.name,
+                        groupTerms,
+                        item.diocese_name,
+                        item.province_name,
+                        ueidDigits,
+                    ].join(' '));
+                    const words = new Set(haystack.split(' ').filter(Boolean));
+
+                    return tokens.every((tok) => {
+                        if (tok.length <= 2) {
+                            if (words.has(tok)) {
+                                return true;
+                            }
+                            for (const w of words) {
+                                if (w.startsWith(tok)) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }
+                        if (haystack.includes(tok)) {
+                            return true;
+                        }
+                        if (tok.length >= 4 && tok.endsWith('s')) {
+                            return words.has(tok.slice(0, -1));
+                        }
+                        return false;
+                    });
+                });
+
+                if (!allMatch && !(isUeidLike && ueidDigits.includes(queryDigits))) {
+                    return;
+                }
+
+                let score = 100;
+                if (queryDigits && ueidDigits === queryDigits) {
+                    score = 1000;
+                } else if (normName === normQuery) {
+                    score = 800;
+                } else if (stateCode !== '' && normQuery === stateCode) {
+                    score = 700;
+                } else if (normName.startsWith(normQuery)) {
+                    score = 600;
+                } else if (tokens.every((tok) => normName.includes(tok))) {
+                    score = 400;
+                }
+                scored.push({ score: score, item: item });
             });
 
-            renderResults(filtered.slice(0, 20), filtered.length, filtered.length > 20);
+            scored.sort((a, b) => {
+                if (a.score !== b.score) {
+                    return b.score - a.score;
+                }
+                return String(a.item.name || '').localeCompare(String(b.item.name || ''));
+            });
+
+            const ordered = scored.map((entry) => entry.item);
+            renderResults(ordered.slice(0, 20), ordered.length, ordered.length > 20);
         }
 
         function fetchParishes(query, dioceseId) {
-            if (activeController) {
-                activeController.abort();
-            }
+            cancelPendingSearch();
             activeController = typeof AbortController === 'function' ? new AbortController() : null;
+            const requestController = activeController;
 
-            showStatusRow(i18n.searching, false);
+            setStatus(i18n.searching, false, false);
 
             const params = new URLSearchParams();
             if (query !== '') {
@@ -489,8 +714,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     'Accept': 'application/json',
                 },
             };
-            if (activeController) {
-                fetchOptions.signal = activeController.signal;
+            if (requestController) {
+                fetchOptions.signal = requestController.signal;
             }
 
             fetch(parishSearchUrl + separator + params.toString(), fetchOptions)
@@ -504,44 +729,66 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     return response.json();
                 })
                 .then(function (data) {
+                    if (requestController && activeController !== requestController) {
+                        return;
+                    }
+                    activeController = null;
                     renderResults(data.parishes || [], Number(data.total_matches || 0), Boolean(data.truncated));
                 })
                 .catch(function (error) {
                     if (error && error.name === 'AbortError') {
                         return;
                     }
-                    if (error && error.message === 'RATE_LIMITED') {
-                        showStatusRow(i18n.rateLimited, true);
+                    if (requestController && activeController !== requestController) {
                         return;
                     }
-                    showStatusRow(i18n.searchError, true);
+                    activeController = null;
+                    if (error && error.message === 'RATE_LIMITED') {
+                        setStatus(i18n.rateLimited, true, false);
+                        return;
+                    }
+                    setStatus(i18n.searchError, true, false);
                 });
         }
 
         function triggerSearch(immediate) {
             const query = (parishLookupInput.value || '').trim();
             const dioceseId = dioceseFilter ? dioceseFilter.value : '';
+            lastSearchQuery = query;
 
-            if (Array.isArray(initialParishes) && initialParishes.length > 0) {
+            const digits = normalizeDigits(query);
+            const isNumericOnly = query !== '' && /^[\d\-\s]+$/.test(query);
+            const minUeidDigits = dioceseId ? 2 : minNumericDigits;
+            const isUeidLike = isNumericOnly && digits.length >= minUeidDigits;
+            const normLen = normalizeText(query).length;
+
+            if (hasPreloadedParishes) {
+                cancelPendingSearch();
+                if (query === '') {
+                    filterInitialParishes(query, dioceseId);
+                    return;
+                }
+                if (!dioceseId && isNumericOnly && !isUeidLike) {
+                    setStatus(i18n.typeMoreDigits, false, false);
+                    return;
+                }
                 filterInitialParishes(query, dioceseId);
                 return;
             }
 
-            const digits = normalizeDigits(query);
-            const isUeidLike = query !== '' && /^[\d\-\s]+$/.test(query) && digits.length >= 2;
-            const normLen = normalizeText(query).length;
-
-            if (!dioceseId && !isUeidLike && normLen < minQueryChars) {
+            if (!dioceseId && !isUeidLike && (isNumericOnly || normLen < minQueryChars)) {
+                cancelPendingSearch();
                 if (normLen > 0) {
-                    showStatusRow(i18n.typeMore, false);
+                    setStatus(isNumericOnly ? i18n.typeMoreDigits : i18n.typeMore, false, false);
                 } else {
-                    closeListbox();
+                    closeDropdown();
                 }
                 return;
             }
 
-            clearTimeout(debounceTimer);
+            cancelPendingSearch();
             debounceTimer = setTimeout(function () {
+                debounceTimer = null;
                 fetchParishes(query, dioceseId);
             }, immediate ? 0 : 200);
         }
@@ -557,25 +804,29 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         if (dioceseFilter) {
             dioceseFilter.addEventListener('change', function () {
                 parishIdInput.value = '';
+                parishLookupInput.required = true;
+                parishLookupInput.classList.remove('is-invalid');
                 parishLookupInput.setCustomValidity('');
                 triggerSearch(true);
             });
         }
 
         parishLookupInput.addEventListener('focus', function () {
-            if ((Array.isArray(initialParishes) && initialParishes.length > 0) || (dioceseFilter && dioceseFilter.value)) {
+            if (hasPreloadedParishes || (dioceseFilter && dioceseFilter.value)) {
                 triggerSearch(true);
             }
         });
 
         parishLookupInput.addEventListener('input', function () {
             parishIdInput.value = '';
+            parishLookupInput.required = true;
+            parishLookupInput.classList.remove('is-invalid');
             parishLookupInput.setCustomValidity('');
             triggerSearch(false);
         });
 
         parishLookupInput.addEventListener('keydown', function (event) {
-            const isOpen = !parishListbox.classList.contains('d-none');
+            const isOpen = !parishDropdown.classList.contains('d-none') && currentItems.length > 0;
 
             if (event.key === 'ArrowDown') {
                 event.preventDefault();
@@ -583,36 +834,45 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     triggerSearch(true);
                     return;
                 }
-                if (currentItems.length > 0) {
-                    const next = activeIndex + 1 >= currentItems.length ? 0 : activeIndex + 1;
-                    setActiveOption(next);
-                }
+                const next = activeIndex + 1 >= currentItems.length ? 0 : activeIndex + 1;
+                setActiveOption(next);
             } else if (event.key === 'ArrowUp') {
-                if (!isOpen || currentItems.length === 0) {
+                if (!isOpen) {
                     return;
                 }
                 event.preventDefault();
                 const prev = activeIndex <= 0 ? currentItems.length - 1 : activeIndex - 1;
                 setActiveOption(prev);
             } else if (event.key === 'Enter') {
-                if (isOpen && currentItems.length > 0) {
+                if (isOpen) {
                     event.preventDefault();
-                    const chosen = activeIndex >= 0 ? currentItems[activeIndex] : (currentItems.length === 1 ? currentItems[0] : null);
-                    if (chosen) {
-                        selectParish(chosen);
+                    if (activeIndex >= 0 && currentItems[activeIndex]) {
+                        selectParish(currentItems[activeIndex]);
+                    } else if (currentItems.length === 1) {
+                        selectParish(currentItems[0]);
+                    } else {
+                        setActiveOption(0);
                     }
                 }
             } else if (event.key === 'Escape') {
-                if (isOpen) {
+                if (!parishDropdown.classList.contains('d-none')) {
                     event.preventDefault();
-                    closeListbox();
+                    closeDropdown();
                 }
             }
         });
 
+        parishSearchArea.addEventListener('focusout', function (event) {
+            const nextFocused = event.relatedTarget;
+            if (!nextFocused || !parishSearchArea.contains(nextFocused)) {
+                closeDropdown();
+            }
+        });
+
         document.addEventListener('click', function (event) {
-            if (!parishSearchArea.contains(event.target)) {
-                closeListbox();
+            if (!parishSearchArea.contains(event.target) &&
+                (!changeParishBtn || !changeParishBtn.contains(event.target))) {
+                closeDropdown();
             }
         });
 
@@ -640,7 +900,12 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 event.preventDefault();
                 selectedParishCard.classList.add('d-none');
                 parishSearchArea.classList.remove('d-none');
+                parishLookupInput.required = true;
+                parishLookupInput.classList.add('is-invalid');
                 parishLookupInput.setCustomValidity(i18n.selectionRequired);
+                if (parishError) {
+                    parishError.textContent = i18n.selectionRequired;
+                }
                 parishLookupInput.reportValidity();
                 parishLookupInput.focus();
                 return;

@@ -7,6 +7,8 @@ use Throwable;
 
 class MonitoringService
 {
+    private string $fileLogDirectory;
+
     /**
      * Keys that should never be written to structured logs in plaintext.
      * Partial matches are intentional so variants like token_value also match.
@@ -30,6 +32,14 @@ class MonitoringService
         'reference',
     ];
 
+    public function __construct(?string $fileLogDirectory = null)
+    {
+        $directory = $fileLogDirectory ?? (WRITEPATH . 'logs');
+        $normalizedDirectory = rtrim($directory, '/\\');
+
+        $this->fileLogDirectory = $normalizedDirectory !== '' ? $normalizedDirectory : $directory;
+    }
+
     public function log(string $event, array $payload = [], string $level = 'info'): void
     {
         if (!$this->isEnabled()) {
@@ -49,7 +59,7 @@ class MonitoringService
         log_message($level, 'MONITOR ' . $json);
 
         if ($this->isFileLogEnabled()) {
-            $monitorFile = WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
+            $monitorFile = $this->fileLogDirectory . DIRECTORY_SEPARATOR . 'monitoring-' . date('Y-m-d') . '.log';
             @file_put_contents($monitorFile, $json . PHP_EOL, FILE_APPEND | LOCK_EX);
         }
     }
@@ -95,10 +105,20 @@ class MonitoringService
 
     public function sanitizeContext(array $payload): array
     {
+        return $this->sanitizePayload($payload, true);
+    }
+
+    public function sanitizeKeyBasedContext(array $payload): array
+    {
+        return $this->sanitizePayload($payload, false);
+    }
+
+    private function sanitizePayload(array $payload, bool $redactIpLiterals): array
+    {
         $sanitized = [];
 
         foreach ($payload as $key => $value) {
-            $sanitized[$key] = $this->sanitizeValue($value, is_string($key) ? $key : null);
+            $sanitized[$key] = $this->sanitizeValue($value, is_string($key) ? $key : null, $redactIpLiterals);
         }
 
         return $sanitized;
@@ -114,16 +134,16 @@ class MonitoringService
         return trim($sql);
     }
 
-    private function sanitizeValue(mixed $value, ?string $key = null): mixed
+    private function sanitizeValue(mixed $value, ?string $key, bool $redactIpLiterals): mixed
     {
-        if ($key !== null && $this->isSensitiveKey($key)) {
+        if ($key !== null && ($this->isSensitiveKey($key) || $this->isNetworkIdentifierKey($key))) {
             return '[REDACTED]';
         }
 
         if (is_array($value)) {
             $sanitized = [];
             foreach ($value as $childKey => $childValue) {
-                $sanitized[$childKey] = $this->sanitizeValue($childValue, is_string($childKey) ? $childKey : null);
+                $sanitized[$childKey] = $this->sanitizeValue($childValue, is_string($childKey) ? $childKey : null, $redactIpLiterals);
             }
 
             return $sanitized;
@@ -134,21 +154,43 @@ class MonitoringService
         }
 
         if (is_string($value)) {
+            if ($redactIpLiterals && filter_var(trim($value), FILTER_VALIDATE_IP) !== false) {
+                return '[REDACTED]';
+            }
+
             return $this->truncate($value, 500);
         }
 
         return $value;
     }
 
-    private function isSensitiveKey(string $key): bool
+    private function isNetworkIdentifierKey(string $key): bool
     {
-        $normalized = strtolower($key);
+        $normalized = $this->normalizeKey($key);
 
-        // Redact exact/suffixed IP keys without over-redacting unrelated words
-        // such as "membership" that merely contain the letters "ip".
-        if ($normalized === 'ip' || str_ends_with($normalized, '_ip')) {
+        if (in_array($normalized, [
+            'ip',
+            'ip_address',
+            'client_ip',
+            'remote_ip',
+            'remote_addr',
+            'forwarded_for',
+            'x_forwarded_for',
+            'http_client_ip',
+            'http_x_forwarded_for',
+        ], true)) {
             return true;
         }
+
+        return str_starts_with($normalized, 'ip_')
+            || str_ends_with($normalized, '_ip')
+            || str_ends_with($normalized, '_ip_address')
+            || str_contains($normalized, '_ip_');
+    }
+
+    private function isSensitiveKey(string $key): bool
+    {
+        $normalized = $this->normalizeKey($key);
 
         foreach ($this->sensitiveKeyFragments as $fragment) {
             if (str_contains($normalized, $fragment)) {
@@ -157,6 +199,13 @@ class MonitoringService
         }
 
         return false;
+    }
+
+    private function normalizeKey(string $key): string
+    {
+        $camelNormalized = preg_replace('/(?<!^)[A-Z]/', '_$0', $key) ?? $key;
+
+        return strtolower(str_replace(['-', '.', ' '], '_', $camelNormalized));
     }
 
     private function truncate(string $value, int $maxLength): string
