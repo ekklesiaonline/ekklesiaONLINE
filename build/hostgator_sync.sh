@@ -112,6 +112,7 @@ PRIVATE_EXCLUDES=(
     --exclude='writable/*.db'
     --exclude='writable/*.sqlite'
     --exclude='writable/*.sqlite3'
+    --exclude='error_log'
     --exclude='build/logs/'
     --exclude='build/.phpunit.cache/'
 )

@@ -177,6 +177,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('--dry-run', $rsyncLines[0]);
             $this->assertStringContainsString('--dry-run', $rsyncLines[1]);
             $this->assertStringContainsString('<--exclude=.git>', $rsyncLines[0]);
+            $this->assertStringContainsString('<--exclude=error_log>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:ekklesia/>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:public_html/>', $rsyncLines[1]);
             $this->assertStringContainsString('--delete', $rsyncLines[1]);
