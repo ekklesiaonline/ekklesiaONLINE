@@ -56,11 +56,12 @@ class RegisterController extends ShieldRegisterController
         }
 
         return $this->view(setting('Auth.views')['register'], [
-            'selectedParish'  => $selectedParish,
-            'initialParishes' => $lookup->getInitialParishesForView(),
-            'dioceses'        => $lookup->getDioceseOptions(),
-            'parishSearchUrl' => $parishSearchUrl,
-            'minQueryChars'   => RegistrationParishLookupService::MIN_QUERY_CHARS,
+            'selectedParish'   => $selectedParish,
+            'initialParishes'  => $lookup->getInitialParishesForView(),
+            'dioceses'         => $lookup->getDioceseOptions(),
+            'parishSearchUrl'  => $parishSearchUrl,
+            'minQueryChars'    => RegistrationParishLookupService::MIN_QUERY_CHARS,
+            'minNumericDigits' => RegistrationParishLookupService::MIN_NUMERIC_DIGITS,
         ]);
     }
 
@@ -102,14 +103,15 @@ class RegisterController extends ShieldRegisterController
             ->setStatusCode(200)
             ->setHeader('Cache-Control', 'private, max-age=60')
             ->setJSON([
-                'success'       => true,
-                'status'        => 'success',
-                'message'       => 'Parishes loaded.',
-                'parishes'      => $result['parishes'],
-                'total_matches' => $result['total_matches'],
-                'truncated'     => $result['truncated'],
-                'min_chars'     => $result['min_chars'],
-                'meta'          => [
+                'success'            => true,
+                'status'             => 'success',
+                'message'            => 'Parishes loaded.',
+                'parishes'           => $result['parishes'],
+                'total_matches'      => $result['total_matches'],
+                'truncated'          => $result['truncated'],
+                'min_chars'          => $result['min_chars'],
+                'min_numeric_digits' => $result['min_numeric_digits'],
+                'meta'               => [
                     'http_status' => 200,
                     'ts'          => date('c'),
                 ],
@@ -190,17 +192,7 @@ class RegisterController extends ShieldRegisterController
         }
 
         if ($attempts >= $maxAttempts) {
-            try {
-                service('monitoring')->log('rate_limit.exceeded', [
-                    'path'           => '/register/parishes',
-                    'method'         => 'GET',
-                    'ip'             => $ip,
-                    'user_id'        => null,
-                    'limit'          => $maxAttempts,
-                    'window_seconds' => $windowSeconds,
-                ], 'warning');
-            } catch (\Throwable) {
-            }
+            $this->logSearchRateLimitExceeded($maxAttempts, $windowSeconds);
 
             $message = (string) lang('Auth.parishRateLimited');
 
@@ -233,5 +225,21 @@ class RegisterController extends ShieldRegisterController
         ], $ttl);
 
         return null;
+    }
+
+    private function logSearchRateLimitExceeded(int $maxAttempts, int $windowSeconds): void
+    {
+        try {
+            service('monitoring')->log('rate_limit.exceeded', [
+                'path'           => '/register/parishes',
+                'method'         => strtoupper((string) $this->request->getMethod()),
+                'ip'             => (string) $this->request->getIPAddress(),
+                'user_id'        => null,
+                'limit'          => $maxAttempts,
+                'window_seconds' => $windowSeconds,
+            ], 'warning');
+        } catch (\Throwable) {
+            return;
+        }
     }
 }
