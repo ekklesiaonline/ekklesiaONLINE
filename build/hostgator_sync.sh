@@ -92,6 +92,7 @@ PRIVATE_EXCLUDES=(
     --include='.env.example'
     --exclude='.env'
     --exclude='.env.*'
+    --exclude='.git'
     --exclude='.git/'
     --exclude='.github/'
     --exclude='.devin/'
