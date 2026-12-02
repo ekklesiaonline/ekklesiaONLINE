@@ -169,6 +169,12 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertStringContainsString('i18n.typeMoreDigits', $view);
         $this->assertStringContainsString('item.search_groups', $view);
         $this->assertStringContainsString('function stateCodeFor', $view);
+        $this->assertStringContainsString('registerDioceseLookup', $view);
+        $this->assertStringContainsString('selectedDioceseCard', $view);
+        $this->assertStringContainsString('changeDioceseBtn', $view);
+        $this->assertStringContainsString('filterDioceseOptions', $view);
+        $this->assertStringContainsString('clearDioceseSelection', $view);
+        $this->assertStringNotContainsString('registerDioceseFilter', $view);
     }
 
     public function testRegisterGetRouteUsesApplicationController(): void
@@ -326,7 +332,10 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $html = view(config('Auth')->views['register'], [
             'selectedParish'  => null,
             'initialParishes' => $items,
-            'dioceses'        => [],
+            'dioceses'        => [
+                ['id' => 1, 'name' => 'Texas', 'province_name' => 'Province VII'],
+                ['id' => 2, 'name' => 'Massachusetts', 'province_name' => 'Province I'],
+            ],
             'parishSearchUrl' => 'http://example.com/register/parishes',
             'minQueryChars'   => 2,
         ]);
@@ -359,6 +368,9 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertSame(8, $result['focusOptions'] ?? null);
         $this->assertSame(8, $result['changeOptions'] ?? null);
         $this->assertSame(3, $result['postalAliasOptions'] ?? null);
+        $this->assertSame(2, $result['dioceseFocusOptions'] ?? null);
+        $this->assertSame(5, $result['filteredParishOptions'] ?? null);
+        $this->assertSame(2, $result['changedDioceseOptions'] ?? null);
         $this->assertNotSame('', (string) ($result['numericStatus'] ?? ''));
     }
 
@@ -369,6 +381,9 @@ final class RegistrationParishViewTest extends CIUnitTestCase
             'parishSearchHelp',
             'parishFilterDiocese',
             'parishAllDioceses',
+            'dioceseSearchPlaceholder',
+            'dioceseSelectedLabel',
+            'dioceseNoResults',
             'parishDiocesePrefix',
             'parishProvincePrefix',
             'parishChange',
