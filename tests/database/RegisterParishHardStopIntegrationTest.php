@@ -4,6 +4,7 @@ use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
@@ -11,15 +12,23 @@ use Config\Services;
 final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use IsolatedMonitoringLogs;
 
     protected $migrate = true;
     protected $refresh = true;
+
+    private array $originalEnv = [];
 
     protected function setUp(): void
     {
         parent::setUp();
         helper('auth');
+        $this->setEnvValue('monitoring.enabled', 'true');
+        $this->setEnvValue('monitoring.fileLogEnabled', 'true');
+        $this->setEnvValue('security.registerParishSearchRateLimitPerWindow', '60');
+        $this->setEnvValue('security.registerParishSearchRateLimitWindowSeconds', '60');
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
         Services::cache()->clean();
         $this->ensureUsersTable();
         $this->ensureParishesTable();
@@ -29,6 +38,8 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         Services::cache()->clean();
+        $this->cleanupMonitoringLog();
+        $this->restoreEnv();
         Services::reset(true);
         parent::tearDown();
     }
@@ -484,6 +495,31 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $this->assertCount(1, $body3['parishes']);
         $this->assertSame(302, $body3['parishes'][0]['id']);
 
+        $reqTwoDigit = service('request');
+        $reqTwoDigit->setMethod('get');
+        $reqTwoDigit->setGlobal('get', ['q' => '78']);
+        $ctrlTwoDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlTwoDigit->initController($reqTwoDigit, service('response'), service('logger'));
+        $bodyTwoDigit = json_decode((string) $ctrlTwoDigit->searchParishes()->getBody(), true);
+        $this->assertSame([], $bodyTwoDigit['parishes']);
+        $this->assertSame(0, $bodyTwoDigit['total_matches']);
+
+        $reqThreeDigit = service('request');
+        $reqThreeDigit->setMethod('get');
+        $reqThreeDigit->setGlobal('get', ['q' => '780']);
+        $ctrlThreeDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlThreeDigit->initController($reqThreeDigit, service('response'), service('logger'));
+        $bodyThreeDigit = json_decode((string) $ctrlThreeDigit->searchParishes()->getBody(), true);
+        $this->assertContains(302, array_column($bodyThreeDigit['parishes'], 'id'));
+
+        $reqDioceseTwoDigit = service('request');
+        $reqDioceseTwoDigit->setMethod('get');
+        $reqDioceseTwoDigit->setGlobal('get', ['q' => '78', 'diocese_id' => '31']);
+        $ctrlDioceseTwoDigit = new \App\Controllers\Auth\RegisterController();
+        $ctrlDioceseTwoDigit->initController($reqDioceseTwoDigit, service('response'), service('logger'));
+        $bodyDioceseTwoDigit = json_decode((string) $ctrlDioceseTwoDigit->searchParishes()->getBody(), true);
+        $this->assertContains(302, array_column($bodyDioceseTwoDigit['parishes'], 'id'));
+
         // 4. Diocese filter with empty query
         $req4 = service('request');
         $req4->setMethod('get');
@@ -630,7 +666,12 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
     public function testSearchParishesEnforcesRateLimitAndDisabledRegistration(): void
     {
+        $clientIp = '2001:db8::99';
+        $server = $_SERVER;
+        $server['REMOTE_ADDR'] = $clientIp;
+
         $request = service('request');
+        $request->setGlobal('server', $server);
         $request->setMethod('get');
         $request->setGlobal('get', ['q' => 'Saint']);
 
@@ -646,6 +687,15 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $rateBody = json_decode((string) $rateLimited->getBody(), true);
         $this->assertFalse($rateBody['success']);
         $this->assertSame('RATE_LIMITED', $rateBody['error']['code']);
+
+        $monitorContents = $this->readMonitoringLog();
+        $this->assertStringContainsString('"event":"rate_limit.exceeded"', $monitorContents);
+        $this->assertStringContainsString('"path":"/register/parishes"', $monitorContents);
+        $this->assertStringContainsString('"method":"GET"', $monitorContents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $monitorContents);
+        $this->assertStringContainsString('"limit":60', $monitorContents);
+        $this->assertStringContainsString('"window_seconds":60', $monitorContents);
+        $this->assertStringNotContainsString($clientIp, $monitorContents);
 
         Services::cache()->clean();
         setting('Auth.allowRegistration', false);
@@ -668,7 +718,7 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
     {
         $this->ensureHierarchyTables();
 
-        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304, 9601, 9602, 9603, 9604, 9605])->delete();
+        $this->db->table('parish')->whereIn('id', [301, 302, 303, 304, 9601, 9602, 9603, 9604, 9605, 9606])->delete();
         $this->db->table('diocese')->whereIn('id', [31, 32, 9601, 9602, 9603, 9604])->delete();
         $this->db->table('province')->whereIn('id', [4, 9601])->delete();
 
@@ -774,19 +824,131 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
         $maIds = array_column($bodyMa['parishes'], 'id');
         $this->assertSame([9601], $maIds);
 
-        // 4. City-first query ranks parish in Lowell above unrelated matches
+        // 4. City-first query ranks the name+city match above a parish that matches every
+        //    token only through its street (and would win the alphabetical tie-break).
+        $this->db->table('parish')->insert([
+            'id'          => 9606,
+            'diocese_id'  => 9601,
+            'name'        => 'Grace Church',
+            'parish_ueid' => '9606-0001',
+            'street'      => 'Saint Johns Road',
+            'city'        => 'Lowell',
+            'state'       => 'Massachusetts',
+            'is_active'   => 1,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ]);
         $bodyCityFirst = json_decode((string) $runSearch('Lowell St Johns')->getBody(), true);
-        $this->assertSame(9601, $bodyCityFirst['parishes'][0]['id']);
+        $this->assertSame([9601, 9606], array_column($bodyCityFirst['parishes'], 'id'));
 
         // 5. Cache invalidation when a parish is deactivated (even without touching updated_at)
         $this->db->table('parish')->where('id', 9601)->update(['is_active' => 0]);
         $bodyAfterDeactivate = json_decode((string) $runSearch('Saint Johns Lowell')->getBody(), true);
-        $this->assertCount(0, $bodyAfterDeactivate['parishes']);
+        $this->assertSame([9606], array_column($bodyAfterDeactivate['parishes'], 'id'));
 
         // Clean up rows so subsequent tests see a clean parish table.
-        $this->db->table('parish')->whereIn('id', [9601, 9602, 9603, 9604, 9605])->delete();
+        $this->db->table('parish')->whereIn('id', [9601, 9602, 9603, 9604, 9605, 9606])->delete();
         $this->db->table('diocese')->whereIn('id', [9601, 9602, 9603, 9604])->delete();
         $this->db->table('province')->where('id', 9601)->delete();
+    }
+
+    public function testSearchParishesMatchesAddressGroupsSeparatelyWithStateCodesAndCountry(): void
+    {
+        $this->ensureHierarchyTables();
+
+        $parishIds = [9801, 9802, 9803, 9804, 9805];
+        $this->db->table('parish')->whereIn('id', $parishIds)->delete();
+        $this->db->table('diocese')->whereIn('id', [9801, 9802])->delete();
+        $this->db->table('province')->where('id', 9801)->delete();
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('province')->insert(['id' => 9801, 'name' => 'Province II', 'created_at' => $now, 'updated_at' => $now]);
+        $this->db->table('diocese')->insertBatch([
+            ['id' => 9801, 'province_id' => 9801, 'name' => 'Albany', 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 9802, 'province_id' => 9801, 'name' => 'Los Angeles', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $base = ['is_active' => 1, 'created_at' => $now, 'updated_at' => $now];
+        $this->db->table('parish')->insertBatch([
+            // Physical city only; state and country stored only on the mailing address.
+            $base + [
+                'id' => 9801, 'diocese_id' => 9801, 'name' => 'Grace Church', 'parish_ueid' => '9801-0001',
+                'street' => null, 'city' => 'Troy', 'state' => null, 'zip' => null, 'country' => null,
+                'mailing_street' => null, 'mailing_city' => null, 'mailing_state' => 'New York', 'mailing_zip' => null, 'mailing_country' => 'Canada',
+            ],
+            // Two complete, different addresses: physical Lowell 01851, mailing Boston 02110.
+            $base + [
+                'id' => 9802, 'diocese_id' => 9801, 'name' => 'Christ Church', 'parish_ueid' => '9802-0001',
+                'street' => null, 'city' => 'Lowell', 'state' => 'Massachusetts', 'zip' => '01851', 'country' => null,
+                'mailing_street' => 'PO Box 1', 'mailing_city' => 'Boston', 'mailing_state' => 'Massachusetts', 'mailing_zip' => '02110', 'mailing_country' => null,
+            ],
+            // State stored as a postal code.
+            $base + [
+                'id' => 9803, 'diocese_id' => 9802, 'name' => 'Trinity Church', 'parish_ueid' => '9803-0001',
+                'street' => null, 'city' => 'Pasadena', 'state' => 'CA', 'zip' => null, 'country' => null,
+                'mailing_street' => null, 'mailing_city' => null, 'mailing_state' => null, 'mailing_zip' => null, 'mailing_country' => null,
+            ],
+            // Out-of-state name prefix that previously outranked "CA" state matches.
+            $base + [
+                'id' => 9804, 'diocese_id' => 9801, 'name' => 'Calvary Church', 'parish_ueid' => '9804-0001',
+                'street' => null, 'city' => 'Troy', 'state' => 'New York', 'zip' => null, 'country' => null,
+                'mailing_street' => null, 'mailing_city' => null, 'mailing_state' => null, 'mailing_zip' => null, 'mailing_country' => null,
+            ],
+            $base + [
+                'id' => 9805, 'diocese_id' => 9802, 'name' => 'All Saints Church', 'parish_ueid' => '9805-0001',
+                'street' => null, 'city' => 'Pasadena', 'state' => 'California', 'zip' => null, 'country' => null,
+                'mailing_street' => null, 'mailing_city' => null, 'mailing_state' => null, 'mailing_zip' => null, 'mailing_country' => null,
+            ],
+        ]);
+
+        $service = new \App\Services\RegistrationParishLookupService($this->db);
+        $ids = static fn(array $result): array => array_column($result['parishes'], 'id');
+
+        // Alternate-address state gets its postal alias; alternate country is indexed
+        // and shared with the other address group.
+        $this->assertSame([9801], $ids($service->search('Grace NY Canada')));
+        $this->assertSame([9801], $ids($service->search('Grace Troy Canada')));
+        // Physical city plus mailing-only state are separate partial addresses.
+        $this->assertSame([], $ids($service->search('Grace Troy NY')));
+
+        // A query never pairs fields from two different addresses.
+        $this->assertSame([9802], $ids($service->search('Christ Lowell 01851')));
+        $this->assertSame([9802], $ids($service->search('Christ Boston 02110')));
+        $this->assertSame([], $ids($service->search('Christ Lowell 02110')));
+
+        // Stored postal codes get the exact state-code ranking boost.
+        $caIds = $ids($service->search('CA'));
+        $this->assertSame([9805, 9803], array_slice($caIds, 0, 2));
+        $this->assertContains(9804, $caIds);
+
+        // Diocese-scoped searches only see that diocese.
+        $this->assertSame([9805, 9803], $ids($service->search('Church', 9802)));
+
+        // Unknown diocese IDs from public input never leave a cached empty index.
+        Services::cache()->clean();
+        $this->assertSame([], $ids($service->search('Church', 987654)));
+        $cachedKeys = array_keys((array) Services::cache()->getCacheInfo());
+        $this->assertSame([], preg_grep('/^reg_parish_idx_.*_987654_/', $cachedKeys));
+        $service->search('Church', 9802);
+        $cachedKeys = array_keys((array) Services::cache()->getCacheInfo());
+        $this->assertCount(1, preg_grep('/^reg_parish_idx_.*_9802_/', $cachedKeys));
+
+        // Preloaded browser data carries the same per-group search terms.
+        $groupTerms = new \ReflectionMethod($service, 'addressGroupTerms');
+        $rows = array_column(
+            $this->db->table('parish')->whereIn('id', [9801, 9802, 9803])->get()->getResultArray(),
+            null,
+            'id'
+        );
+        $this->assertSame(['troy canada', 'new york ny canada'], $groupTerms->invoke($service, $rows[9801]));
+        $this->assertSame(
+            ['lowell massachusetts ma 01851', 'po box 1 boston massachusetts ma 02110'],
+            $groupTerms->invoke($service, $rows[9802])
+        );
+        $this->assertSame(['pasadena ca'], $groupTerms->invoke($service, $rows[9803]));
+
+        $this->db->table('parish')->whereIn('id', $parishIds)->delete();
+        $this->db->table('diocese')->whereIn('id', [9801, 9802])->delete();
+        $this->db->table('province')->where('id', 9801)->delete();
     }
 
     public function testRegisterViewDoesNotDuplicateProvinceAndRespectsClearedTokenPost(): void
@@ -856,6 +1018,33 @@ final class RegisterParishHardStopIntegrationTest extends CIUnitTestCase
 
         $this->assertStringContainsString('name="parish_id" value=""', $htmlCleared);
         $this->assertStringNotContainsString('name="parish_id" value="9701"', $htmlCleared);
+    }
+
+    private function setEnvValue(string $key, string $value): void
+    {
+        if (!array_key_exists($key, $this->originalEnv)) {
+            $current = getenv($key);
+            $this->originalEnv[$key] = $current === false ? null : $current;
+        }
+
+        putenv($key . '=' . $value);
+        $_ENV[$key] = $value;
+        $_SERVER[$key] = $value;
+    }
+
+    private function restoreEnv(): void
+    {
+        foreach ($this->originalEnv as $key => $value) {
+            if ($value === null) {
+                putenv($key);
+                unset($_ENV[$key], $_SERVER[$key]);
+                continue;
+            }
+
+            putenv($key . '=' . $value);
+            $_ENV[$key] = $value;
+            $_SERVER[$key] = $value;
+        }
     }
 
     private function ensureUsersTable(): void

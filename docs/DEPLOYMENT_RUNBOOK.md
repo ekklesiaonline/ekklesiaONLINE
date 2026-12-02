@@ -11,7 +11,7 @@ This is the canonical go/no-go, deployment, validation, and rollback procedure f
 - Composer 2.10.3+ with verification keys configured on the deployment host.
 - PHP extensions: `intl`, `mbstring`, `mysqli`/`mysqlnd`, `gd`, `curl`, `dom`, `xml`, and `zip`.
 - Nginx or Apache document root set to `public/`.
-- The web-service account must own or have group write access to required `writable/` subdirectories. Do not use world-writable permissions.
+- The web-service account must own or have group write access to required `writable/` subdirectories. Do not use world-writable permissions. For `writable/backups`, keep backup archives owner-only (`0600`) and either assign directory ownership to the designated runtime account (`0700`, `EKKLESIA_BACKUP_OWNER`) or scope the directory to a dedicated, trusted service group (`0770`/`2770`, `EKKLESIA_BACKUP_GROUP`, preserved automatically by `fix-permissions.sh` across Composer runs).
 - `.env` must be created from `.env.example`; never deploy the example placeholders.
 
 Host-specific exception: when a shared-hosting control panel does not provide
@@ -82,13 +82,15 @@ A release is **no-go** if any item fails:
 
 ### Approved skip classifications
 
-The current SQLite suite has ten classified skips:
+The current SQLite suite has thirteen classified skips:
 
 - Four `ModuleCrudControllerPathsTest` cases target legacy plural-table fixtures (`parishes`) that are not part of the canonical singular-table SQLite schema. Production behavior is covered by canonical model/integration tests and the MySQL migration job.
 - `ModuleDemoDataSeederTest` targets an optional development fixture that is not shipped.
 - `ServicesLiturgicalDaysLocalizationTest` requires `liturgical_calendar_entries` (created by `CreateCanonicalSchema` on MySQL/MariaDB only), which is validated by the MySQL migration job rather than the reduced SQLite fixture.
 - Two `VolunteerScheduleSchemaIntegrityTest` cases require `DBDriver=MySQLi`; they verify the `team_member` unique index and `volunteer_schedule` service-column inserts against the migrated MySQL 8 schema and are executed by the CI MySQL job's PHPUnit step (`database.tests.*` env overrides), not by the SQLite suite.
 - Two `HierarchyAlignmentMySqlUpgradeTest` cases require `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); they verify `AlignHierarchySchemaAndRelationships` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and pre-DDL image-conflict aborts on MySQL 8 and are executed by the CI MySQL job with `--fail-on-skipped`.
+- One `SusquehannaReunionMySqlUpgradeTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies `AlignSusquehannaDioceseReunion` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and bundled 117-parish `directory:sync-ueid --apply --preserve-inactive` execution on MySQL 8 and is executed by the CI MySQL job with `--fail-on-skipped`.
+- Two `PrimaryAdminReassignmentConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB row-lock serialization and lock-wait behavior with separate connections; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
 
 Any additional skip is unclassified and blocks release. Schema/order failures and caught controller exceptions must not be converted into skips.
 
@@ -348,7 +350,7 @@ Do not run `php spark config:check Email`; it prints resolved secrets.
 - [ ] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values.
 - [ ] Confirm staging and production keep `security.disableDeviceVerificationForTesting` absent or `0`/`false`, `CI_ENVIRONMENT = production`, and `app.baseURL` on `https://`; confirm the production log contains no critical `ProductionSecurityPosture` warning after boot.
 - [ ] Repeat the environment review with production-specific secrets and confirm no `CHANGE_ME` values remain.
-- [ ] Confirm production `.env` is untracked and writable directories have service-account ownership/group access without world-writable permissions.
+- [ ] Confirm production `.env` is untracked, writable directories have service-account ownership/group access without world-writable permissions, and `GET /health/ready` succeeds under the web-service identity (`writable.status = ready`).
 - [ ] Audit and remediate multiple family memberships where necessary.
 - [ ] Decide and document whether `families.enforceSingleFamilyMembership = 1`.
 
@@ -378,10 +380,10 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 - [x] Local PHPUnit passes with 1,349 tests, 6,305 assertions, and exactly eight classified skips.
 - [ ] Upgrade/confirm Composer 2.10.3 or newer; the assessed local version was 2.10.1.
 - [ ] Confirm the CI PHP 8.5 job passes without failures, warnings, or risky tests.
-- [ ] Download and review TestDox and JUnit artifacts; block on any skip beyond the four legacy plural-table, optional development-seeder, liturgical-calendar fixture skips, and the two MySQL-only volunteer schema skips (executed by the MySQL job's PHPUnit step).
+- [ ] Download and review TestDox and JUnit artifacts; block on any skip beyond the thirteen classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and two MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps).
 - [ ] Confirm the MySQL 8 service is healthy, migrations apply to an empty database, route compilation succeeds, and uploaded evidence is reviewed.
 
-**Completion:** [ ] Quality job passes; [ ] PHP job passes; [ ] MySQL job passes (incl. PHPUnit fixture steps); [ ] exactly ten skips; [ ] all artifacts reviewed.
+**Completion:** [ ] Quality job passes; [ ] PHP job passes; [ ] MySQL job passes (incl. PHPUnit fixture steps); [ ] exactly thirteen skips; [ ] all artifacts reviewed.
 
 ### Session 6 — Validate staging application flows
 
@@ -399,7 +401,7 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 
 ### Session 7 — Validate backups and isolated restoration
 
-- [ ] Run `sh build/backup_database.sh --check` and confirm connectivity and writable output.
+- [ ] Run `sh build/backup_database.sh --check` under the scheduled backup service identity and confirm connectivity and writable output (`writable/backups` or `backup.outputDir`).
 - [ ] Run `sh build/restore_database.sh --check` and confirm prerequisites.
 - [ ] Create a staging backup and record its reported filename.
 - [ ] Confirm the backup is non-empty, passes `gzip -t`, has a recorded checksum, and uses the intended retention settings.

@@ -2,19 +2,26 @@
 
 namespace App\Commands;
 
+use App\Libraries\DiocesanSundayMetricsAggregator;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
+use CodeIgniter\Database\BaseConnection;
 
 class SyncDiocesanSundayServiceMetrics extends BaseCommand
 {
     protected $group = 'Maintenance';
     protected $name = 'attendance:sync-sunday-service-metrics';
     protected $description = 'Builds Sunday service-level attendance metrics (present/communion) from service_metric for dASA calculations.';
-    protected $usage = 'attendance:sync-sunday-service-metrics [--from 2026-01-01] [--to 2026-12-31] [--rolling-days 35] [--diocese 2] [--parish 9] [--rebuild-period-buckets]';
+    protected $usage = 'attendance:sync-sunday-service-metrics [--from 2026-01-01] [--to 2026-12-31] [--rolling-days 35] [--diocese 2] [--parish 9] [--rebuild-period-buckets] [--verify-rollups]';
+
+    protected function getConnection(): BaseConnection
+    {
+        return db_connect();
+    }
 
     public function run(array $params)
     {
-        $db = db_connect();
+        $db = $this->getConnection();
 
         if (!$db->tableExists('diocesan_sunday_service_metrics')) {
             CLI::error('Table diocesan_sunday_service_metrics does not exist. Run migrations first.');
@@ -27,6 +34,11 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
         $dioceseId = (int) ($this->optionValue('diocese', $params) ?? 0);
         $parishId = (int) ($this->optionValue('parish', $params) ?? 0);
         $rebuildPeriodBuckets = filter_var($this->optionValue('rebuild-period-buckets', $params) ?? false, FILTER_VALIDATE_BOOLEAN);
+        $verifyRollups = filter_var($this->optionValue('verify-rollups', $params) ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        if ($verifyRollups) {
+            return $this->runRollupVerification($db, $fromOpt, $toOpt, $rollingDays, $dioceseId, $parishId, $rebuildPeriodBuckets);
+        }
 
         // Only snap --rolling-days to a month start when diocesan buckets will be
         // rebuilt; parish-only syncs skip buckets, so they keep the exact window.
@@ -278,10 +290,10 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
      */
     private function rebuildPeriodBucketsFromServiceAggregate($db, string $fromDate, string $toDate, int $dioceseId, string $generatedAt): array
     {
-        $weeklyFrom = $this->alignToWeekStart($fromDate);
-        $weeklyTo = $this->alignToWeekStart($toDate);
-        $monthlyFrom = date('Y-m-01', strtotime($fromDate));
-        $monthlyTo = date('Y-m-01', strtotime($toDate));
+        $weeklyFrom = DiocesanSundayMetricsAggregator::alignToWeekStart($fromDate);
+        $weeklyTo = DiocesanSundayMetricsAggregator::alignToWeekStart($toDate);
+        $monthlyFrom = DiocesanSundayMetricsAggregator::alignToMonthStart($fromDate);
+        $monthlyTo = DiocesanSundayMetricsAggregator::alignToMonthStart($toDate);
 
         $weeklyDelete = $db->table('diocesan_sunday_weekly_metrics')
             ->where('period_start >=', $weeklyFrom)
@@ -298,37 +310,8 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
         $weeklyDelete->delete();
         $monthlyDelete->delete();
 
-        $weeklySql = "
-            SELECT diocese_id,
-                   DATE_SUB(service_date, INTERVAL WEEKDAY(service_date) DAY) AS period_start,
-                   COUNT(*) AS sunday_services_count,
-                   COALESCE(SUM(present_count), 0) AS sunday_attended_total,
-                   COALESCE(SUM(communion_count), 0) AS sunday_communion_total
-            FROM diocesan_sunday_service_metrics
-            WHERE service_date >= ?
-              AND service_date <= ?
-              " . ($dioceseId > 0 ? " AND diocese_id = ?" : "") . "
-            GROUP BY diocese_id, DATE_SUB(service_date, INTERVAL WEEKDAY(service_date) DAY)
-            ORDER BY period_start ASC
-        ";
-        $weeklyParams = $dioceseId > 0 ? [$fromDate, $toDate, $dioceseId] : [$fromDate, $toDate];
-        $weeklyRows = $db->query($weeklySql, $weeklyParams)->getResultArray();
-
-        $monthlySql = "
-            SELECT diocese_id,
-                   DATE_FORMAT(service_date, '%Y-%m-01') AS period_month,
-                   COUNT(*) AS sunday_services_count,
-                   COALESCE(SUM(present_count), 0) AS sunday_attended_total,
-                   COALESCE(SUM(communion_count), 0) AS sunday_communion_total
-            FROM diocesan_sunday_service_metrics
-            WHERE service_date >= ?
-              AND service_date <= ?
-              " . ($dioceseId > 0 ? " AND diocese_id = ?" : "") . "
-            GROUP BY diocese_id, DATE_FORMAT(service_date, '%Y-%m-01')
-            ORDER BY period_month ASC
-        ";
-        $monthlyParams = $dioceseId > 0 ? [$fromDate, $toDate, $dioceseId] : [$fromDate, $toDate];
-        $monthlyRows = $db->query($monthlySql, $monthlyParams)->getResultArray();
+        $weeklyRows = DiocesanSundayMetricsAggregator::aggregateWeeklyBuckets($db, $dioceseId, $fromDate, $toDate);
+        $monthlyRows = DiocesanSundayMetricsAggregator::aggregateMonthlyBuckets($db, $dioceseId, $fromDate, $toDate);
 
         $weeklyUpsertSql = 'INSERT INTO diocesan_sunday_weekly_metrics '
             . '(diocese_id, period_start, sunday_services_count, sunday_attended_total, sunday_communion_total, generated_at, created_at, updated_at) '
@@ -387,14 +370,98 @@ class SyncDiocesanSundayServiceMetrics extends BaseCommand
         ];
     }
 
-    private function alignToWeekStart(string $ymd): string
-    {
-        $date = \DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
-        if (!$date) {
-            return $ymd;
+    private function runRollupVerification(
+        BaseConnection $db,
+        string $fromOpt,
+        string $toOpt,
+        int $rollingDays,
+        int $dioceseId,
+        int $parishId,
+        bool $rebuildPeriodBuckets,
+    ): int {
+        if ($parishId > 0) {
+            CLI::error('--verify-rollups cannot be combined with --parish because period buckets are diocesan totals.');
+            return EXIT_ERROR;
         }
 
-        $offset = (int) $date->format('N') - 1;
-        return $date->modify('-' . $offset . ' days')->format('Y-m-d');
+        if ($rebuildPeriodBuckets) {
+            CLI::error('--verify-rollups cannot be combined with --rebuild-period-buckets.');
+            return EXIT_ERROR;
+        }
+
+        if (!$db->tableExists('diocesan_sunday_weekly_metrics') || !$db->tableExists('diocesan_sunday_monthly_metrics')) {
+            CLI::error('Period bucket tables do not exist. Run migrations first.');
+            return EXIT_ERROR;
+        }
+
+        $fromDate = null;
+        $toDate = null;
+        if ($fromOpt !== '' || $toOpt !== '' || $rollingDays > 0) {
+            [$fromDate, $toDate] = $this->resolveDateRange($fromOpt, $toOpt, $rollingDays, false);
+            if ($fromDate === null || $toDate === null) {
+                CLI::error('Invalid date range. Use --from YYYY-MM-DD and --to YYYY-MM-DD.');
+                return EXIT_ERROR;
+            }
+            if ($fromDate > $toDate) {
+                CLI::error('--from cannot be later than --to.');
+                return EXIT_ERROR;
+            }
+        }
+
+        CLI::write('Verify diocesan weekly/monthly Sunday rollups', 'cyan');
+        CLI::write('Range: ' . ($fromDate !== null && $toDate !== null ? $fromDate . ' -> ' . $toDate : 'all history'));
+        if ($dioceseId > 0) {
+            CLI::write('Scope diocese: ' . $dioceseId);
+        }
+
+        $report = DiocesanSundayMetricsAggregator::verifyRollupParity($db, $dioceseId, $fromDate, $toDate);
+
+        foreach (['weekly' => 'Weekly', 'monthly' => 'Monthly'] as $key => $label) {
+            $summary = $report[$key];
+            CLI::write(sprintf(
+                '%s rollups — expected: %d | actual: %d | missing: %d | mismatched: %d | legacy_unbacked: %d',
+                $label,
+                $summary['expected_count'],
+                $summary['actual_count'],
+                count($summary['missing']),
+                count($summary['mismatched']),
+                count($summary['unbacked']),
+            ));
+
+            foreach ($summary['missing'] as $item) {
+                CLI::error(sprintf(
+                    '[%s missing] diocese_id=%d period=%s expected=(services:%d, present:%d, communion:%d)',
+                    $label,
+                    $item['diocese_id'],
+                    $item['period'],
+                    $item['expected']['sunday_services_count'],
+                    $item['expected']['sunday_attended_total'],
+                    $item['expected']['sunday_communion_total'],
+                ));
+            }
+
+            foreach ($summary['mismatched'] as $item) {
+                CLI::error(sprintf(
+                    '[%s mismatch] diocese_id=%d period=%s expected=(%d,%d,%d) actual=(%d,%d,%d)',
+                    $label,
+                    $item['diocese_id'],
+                    $item['period'],
+                    $item['expected']['sunday_services_count'],
+                    $item['expected']['sunday_attended_total'],
+                    $item['expected']['sunday_communion_total'],
+                    $item['actual']['sunday_services_count'],
+                    $item['actual']['sunday_attended_total'],
+                    $item['actual']['sunday_communion_total'],
+                ));
+            }
+        }
+
+        if (!$report['ok']) {
+            CLI::error('Sunday rollup verification failed.');
+            return EXIT_ERROR;
+        }
+
+        CLI::write('Sunday rollup verification PASSED.', 'green');
+        return EXIT_SUCCESS;
     }
 }

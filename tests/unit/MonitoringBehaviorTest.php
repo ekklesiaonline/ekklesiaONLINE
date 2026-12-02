@@ -1,5 +1,6 @@
 <?php
 
+use App\Filters\ApiRateLimitFilter;
 use App\Filters\RequestMonitoringFilter;
 use App\Services\MonitoringService;
 use CodeIgniter\Database\QueryInterface;
@@ -8,13 +9,17 @@ use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\HTTP\URI;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
+use Tests\Support\IsolatedMonitoringLogs;
 
 /**
  * @internal
  */
 final class MonitoringBehaviorTest extends CIUnitTestCase
 {
+    use IsolatedMonitoringLogs;
+
     private array $originalEnv = [];
 
     protected function setUp(): void
@@ -26,8 +31,8 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->setEnvValue('monitoring.slowQueryMs', '100');
         $this->setEnvValue('monitoring.slowRequestMs', '800');
 
-        $this->cleanupMonitoringLog();
         Services::reset(true);
+        Services::injectMock('monitoring', $this->isolatedMonitoringService());
 
         $auth = new class(config('Auth')) extends Auth {
             public function setAuthenticator(?string $alias = null): self
@@ -81,6 +86,14 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringNotContainsString('99', $contents);
     }
 
+    public function testDefaultMonitoringServiceUsesWritepathLogsDirectory(): void
+    {
+        $service = new MonitoringService();
+        $property = new \ReflectionProperty(MonitoringService::class, 'fileLogDirectory');
+
+        $this->assertSame(rtrim(WRITEPATH . 'logs', '/\\'), $property->getValue($service));
+    }
+
     public function testRequestMonitoringLogsSlowRequestsAndServerErrors(): void
     {
         $filter = new RequestMonitoringFilter();
@@ -108,30 +121,101 @@ final class MonitoringBehaviorTest extends CIUnitTestCase
         $this->assertStringContainsString('"status":503', $contents);
         $this->assertStringContainsString('"path":"/follow-up/tasks"', $contents);
         $this->assertStringContainsString('"method":"POST"', $contents);
+        $this->assertStringNotContainsString('127.0.0.1', $contents);
     }
 
-    private function monitoringLogPath(): string
+    public function testStructuredLogRedactsIpKeysWithoutOvermatchingNonSensitiveKeys(): void
     {
-        return WRITEPATH . 'logs/monitoring-' . date('Y-m-d') . '.log';
+        service('monitoring')->log('test.redaction', [
+            'ip' => '192.0.2.44',
+            'client_ip' => '2001:db8::10',
+            'nested' => [
+                'remote_ip' => '198.51.100.23',
+            ],
+            'leadership' => 'rector',
+            'parish_id' => 42,
+        ]);
+
+        $contents = $this->readMonitoringLog();
+
+        $this->assertStringNotContainsString('192.0.2.44', $contents);
+        $this->assertStringNotContainsString('2001:db8::10', $contents);
+        $this->assertStringNotContainsString('198.51.100.23', $contents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"remote_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"leadership":"rector"', $contents);
+        $this->assertStringContainsString('"parish_id":42', $contents);
     }
 
-    private function cleanupMonitoringLog(): void
+    public function testMonitoringLogRedactsIpAddressesInStructuredPayloads(): void
     {
-        $path = $this->monitoringLogPath();
-        if (is_file($path)) {
-            unlink($path);
+        service('monitoring')->log('rate_limit.exceeded', [
+            'path' => '/register/parishes',
+            'method' => 'GET',
+            'ip' => '203.0.113.10',
+            'clientIp' => 'client-unresolved',
+            'meta' => [
+                'ip_address' => '198.51.100.20',
+                'x_forwarded_for' => '203.0.113.10, 198.51.100.20',
+                'literal_ipv6' => '2001:db8::10',
+                'fingerprint' => '192.0.2.55',
+                'status' => 'throttled',
+            ],
+        ], 'warning');
+
+        $contents = $this->readMonitoringLog();
+
+        foreach (['203.0.113.10', '2001:db8::10', '198.51.100.20', '192.0.2.55'] as $ipAddress) {
+            $this->assertStringNotContainsString($ipAddress, $contents);
         }
+
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"clientIp":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"ip_address":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"x_forwarded_for":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"literal_ipv6":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"fingerprint":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"status":"throttled"', $contents);
     }
 
-    private function readMonitoringLog(): string
+    public function testRateLimitMonitoringRedactsClientIp(): void
     {
-        $path = $this->monitoringLogPath();
-        $this->assertFileExists($path);
+        $this->setEnvValue('security.apiRateLimitPerWindow', '1');
+        $this->setEnvValue('security.apiRateLimitWindowSeconds', '60');
 
-        $contents = file_get_contents($path);
-        $this->assertNotFalse($contents);
+        Services::injectMock('cache', new MockCache());
 
-        return (string) $contents;
+        $clientIp = '2001:db8::' . bin2hex(random_bytes(4));
+        $filter = new ApiRateLimitFilter();
+        $request = $this->createStub(RequestInterface::class);
+        $request->method('getMethod')->willReturn('post');
+        $request->method('getUri')->willReturn(new URI('https://example.test/custom-write'));
+        $request->method('getIPAddress')->willReturn($clientIp);
+
+        $firstResult = $filter->before($request);
+        $this->assertNull($firstResult);
+
+        $rateLimited = $filter->before($request);
+        if (!$rateLimited instanceof ResponseInterface) {
+            $this->fail('Expected the second request to be rate limited.');
+        }
+        $this->assertSame(429, $rateLimited->getStatusCode());
+
+        $contents = $this->readMonitoringLog();
+
+        service('monitoring')->log('test.redaction', [
+            'client_ip' => $clientIp,
+            'membership' => 'member',
+        ]);
+
+        $contents = $this->readMonitoringLog();
+
+        $this->assertStringContainsString('"event":"rate_limit.exceeded"', $contents);
+        $this->assertStringNotContainsString($clientIp, $contents);
+        $this->assertStringContainsString('"ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"client_ip":"[REDACTED]"', $contents);
+        $this->assertStringContainsString('"membership":"member"', $contents);
     }
 
     private function setEnvValue(string $key, string $value): void

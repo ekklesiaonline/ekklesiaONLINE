@@ -141,12 +141,13 @@ class SystemAdminUsers extends BaseController
                 trim((string) $this->request->getPost('last_name')),
                 preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
                 $provinceId > 0 ? $provinceId : null,
-                $dioceseId > 0 ? $dioceseId : null
+                $dioceseId > 0 ? $dioceseId : null,
+                false
             );
 
             if ($group === 'provinceadmin') {
                 if ($this->adminUserService()->scopePrimaryUserId('province', $provinceId) === null
-                    && ! $this->adminUserService()->setScopePrimary('province', $provinceId, $createdId, (int) auth()->id())) {
+                    && ! $this->adminUserService()->setScopePrimary('province', $provinceId, $createdId, (int) auth()->id(), false)) {
                     throw new \RuntimeException('Failed to set province primary admin');
                 }
             }
@@ -155,7 +156,7 @@ class SystemAdminUsers extends BaseController
                 $diocesePrimary = $this->adminUserService()->scopePrimaryUserId('diocese', $dioceseId);
                 $makePrimary    = (int) ($this->request->getPost('make_primary') ?? 0) === 1;
 
-                if (($diocesePrimary === null || $makePrimary) && ! $this->adminUserService()->setScopePrimary('diocese', $dioceseId, $createdId, (int) auth()->id())) {
+                if (($diocesePrimary === null || $makePrimary) && ! $this->adminUserService()->setScopePrimary('diocese', $dioceseId, $createdId, (int) auth()->id(), $makePrimary)) {
                     throw new \RuntimeException('Failed to set diocese primary admin');
                 }
             }
@@ -165,6 +166,8 @@ class SystemAdminUsers extends BaseController
             if ($db->transStatus() === false) {
                 throw new \RuntimeException('Transaction failed');
             }
+
+            (new \App\Services\AdminCreationService())->sendInvitation($email, $createdId);
 
             $this->audit()->log('system.admin_user.created', [
                 'user_id' => (int) auth()->id(),
@@ -428,6 +431,13 @@ class SystemAdminUsers extends BaseController
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
 
+            $clearedPrimaries = $this->adminUserService()->reconcileScopePrimaryAssignments(
+                $userId,
+                $group,
+                $provinceId,
+                $dioceseId
+            );
+
             $db->transComplete();
             if ($db->transStatus() === false) {
                 throw new \RuntimeException('Transaction failed');
@@ -443,6 +453,7 @@ class SystemAdminUsers extends BaseController
                 'old_values' => [
                     'role_group' => $oldGroup !== '' ? $oldGroup : null,
                     'delegation_permissions' => $revokedDelegationPermissions,
+                    'cleared_primary_scopes' => $clearedPrimaries,
                 ],
                 'new_values' => [
                     'role_group' => $group,

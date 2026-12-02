@@ -67,6 +67,11 @@ jobs:
           tools: composer:2.10
           ini-values: memory_limit=512M
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Get Composer Cache Directory
         id: composer-cache
         run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
@@ -195,7 +200,9 @@ jobs:
       # MySQL-fixture tests: database.tests.* in .env flips the tests group to
       # MySQLi so schema tests that skip under SQLite actually execute here.
       - name: Run MySQL-fixture PHPUnit tests
-        run: vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/VolunteerScheduleSchemaIntegrityTest.php
+        run: |
+          vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/VolunteerScheduleSchemaIntegrityTest.php
+          vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/PrimaryAdminReassignmentConcurrencyMySqlTest.php
 
       - name: Run MySQL hierarchy upgrade, deletion, and rollback tests
         run: |
@@ -214,6 +221,11 @@ jobs:
             --testdox-text build/logs/hierarchy-upgrade-testdox.txt \
             --testdox-html build/logs/hierarchy-upgrade-testdox.html \
             tests/database/HierarchyAlignmentMySqlUpgradeTest.php
+          vendor/bin/phpunit --no-coverage --fail-on-skipped --no-logging \
+            --log-junit build/logs/susquehanna-reunion-junit.xml \
+            --testdox-text build/logs/susquehanna-reunion-testdox.txt \
+            --testdox-html build/logs/susquehanna-reunion-testdox.html \
+            tests/database/SusquehannaReunionMySqlUpgradeTest.php
 
       - name: Upload MySQL evidence
         if: always()

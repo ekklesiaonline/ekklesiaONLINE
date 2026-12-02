@@ -45,6 +45,8 @@ This file is the single source of truth for which documentation should be retain
   Canonical rules and implementation details for parish editing, Tax ID access, and staff management permission constraints across all administrative roles.
 - `docs/PROFILE_PICTURE_SECURITY_AND_DELIVERY.md`
   Canonical private profile picture model (per-user folders, random names, guarded delivery, path hardening, and cache behavior).
+- `docs/AUTHENTICATION_LOGIN_VIEW.md`
+  Canonical contract for the application-owned Shield login view: ownership boundaries, CSRF, escaping, feature flags, password-visibility accessibility, CSP nonce use, and focused verification.
 - `docs/EMAIL_DELIVERABILITY.md`
   Canonical scoped SMTP, Gmail API OAuth2, SPF, DKIM, DMARC, provider alignment, and safe diagnostic guidance.
 - `docs/VISITOR_LIFECYCLE.md`

@@ -113,6 +113,7 @@ class ProfileOnboarding extends Profile
 
         $registrationRequestModel = model('UserRegistrationRequestModel');
         $registrationRequest = $this->getCurrentRegistrationRequest();
+        $isElevatedAdmin = $this->isElevatedAdmin($user);
 
         $legacyCompletionMode = $registrationRequest === null;
 
@@ -188,7 +189,7 @@ class ProfileOnboarding extends Profile
                 'user_id' => $user->id,
             ];
 
-            if (!$legacyCompletionMode) {
+            if (!$legacyCompletionMode && !$isElevatedAdmin) {
                 $profileInsertData['province_id'] = $provinceId;
             }
 
@@ -208,7 +209,7 @@ class ProfileOnboarding extends Profile
             'phone_country_code' => $callingCode ?: null,
         ];
 
-        if (!$legacyCompletionMode) {
+        if (!$legacyCompletionMode && !$isElevatedAdmin) {
             $profileUpdateData['province_id'] = $provinceId;
             $profileUpdateData['diocese_id'] = $dioceseId;
         }
@@ -264,8 +265,6 @@ class ProfileOnboarding extends Profile
 
         // Top-tier admins who already hold an elevated role are auto-approved so they
         // cannot be locked out by a lower-tier parish admin review queue.
-        $isElevatedAdmin = $this->isElevatedAdmin($user);
-
         if ($isElevatedAdmin && $registrationRequest) {
             $approvalService = new \App\Services\RegistrationApprovalService();
             $error = $approvalService->autoApproveForElevatedAdmin(
@@ -380,6 +379,7 @@ class ProfileOnboarding extends Profile
         $user = auth()->user();
         $profile = $this->getProfileModel()->where('user_id', $user->id)->first();
         $registrationRequest = $this->getCurrentRegistrationRequest();
+        $isElevatedAdmin = $this->isElevatedAdmin($user);
 
         if ($profile && !empty($profile['parish_id'])) {
             return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
@@ -428,24 +428,30 @@ class ProfileOnboarding extends Profile
         $db->transStart();
 
         if (!$profile) {
-            $insert = $this->filterPayloadByTableColumns('profile', [
+            $insertData = [
                 'user_id' => (int) $user->id,
                 'first_name' => $firstName,
                 'last_name' => $lastName,
                 'phone' => $phone,
-                'province_id' => $provinceId,
-                'diocese_id' => $dioceseId,
-            ]);
+            ];
+            if (!$isElevatedAdmin) {
+                $insertData['province_id'] = $provinceId;
+                $insertData['diocese_id'] = $dioceseId;
+            }
+            $insert = $this->filterPayloadByTableColumns('profile', $insertData);
             $this->getProfileModel()->insert($insert);
             $profile = $this->getProfileModel()->where('user_id', $user->id)->first();
         } else {
-            $update = $this->filterPayloadByTableColumns('profile', [
+            $updateData = [
                 'first_name' => $firstName,
                 'last_name' => $lastName,
                 'phone' => $phone,
-                'province_id' => $provinceId,
-                'diocese_id' => $dioceseId,
-            ]);
+            ];
+            if (!$isElevatedAdmin) {
+                $updateData['province_id'] = $provinceId;
+                $updateData['diocese_id'] = $dioceseId;
+            }
+            $update = $this->filterPayloadByTableColumns('profile', $updateData);
             $this->getProfileModel()->update($profile['id'], $update);
         }
 
@@ -490,8 +496,6 @@ class ProfileOnboarding extends Profile
 
         // Top-tier admins that join a parish are auto-approved so they are not locked
         // by a parish admin's pending review queue.
-        $isElevatedAdmin = $this->isElevatedAdmin($user);
-
         if ($isElevatedAdmin && $registrationRequest) {
             $approvalService = new \App\Services\RegistrationApprovalService();
             $error = $approvalService->autoApproveForElevatedAdmin(

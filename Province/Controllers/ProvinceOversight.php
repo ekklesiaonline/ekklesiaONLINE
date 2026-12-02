@@ -51,8 +51,17 @@ class ProvinceOversight extends BaseController
         if (!$user || !$user->inGroup('provinceadmin') || !$user->can('province.admin')) {
             return null;
         }
-        $profile = model('ProfileModel')->where('user_id', (int) auth()->id())->first();
+        $userId = (int) auth()->id();
+        $profile = model('ProfileModel')->where('user_id', $userId)->first();
         $provinceId = (int) ($profile['province_id'] ?? 0);
+        if ($provinceId <= 0) {
+            try {
+                $primary = model('ProvinceAdminPrimaryModel')->getByUser($userId);
+                $provinceId = (int) ($primary['province_id'] ?? 0);
+            } catch (\Throwable $e) {
+                $provinceId = 0;
+            }
+        }
         return $provinceId > 0 && db_connect()->table('province')->where('id', $provinceId)->countAllResults() > 0 ? $provinceId : null;
     }
 }

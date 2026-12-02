@@ -30,6 +30,7 @@ The monitoring pipeline must redact sensitive key classes before logging:
 
 - credentials and secrets
 - personal contact data
+- network identifiers such as IP addresses
 - financial values
 - freeform notes
 

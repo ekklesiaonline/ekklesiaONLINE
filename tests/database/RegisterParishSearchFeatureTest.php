@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\RegistrationParishLookupService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -59,6 +60,73 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
         $this->assertArrayNotHasKey('public_token', $body['parishes'][0]);
     }
 
+    public function testRegisterViewPreloadsSearchGroupsFromLookupService(): void
+    {
+        $result = $this->get('register');
+
+        $result->assertStatus(200);
+        $html = (string) $result->getBody();
+
+        $matched = preg_match(
+            '/const initialParishes = (\[.*?\]);\s*const initialSelectedParish/s',
+            $html,
+            $matches
+        );
+        $this->assertSame(1, $matched, 'Unable to extract the preloaded parish JSON from the registration page.');
+
+        $items = json_decode($matches[1], true);
+        $this->assertIsArray($items);
+        $this->assertCount(3, $items);
+
+        $itemsById = array_column($items, null, 'id');
+        $this->assertArrayHasKey(9803, $itemsById);
+        $this->assertSame(
+            ['big spring texas tx'],
+            $itemsById[9803]['search_groups'] ?? null,
+            'The registration page must preload the same address search groups used by the lookup service.'
+        );
+    }
+
+    public function testStateCodeTokenDoesNotMatchInsideUnrelatedStateName(): void
+    {
+        $result = $this->get('register/parishes?q=St+Johns+MA');
+
+        $result->assertStatus(200);
+        $body = json_decode($result->getJSON(), true);
+        $this->assertTrue($body['success']);
+        $this->assertSame([9801], array_column($body['parishes'], 'id'));
+    }
+
+    public function testStateCodeLikeTokenCanMatchParishNamePrefixWithGeoContext(): void
+    {
+        $result = $this->get('register/parishes?q=St+Ma+Big+Spring');
+
+        $result->assertStatus(200);
+        $body = json_decode($result->getJSON(), true);
+        $this->assertTrue($body['success']);
+        $this->assertSame([9803], array_column($body['parishes'], 'id'));
+        $this->assertSame('St Mary the Virgin Episcopal Church', $body['parishes'][0]['name']);
+        $this->assertSame('Big Spring, Texas', $body['parishes'][0]['location']);
+    }
+
+    public function testGetRegisterParishesExposesNumericDigitThreshold(): void
+    {
+        $unfiltered = $this->get('register/parishes?q=10');
+        $unfiltered->assertStatus(200);
+        $unfilteredBody = json_decode($unfiltered->getJSON(), true);
+
+        $this->assertSame([], $unfilteredBody['parishes']);
+        $this->assertSame(2, $unfilteredBody['min_chars']);
+        $this->assertSame(RegistrationParishLookupService::MIN_NUMERIC_DIGITS, $unfilteredBody['min_numeric_digits']);
+
+        $scoped = $this->get('register/parishes?q=10&diocese_id=9802');
+        $scoped->assertStatus(200);
+        $scopedBody = json_decode($scoped->getJSON(), true);
+
+        $this->assertSame(2, $scopedBody['min_numeric_digits']);
+        $this->assertSame([9802], array_column($scopedBody['parishes'], 'id'));
+    }
+
     public function testGetRegisterParishesRouteReturns429WhenRateLimited(): void
     {
         $ip = (string) service('request')->getIPAddress();
@@ -93,8 +161,8 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
     {
         $now = date('Y-m-d H:i:s');
 
-        $this->db->table('parish')->whereIn('id', [9801, 9802])->delete();
-        $this->db->table('diocese')->whereIn('id', [9801, 9802])->delete();
+        $this->db->table('parish')->whereIn('id', [9801, 9802, 9803])->delete();
+        $this->db->table('diocese')->whereIn('id', [9801, 9802, 9803])->delete();
         $this->db->table('province')->where('id', 9801)->delete();
 
         $this->db->table('province')->insert([
@@ -118,6 +186,13 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
                 'created_at'  => $now,
                 'updated_at'  => $now,
             ],
+            [
+                'id'          => 9803,
+                'province_id' => 9801,
+                'name'        => 'Texas',
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
         ]);
         $this->db->table('parish')->insertBatch([
             [
@@ -138,6 +213,17 @@ final class RegisterParishSearchFeatureTest extends CIUnitTestCase
                 'parish_ueid' => '1001-2002',
                 'city'        => 'Montgomery',
                 'state'       => 'Alabama',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
+            ],
+            [
+                'id'          => 9803,
+                'diocese_id'  => 9803,
+                'name'        => 'St Mary the Virgin Episcopal Church',
+                'parish_ueid' => '7725-1100',
+                'city'        => 'Big Spring',
+                'state'       => 'Texas',
                 'is_active'   => 1,
                 'created_at'  => $now,
                 'updated_at'  => $now,

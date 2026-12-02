@@ -127,7 +127,7 @@ class ProvinceDioceseAdmins extends BaseController
             ]);
 
             $primaryModel = model('DioceseAdminPrimaryModel');
-            if ($primaryModel->getByDiocese($dioceseId) === null && ! $primaryModel->setPrimary($dioceseId, (int) $created->id, (int) auth()->id())) {
+            if ($primaryModel->getByDiocese($dioceseId) === null && ! $primaryModel->setPrimary($dioceseId, (int) $created->id, (int) auth()->id(), false)) {
                 throw new \RuntimeException('Failed to set diocese primary admin');
             }
 

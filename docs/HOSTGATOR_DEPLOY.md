@@ -97,7 +97,7 @@ git worktree remove --force "$BUILD_DIR"
    private `~/ekklesia/` root, excluding `.env`, tests, runtime logs/sessions,
    backups, reports, uploads, and local dev artifacts; and
 2. only `public/` contents to `~/public_html/` (preserving `.well-known/`,
-   `cgi-bin/`, and cPanel MultiPHP INI Editor's `php.ini`).
+   `cgi-bin/`, `.maintenance.flag`, and cPanel MultiPHP INI Editor's `php.ini`).
 
 While syncing, `hostgator_sync.sh` injects:
 
@@ -117,14 +117,19 @@ timestamped snapshot of the current code root (excluding `.env` and `writable/`)
 and public docroot so code-only rollback (§7) can restore an exact matched pair:
 
 ```bash
-ssh zhvdeqte@sh00162.hostgator.com '
-  STAMP=$(date +%Y%m%d-%H%M%S)
-  mkdir -p ~/release-backups
-  tar --exclude=".env" --exclude="writable" -czf ~/release-backups/ekklesia-${STAMP}.tar.gz -C ~ ekklesia
-  tar -czf ~/release-backups/public_html-${STAMP}.tar.gz -C ~ public_html
-  chmod 600 ~/release-backups/*-${STAMP}.tar.gz
-  ls -lh ~/release-backups/*-${STAMP}.tar.gz
-'
+ssh zhvdeqte@sh00162.hostgator.com <<'EOF'
+set -eu
+STAMP=$(date +%Y%m%d-%H%M%S)
+mkdir -p "$HOME/release-backups"
+APP_TAR="$HOME/release-backups/ekklesia-${STAMP}.tar.gz"
+PUB_TAR="$HOME/release-backups/public_html-${STAMP}.tar.gz"
+trap 'rm -f "$APP_TAR" "$PUB_TAR"' EXIT
+tar --exclude=".env" --exclude="writable" -czf "$APP_TAR" -C "$HOME" ekklesia
+tar -czf "$PUB_TAR" -C "$HOME" public_html
+chmod 600 "$APP_TAR" "$PUB_TAR"
+trap - EXIT
+ls -lh "$APP_TAR" "$PUB_TAR"
+EOF
 ```
 
 Prune old `~/release-backups/*.tar.gz` archives periodically to stay within shared
@@ -149,10 +154,17 @@ code and migrating, and disable it only after post-deploy checks pass:
     `login`, `logout`, `auth/a/*`, `auth/set-password`, `assets/*`, and
     `system/settings`, and allows signed-in `system.admin` users through while
     returning HTTP 503 (`errors/maintenance` or JSON for AJAX) to everyone else.
-- **Hard edge fallback (optional during large file syncs):** temporarily place a
-  `503` rewrite guard at the top of `~/public_html/.htaccess` (excluding
-  `^health$`) if you must block PHP entrypoints completely while files are in
-  flight, then remove it after `hostgator_sync.sh` finishes.
+- **Hard edge fallback (optional during large file syncs):** `public/.htaccess`
+  ships with a built-in `503` rewrite guard triggered by the sentinel file
+  `~/public_html/.maintenance.flag` (exempting `/health`), and
+  `build/hostgator_sync.sh` preserves `.maintenance.flag` across syncs (even
+  with `--delete-public`) so replacing `.htaccess` never lifts the guard
+  early. Touch `~/public_html/.maintenance.flag` before syncing, and remove it
+  (`rm -f ~/public_html/.maintenance.flag`) **only after** `hostgator_sync.sh`,
+  the guarded database release (§2.4), and post-deploy readiness checks succeed.
+  On a first deploy from an older `.htaccess` that does not yet contain the
+  sentinel rule, rely on application maintenance mode (`maintenance.enabled = 1`)
+  as the primary gate.
 
 ### 2.4 Environment setup and guarded database release
 
@@ -364,12 +376,11 @@ Observe **two separate invariants** after every deploy:
    `REMOTE_ADDR` without `mod_remoteip` or `$proxyIPs` configured, **every user
    shares the same IP address** in:
    - `loginRateLimit` / `apiRateLimit` (one locked-out user locks out everyone),
-   - `audit_logs` and `monitoring-*.log` forensics, and
+   - `audit_logs` / `auth_logins.ip_address` forensics, and
    - `SessionTrackingFilter` / device verification IP checks.
 
-   **Verify after login/request:** inspect `writable/logs/monitoring-*.log` (or
-   `audit_logs` / `auth_logins.ip_address`) for a request from your known public
-   IP. If the logged IP is a HostGator server/proxy IP instead of your client IP,
+   **Verify after login/request:** inspect `audit_logs` or
+   `auth_logins.ip_address` for a request from your known public IP. If the logged IP is a HostGator server/proxy IP instead of your client IP,
    inspect the headers reaching PHP (`REMOTE_ADDR`, `HTTP_X_FORWARDED_FOR`,
    `HTTP_X_REAL_IP`) via a temporary minimal probe (deleted immediately after
    one request) and configure `Config\App::$proxyIPs` before opening public traffic.
@@ -400,8 +411,11 @@ path `/opt/cpanel/ea-php85/root/usr/bin/php`.
 
 `fix-permissions.sh` sets `writable/cache`, `writable/logs`, `writable/session`,
 `writable/uploads`, `writable/debugbar`, and `writable/reports` to `775/664` and
-keeps `writable/backups` strictly owner-only (`700/600`) because backups and
-hierarchy exports contain PII and restricted tax IDs.
+defaults `writable/backups` to strictly owner-only (`700/600`) because backups
+and hierarchy exports contain PII and restricted tax IDs. On multi-account
+deployments that use a dedicated trusted service group (`0770`/`2770`) or pass
+`EKKLESIA_BACKUP_OWNER` / `EKKLESIA_BACKUP_GROUP`, `fix-permissions.sh`
+preserves that access across Composer runs while keeping backup files `0600`.
 
 On HostGator, PHP (`lsapi`) runs as the account user (`zhvdeqte`), so
 owner-write is sufficient and `writable/backups` must **never** be group- or
@@ -733,13 +747,13 @@ script to pass — instead:
    `ready`), and scoped dashboard/route boundaries.
 3. Confirm SMTP delivery with a real test message, verify `www.` redirects to
    the apex HTTPS URL (§3.2), and confirm real client IPs appear in
-   `writable/logs/monitoring-*.log` / `audit_logs`.
+   `audit_logs` / `auth_logins.ip_address`.
 
 Go/no-go signals specific to this host:
 
 - `/health` is 200 at `https://ekklessia.online/health` without `/public` or `/index.php/`
 - No HTTPS redirect loop and `https://www.ekklessia.online/` redirects 301 → `https://ekklessia.online/` (§3.2)
-- Real client IP (not nginx proxy IP) is recorded by `RequestMonitoringFilter` / audit logs (§3.2)
+- Real client IP (not nginx proxy IP) is recorded in `audit_logs` / `auth_logins.ip_address` (§3.2)
 - `/composer.json`, `/composer.lock`, `/spark`, `/env`, `/.env`, `/app/Config/App.php`, `/.htaccess` never return 200, and `/.user.ini` / `/php.ini` never leak INI directives (§3.1)
 - `ProductionSecurityPosture` critical log absent from `writable/logs/`
 - `"$PHP_BIN" spark migrate:status --all` shows 0 pending

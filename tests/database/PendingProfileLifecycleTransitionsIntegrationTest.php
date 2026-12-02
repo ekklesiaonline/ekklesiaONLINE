@@ -100,6 +100,14 @@ final class PendingProfileLifecycleTransitionsIntegrationTest extends CIUnitTest
             ->get()
             ->getRowArray();
         $this->assertSame('approved', (string) ($updatedReq['status'] ?? ''));
+
+        $approvedProfile = $this->db->table($this->resolveTableName('profile'))
+            ->where('user_id', $reviewUserId)
+            ->get()
+            ->getRowArray();
+        $this->assertSame($provinceId, (int) ($approvedProfile['province_id'] ?? 0));
+        $this->assertSame($dioceseId, (int) ($approvedProfile['diocese_id'] ?? 0));
+        $this->assertSame($parishId, (int) ($approvedProfile['parish_id'] ?? 0));
     }
 
     public function testEscalateRejectsPendingProfileAndAcceptsPendingReview(): void
@@ -222,6 +230,42 @@ final class PendingProfileLifecycleTransitionsIntegrationTest extends CIUnitTest
 
         $req2 = $this->db->table($this->resolveTableName('user_registration_requests'))->where('id', $req2Id)->get()->getRowArray();
         $this->assertSame('approved', (string) ($req2['status'] ?? ''));
+    }
+
+    public function testAutoApproveElevatedAdminPreservesAdminScopeWhileAffiliatingParish(): void
+    {
+        [$parishId, $dioceseId, $provinceId] = $this->seedHierarchy();
+
+        $this->db->table($this->resolveTableName('province'))->insert([
+            'name' => 'Admin Home Province',
+            'province_number' => 'HP-ADMIN',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $adminProvinceId = (int) $this->db->insertID();
+
+        $adminId = $this->insertUser('province.admin.joiner', 'province.joiner@example.org');
+        $this->insertGroup($adminId, 'provinceadmin');
+        $this->insertProfile($adminId, null, 'Province', 'Admin');
+        $this->db->table($this->resolveTableName('profile'))->where('user_id', $adminId)->update([
+            'province_id' => $adminProvinceId,
+            'diocese_id' => null,
+        ]);
+        $this->injectAuthUser($adminId);
+        $requestId = $this->insertRegistrationRequest($adminId, $parishId, $dioceseId, $provinceId, 'pending_review');
+
+        $error = (new RegistrationApprovalService())->autoApproveForElevatedAdmin($adminId, $requestId, 'member');
+
+        $this->assertNull($error);
+        $profile = $this->db->table($this->resolveTableName('profile'))->where('user_id', $adminId)->get()->getRowArray();
+        $this->assertNotNull($profile);
+        $this->assertSame($adminProvinceId, (int) ($profile['province_id'] ?? 0));
+        $this->assertSame(0, (int) ($profile['diocese_id'] ?? 0));
+        $this->assertSame($parishId, (int) ($profile['parish_id'] ?? 0));
+        $this->assertSame(1, $this->db->table($this->resolveTableName('parish_affiliation'))
+            ->where('linked_user_id', $adminId)
+            ->where('parish_id', $parishId)
+            ->countAllResults());
     }
 
     private function seedHierarchy(): array
