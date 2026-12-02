@@ -280,6 +280,7 @@ assertHarness(visible(dioceseListbox), 'blank focus did not show the diocese lis
 assertHarness(dioceseFocusOptions === 2, 'blank focus rendered ' + dioceseFocusOptions + ' diocese options instead of 2');
 assertHarness(!visible(parishDropdown), 'diocese focus left the parish dropdown open');
 assertHarness(parishLookupInput.getAttribute('aria-expanded') === 'false', 'diocese focus did not collapse the parish combobox');
+assertHarness(dioceseListbox.querySelectorAll('[role="option"]').every((option) => option.tabIndex === -1), 'diocese options remained in the keyboard tab order');
 
 const texasDioceseOption = dioceseListbox.querySelectorAll('[role="option"]')[0];
 texasDioceseOption.dispatchEvent({ type: 'click' });

@@ -466,6 +466,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             currentDioceseItems.forEach((item, index) => {
                 const button = document.createElement('button');
                 button.type = 'button';
+                button.tabIndex = -1;
                 button.id = 'registerDioceseOption-' + index;
                 button.setAttribute('role', 'option');
                 button.setAttribute('aria-selected', 'false');
