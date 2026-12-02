@@ -266,9 +266,14 @@ assertHarness(visible(parishListbox), 'Change did not show the parish listbox');
 assertHarness(changeOptions === 8, 'Change rendered ' + changeOptions + ' options instead of 8');
 assertHarness(parishLookupInput.getAttribute('aria-expanded') === 'true', 'Change did not set aria-expanded');
 
+parishLookupInput.value = 'Austin TX';
+parishLookupInput.dispatchEvent({ type: 'input' });
+const postalAliasOptions = optionCount();
+assertHarness(postalAliasOptions === 3, 'postal alias query rendered ' + postalAliasOptions + ' options instead of 3');
+
 parishLookupInput.value = '12';
 parishLookupInput.dispatchEvent({ type: 'input' });
 assertHarness(optionCount() === 0, 'two unfiltered UEID digits rendered parish options');
 assertHarness(parishStatus.textContent.length > 0, 'two unfiltered UEID digits did not show the type-more-digits status');
 
-console.log(JSON.stringify({ focusOptions, changeOptions, numericStatus: parishStatus.textContent }));
+console.log(JSON.stringify({ focusOptions, changeOptions, postalAliasOptions, numericStatus: parishStatus.textContent }));

@@ -199,6 +199,8 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $connC = Database::connect('tests', false);
 
         try {
+            $this->assertPrimaryPermissionsTransferred($connC, self::PROVINCE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+
             $connC->transStart();
             $cleared = (new SystemAdminUserService($connC))
                 ->reconcileScopePrimaryAssignments($oldUserId, 'provinceadmin', $provinceTwoId, 0);
@@ -338,6 +340,8 @@ final class PrimaryAdminReassignmentConcurrencyMySqlTest extends CIUnitTestCase
         $connC = Database::connect('tests', false);
 
         try {
+            $this->assertPrimaryPermissionsTransferred($connC, self::DIOCESE_PRIMARY_PERMISSIONS, $oldUserId, $replacementUserId);
+
             $connC->transStart();
             $cleared = (new SystemAdminUserService($connC))
                 ->reconcileScopePrimaryAssignments($oldUserId, 'dioceseadmin', 0, $dioceseTwoId);
