@@ -269,7 +269,7 @@ assertHarness(parishLookupInput.getAttribute('aria-expanded') === 'true', 'Chang
 parishLookupInput.value = 'Austin TX';
 parishLookupInput.dispatchEvent({ type: 'input' });
 const postalAliasOptions = optionCount();
-assertHarness(postalAliasOptions === 8, 'postal alias query rendered ' + postalAliasOptions + ' options instead of 8');
+assertHarness(postalAliasOptions === 5, 'postal alias query rendered ' + postalAliasOptions + ' options instead of 5');
 
 parishLookupInput.value = '12';
 parishLookupInput.dispatchEvent({ type: 'input' });

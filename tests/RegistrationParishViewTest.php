@@ -293,19 +293,20 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $lookup = new RegistrationParishLookupService();
         $items = [];
         for ($i = 1; $i <= 8; $i++) {
+            $isTexas = $i <= 5;
             $row = [
                 'id'            => $i,
                 'name'          => 'St Test ' . $i,
                 'parish_ueid'   => '1000-000' . $i,
                 'street'        => '',
-                'city'          => 'Austin',
-                'state'         => 'Texas',
+                'city'          => $isTexas ? 'Austin' : 'Lowell',
+                'state'         => $isTexas ? 'Texas' : 'Massachusetts',
                 'county'        => '',
                 'zip'           => '',
                 'country'       => 'United States',
-                'diocese_id'    => 1,
-                'diocese_name'  => 'Texas',
-                'province_name' => 'Province VII',
+                'diocese_id'    => $isTexas ? 1 : 2,
+                'diocese_name'  => $isTexas ? 'Texas' : 'Massachusetts',
+                'province_name' => $isTexas ? 'Province VII' : 'Province I',
             ];
             $item = $lookup->formatItem($row);
             $item['search_groups'] = $this->addressGroupTerms($row);
@@ -313,6 +314,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         }
 
         $this->assertSame(['austin texas tx united states'], $items[0]['search_groups']);
+        $this->assertSame(['lowell massachusetts ma united states'], $items[5]['search_groups']);
 
         $routes = Services::routes();
         $routes->get('register', 'App\\Controllers\\Auth\\RegisterController::registerView', ['as' => 'register']);
@@ -354,7 +356,7 @@ final class RegistrationParishViewTest extends CIUnitTestCase
         $this->assertIsArray($result);
         $this->assertSame(8, $result['focusOptions'] ?? null);
         $this->assertSame(8, $result['changeOptions'] ?? null);
-        $this->assertSame(8, $result['postalAliasOptions'] ?? null);
+        $this->assertSame(5, $result['postalAliasOptions'] ?? null);
         $this->assertNotSame('', (string) ($result['numericStatus'] ?? ''));
     }
 
