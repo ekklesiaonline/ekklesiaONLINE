@@ -466,6 +466,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             currentDioceseItems.forEach((item, index) => {
                 const button = document.createElement('button');
                 button.type = 'button';
+                button.tabIndex = -1;
                 button.id = 'registerDioceseOption-' + index;
                 button.setAttribute('role', 'option');
                 button.setAttribute('aria-selected', 'false');
@@ -522,6 +523,11 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
             });
 
             renderDioceseResults(filtered);
+        }
+
+        function filterDioceseOptionsExclusively() {
+            closeDropdown();
+            filterDioceseOptions();
         }
 
         function handleDioceseFilterChange(showParishResults) {
@@ -1053,8 +1059,8 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         }
 
         if (hasDiocesePicker) {
-            dioceseLookupInput.addEventListener('focus', filterDioceseOptions);
-            dioceseLookupInput.addEventListener('input', filterDioceseOptions);
+            dioceseLookupInput.addEventListener('focus', filterDioceseOptionsExclusively);
+            dioceseLookupInput.addEventListener('input', filterDioceseOptionsExclusively);
 
             dioceseLookupInput.addEventListener('keydown', function (event) {
                 const isOpen = !dioceseDropdown.classList.contains('d-none') && currentDioceseItems.length > 0;
@@ -1062,7 +1068,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 if (event.key === 'ArrowDown') {
                     event.preventDefault();
                     if (!isOpen) {
-                        filterDioceseOptions();
+                        filterDioceseOptionsExclusively();
                         return;
                     }
                     const next = dioceseActiveIndex + 1 >= currentDioceseItems.length ? 0 : dioceseActiveIndex + 1;
@@ -1101,12 +1107,14 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
         }
 
         parishLookupInput.addEventListener('focus', function () {
+            closeDioceseDropdown();
             if (hasPreloadedParishes || selectedDioceseId !== '' || (parishLookupInput.value || '').trim() !== '') {
                 triggerSearch(true);
             }
         });
 
         parishLookupInput.addEventListener('input', function () {
+            closeDioceseDropdown();
             parishIdInput.value = '';
             parishLookupInput.required = true;
             parishLookupInput.classList.remove('is-invalid');

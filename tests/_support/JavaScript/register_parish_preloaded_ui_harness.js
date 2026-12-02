@@ -278,6 +278,9 @@ const dioceseFocusOptions = dioceseOptionCount();
 assertHarness(visible(dioceseDropdown), 'blank focus did not open the diocese dropdown');
 assertHarness(visible(dioceseListbox), 'blank focus did not show the diocese listbox');
 assertHarness(dioceseFocusOptions === 2, 'blank focus rendered ' + dioceseFocusOptions + ' diocese options instead of 2');
+assertHarness(!visible(parishDropdown), 'diocese focus left the parish dropdown open');
+assertHarness(parishLookupInput.getAttribute('aria-expanded') === 'false', 'diocese focus did not collapse the parish combobox');
+assertHarness(dioceseListbox.querySelectorAll('[role="option"]').every((option) => option.tabIndex === -1), 'diocese options remained in the keyboard tab order');
 
 const texasDioceseOption = dioceseListbox.querySelectorAll('[role="option"]')[0];
 texasDioceseOption.dispatchEvent({ type: 'click' });
@@ -295,6 +298,11 @@ assertHarness(visible(dioceseSearchArea), 'Change did not restore the diocese se
 assertHarness(visible(dioceseDropdown), 'Change did not reopen the diocese dropdown');
 assertHarness(changedDioceseOptions === 2, 'Change rendered ' + changedDioceseOptions + ' diocese options instead of 2');
 assertHarness(!visible(parishDropdown), 'Change did not close the parish dropdown while changing the diocese');
+
+parishLookupInput.focus();
+assertHarness(!visible(dioceseDropdown), 'parish focus left the diocese dropdown open');
+assertHarness(dioceseLookupInput.getAttribute('aria-expanded') === 'false', 'parish focus did not collapse the diocese combobox');
+assertHarness(visible(parishDropdown), 'parish focus did not reopen the parish dropdown');
 
 const firstOption = parishListbox.querySelectorAll('[role="option"]')[0];
 firstOption.dispatchEvent({ type: 'click' });
