@@ -378,6 +378,9 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         $approvedAt = (string) $this->db->table('leadership_position')->where('id', $positionId)
             ->get()->getRow('approved_at');
         $retirementOn = date('Y-m-d', strtotime('+12 months'));
+        $officeGrantCount = $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+            ->where('grant_type', 'office')->where('revoked_at', null)->countAllResults();
+        self::assertGreaterThan(0, $officeGrantCount);
 
         $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
             ->post('system/diocesan-ordinaries/retirement/' . $positionId, [
@@ -391,7 +394,8 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         self::assertSame($approvedAt, (string) $position['approved_at']);
         self::assertNull($position['revoked_at']);
         self::assertSame($retirementOn, $position['ended_at']);
-        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+        self::assertSame($officeGrantCount, $this->db->table('clergy_access_grant')
+            ->where('source_position_id', $positionId)->where('grant_type', 'office')
             ->where('revoked_at', null)->where('ends_at', $retirementOn . ' 23:59:59')->countAllResults());
 
         $audit = $this->db->table('audit_log')->where('action', 'system.diocesan_ordinary.retirement_scheduled')

@@ -1140,6 +1140,8 @@ final class ClergyReviewService
      * When a coadjutor candidate has already been staged, the recorded
      * retirement date must be canonically compatible with at least one such
      * candidate. Final approval re-checks the exact candidate being approved.
+     *
+     * @phpstan-impure
      */
     private function retirementConflictsWithCoadjutors(int $dioceseId, string $retirementOn): bool
     {
