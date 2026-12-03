@@ -236,6 +236,50 @@ final class ClergySuccessionTest extends CIUnitTestCase
             $actor, $diocese, $retirementOn, 'backdated-succession'));
     }
 
+    public function testSuccessionAfterCapAcceptsOnlyCappedEffectiveDate(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $consecration = date('Y-m-d', strtotime('-37 months'));
+        $cap = date('Y-m-d', strtotime($consecration . ' +36 months'));
+        self::assertLessThan(date('Y-m-d'), $cap);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor,
+            ['ended_at' => $cap]);
+        [$coadjutorUser, $coadjutorPerson] = $this->personUser($diocese);
+        $coadjutorId = $this->seedOffice($diocese, $coadjutorUser, $coadjutorPerson,
+            'coadjutor_bishop', ['started_at' => $consecration]);
+        $service = $this->reviewService();
+        $today = date('Y-m-d');
+
+        $defaultState = $service->successionEligibility($diocese);
+        self::assertTrue($defaultState['eligible']);
+        self::assertSame($cap, $defaultState['default_ended_on']);
+        self::assertFalse($service->successionEligibility($diocese, $today)['eligible']);
+        self::assertNull($service->executeSuccession($actor, $diocese, $today, 'post-cap-recording-date'));
+        $ordinaryAfterReject = $this->db->table('leadership_position')->where('id', $ordinaryId)
+            ->get()->getRowArray();
+        self::assertSame(1, (int) $ordinaryAfterReject['active']);
+        self::assertSame($cap, $ordinaryAfterReject['ended_at']);
+        self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $coadjutorUser)
+            ->where('role_code', 'diocesan_bishop')->countAllResults());
+
+        $positionId = $service->executeSuccession($actor, $diocese, $cap, 'capped-effective-date');
+
+        self::assertNotNull($positionId);
+        $successorOffice = $this->db->table('leadership_position')->where('id', $positionId)
+            ->get()->getRowArray();
+        self::assertSame($cap, $successorOffice['started_at']);
+        self::assertGreaterThan($cap, substr((string) $successorOffice['created_at'], 0, 10));
+        foreach ([$ordinaryId, $coadjutorId] as $endedPositionId) {
+            $endedOffice = $this->db->table('leadership_position')->where('id', $endedPositionId)
+                ->get()->getRowArray();
+            self::assertSame($cap, $endedOffice['ended_at']);
+            self::assertNotNull($endedOffice['revoked_at']);
+            self::assertGreaterThan($cap, substr((string) $endedOffice['revoked_at'], 0, 10));
+        }
+    }
+
     public function testExecuteSuccessionRollsBackWhenGuardedUpdateMatchesNoRows(): void
     {
         [, $diocese] = $this->places();

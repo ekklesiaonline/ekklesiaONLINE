@@ -75,7 +75,7 @@ Returns the new `diocesan_bishop` position id, `null` on any failure. Mirrors `e
 
 - `isSystemAdminUser($actorId)`; `validDate($endedOn)` and `endedOn <= today`; `evidenceReference` 1–255 chars.
 - Outgoing: active, approved `diocesan_bishop`/`diocese` position in `$dioceseId` with `started_at <= endedOn` (same shape as `isEndableOrdinaryPosition()`).
-- Successor: **exactly one** active, approved `coadjutor_bishop`/`diocese` position in the same diocese, `started_at <= endedOn`, holder's canonical standing clear (`hasDisqualifyingStanding()`), verified bishop order already enforced at approval via `officeEvidenceValid()`.
+- Successor: **exactly one** active, approved `coadjutor_bishop`/`diocese` position in the same diocese, with `endedOn` on or after its `started_at` (consecration) and no later than that consecration + 36 months; holder's canonical standing clear (`hasDisqualifyingStanding()`), verified bishop order already enforced at approval via `officeEvidenceValid()`.
 
 **Transaction** (MySQLi `FOR UPDATE` lock on the `diocese` row, re-verify inside):
 
@@ -88,7 +88,7 @@ Returns the new `diocesan_bishop` position id, `null` on any failure. Mirrors `e
 
 Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:40` and `:203`) to list all four supervised bootstrap/succession actions.
 
-**Explicit, not automatic:** `endOrdinaryOffice()`/`revokeOffice()` remain pure end-actions. Canonically succession is automatic, but the app records it as an audited action citing the canonical documents — same trust model as `installOrdinary()`. The UI chains "end office → succession available" into one confirmed step.
+**Explicit, not automatic:** `endOrdinaryOffice()`/`revokeOffice()` remain pure end-actions. Canonically succession is automatic, but the app records it as an audited action citing the canonical documents — same trust model as `installOrdinary()`. The UI chains "end office → succession available" into one confirmed step. `ended_on` is the canonical effective date; audit timestamps and `revoked_at`/`created_at` record when the transition was entered, so a compliant backdated cap date remains distinguishable from the recording date.
 
 ### 6. Route, controller, UI
 
@@ -106,6 +106,7 @@ Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:
 | Two active coadjutors | `null` (invariant) |
 | Coadjutor suspended/inhibited | `null` |
 | Coadjutor `started_at > endedOn` | `null` |
+| Succession `endedOn` after consecration + 36 months | `null` with no mutation; when recording after the cap, the capped effective date remains valid while today's recording date is rejected |
 | Non-sysadmin actor / bad evidence / future `endedOn` | `null`/`false` |
 | Second run (idempotency) | `null` — no active ordinary remains |
 | Concurrent ordinary/coadjutor revocation | The guarded close matches zero rows, the transaction rolls back, and no ordinary authority is created |

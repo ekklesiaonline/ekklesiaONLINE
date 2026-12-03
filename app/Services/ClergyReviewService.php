@@ -365,22 +365,25 @@ final class ClergyReviewService
 
     /**
      * Return the unreconciled ordinary/coadjutor pair for a diocese and whether
-     * it satisfies the succession preconditions on the given date.
+     * it satisfies the succession preconditions on the given effective date.
+     * When omitted, evaluate the form default: a past recorded retirement date,
+     * otherwise today.
      *
      * @return array{ordinary: ?array, coadjutor: ?array, eligible: bool, default_ended_on: string}
      */
     public function successionEligibility(int $dioceseId, ?string $endedOn = null): array
     {
-        $endedOn ??= date('Y-m-d');
         $ordinary = $this->dioceseOrdinaryPosition($dioceseId);
         $coadjutor = $this->dioceseCoadjutorPosition($dioceseId);
+        $defaultEndedOn = $this->successionDefaultEndedOn($ordinary);
+        $endedOn ??= $defaultEndedOn;
 
         return [
             'ordinary' => $ordinary,
             'coadjutor' => $coadjutor,
             'eligible' => $this->validDate($endedOn)
                 && $this->successionParticipantsEligible($ordinary, $coadjutor, $dioceseId, $endedOn),
-            'default_ended_on' => $this->successionDefaultEndedOn($ordinary),
+            'default_ended_on' => $defaultEndedOn,
         ];
     }
 
@@ -1108,7 +1111,8 @@ final class ClergyReviewService
             return false;
         }
         $coadjutorStarted = substr((string) ($coadjutor['started_at'] ?? ''), 0, 10);
-        return $this->validDate($coadjutorStarted) && $coadjutorStarted <= $endedOn
+        return $this->validDate($coadjutorStarted)
+            && $this->withinCoadjutorWindow($endedOn, $coadjutorStarted)
             && ! $this->authorization->hasDisqualifyingStanding((int) $coadjutor['person_id'], $dioceseId);
     }
 
@@ -1166,7 +1170,7 @@ final class ClergyReviewService
                 continue;
             }
             $hasStagedCandidate = true;
-            if ($this->retirementWithinCoadjutorWindow($retirementOn, $consecration)) {
+            if ($this->withinCoadjutorWindow($retirementOn, $consecration)) {
                 $stagedCompatible = true;
             }
         }
@@ -1177,16 +1181,16 @@ final class ClergyReviewService
             }
             $consecration = substr((string) ($approved[0]['started_at'] ?? ''), 0, 10);
             return ! $this->validDate($consecration)
-                || ! $this->retirementWithinCoadjutorWindow($retirementOn, $consecration);
+                || ! $this->withinCoadjutorWindow($retirementOn, $consecration);
         }
 
         return $hasStagedCandidate && ! $stagedCompatible;
     }
 
-    private function retirementWithinCoadjutorWindow(string $retirementOn, string $consecration): bool
+    private function withinCoadjutorWindow(string $effectiveOn, string $consecration): bool
     {
-        $retirementCap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
-        return $retirementOn >= $consecration && $retirementOn <= $retirementCap;
+        $cap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
+        return $effectiveOn >= $consecration && $effectiveOn <= $cap;
     }
 
     /**

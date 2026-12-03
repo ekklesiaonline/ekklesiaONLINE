@@ -158,8 +158,10 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
             ->installOrdinary($adminId, $dioceseId, $ordinaryId, null, $startedOn,
                 'feature-test-expired-succession-ordinary');
         self::assertNotNull($ordinaryPositionId);
-        $this->seedApprovedCoadjutor($dioceseId, $coadjutorId, date('Y-m-d', strtotime('-6 months')), $adminId);
-        $retirementOn = date('Y-m-d', strtotime('-1 day'));
+        $consecration = date('Y-m-d', strtotime('-37 months'));
+        $retirementOn = date('Y-m-d', strtotime($consecration . ' +36 months'));
+        self::assertLessThan(date('Y-m-d'), $retirementOn);
+        $this->seedApprovedCoadjutor($dioceseId, $coadjutorId, $consecration, $adminId);
         $this->db->table('leadership_position')->where('id', $ordinaryPositionId)
             ->update(['ended_at' => $retirementOn]);
 
