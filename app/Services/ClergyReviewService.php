@@ -14,6 +14,7 @@ final class ClergyReviewService
     private BaseConnection $db;
     private ClergyAuthorizationService $authorization;
     private LeadershipPositionService $positions;
+    private DiocesanOrdinaryReviewService $ordinaryReviews;
     /** @var list<int> */
     private array $lastRevokedDelegationIds = [];
 
@@ -30,11 +31,14 @@ final class ClergyReviewService
         'deanery_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
     ];
 
-    public function __construct(?BaseConnection $db = null, ?ClergyAuthorizationService $authorization = null)
+    public function __construct(?BaseConnection $db = null, ?ClergyAuthorizationService $authorization = null,
+        ?DiocesanOrdinaryReviewService $ordinaryReviews = null)
     {
         $this->db = $db ?? db_connect();
         $this->authorization = $authorization ?? new ClergyAuthorizationService($this->db);
         $this->positions = new LeadershipPositionService();
+        $this->ordinaryReviews = $ordinaryReviews ?? new DiocesanOrdinaryReviewService(
+            $this->db, $this->authorization, $this->positions);
     }
 
     /** The only system-admin bypasses in clergy review are installOrdinary() and endOrdinaryOffice(). */
@@ -55,6 +59,16 @@ final class ClergyReviewService
             'ended_at' => null,
         ];
 
+        // Controlled-rollout gate: an approved two-reviewer record must exist
+        // for this diocese/candidate, and the office dates must match what
+        // the review pinned — reviewed is what gets installed.
+        $review = $this->ordinaryReviews->approvedReviewFor($dioceseId, $userId);
+        $reviewOrdainedOn = $review !== null && $review['ordained_on'] !== null
+            ? (string) $review['ordained_on'] : null;
+        $reviewMatches = $review !== null
+            && $officeStartedOn === (string) ($review['office_started_on'] ?? '')
+            && $ordainedOn === $reviewOrdainedOn;
+
         if ($actorId <= 0 || $actorId === $userId || $dioceseId <= 0 || $userId <= 0
             || ! $this->isSystemAdminUser($actorId)
             || $this->db->table('diocese')->where('id', $dioceseId)->countAllResults() === 0
@@ -67,7 +81,8 @@ final class ClergyReviewService
             || ! $this->validDate($officeStartedOn) || $officeStartedOn > $today
             || ($ordainedOn !== null && ! $this->validDate($ordainedOn))
             || ($existingPersonId > 0 && $this->authorization->hasDisqualifyingStanding($existingPersonId, $dioceseId))
-            || $this->hasConflictingIncumbent($candidate)) {
+            || $this->hasConflictingIncumbent($candidate)
+            || $review === null || ! $reviewMatches) {
             return null;
         }
 
@@ -182,6 +197,10 @@ final class ClergyReviewService
                     throw new \RuntimeException('Failed to create ordinary permission grant');
                 }
                 $this->provisionShieldPermission($userId, $permission, $positionId, $now);
+            }
+
+            if (! $this->ordinaryReviews->linkPosition((int) $review['id'], $positionId)) {
+                throw new \RuntimeException('Failed to link install review');
             }
 
             if (! $this->authorization->isCurrentOrdinary($userId, $dioceseId)) {

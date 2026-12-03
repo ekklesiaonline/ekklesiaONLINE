@@ -6,6 +6,7 @@
 $dioceses = $dioceses ?? [];
 $ordinaryByDiocese = $ordinary_by_diocese ?? [];
 $candidatesByDiocese = $candidates_by_diocese ?? [];
+$reviewsByDiocese = $reviews_by_diocese ?? [];
 $today = date('Y-m-d');
 $openModal = (string) session('open_modal');
 ?>
@@ -34,6 +35,8 @@ $openModal = (string) session('open_modal');
                             $dioceseId = (int) $diocese['id'];
                             $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
                             $candidates = $candidatesByDiocese[$dioceseId] ?? [];
+                            $review = $reviewsByDiocese[$dioceseId] ?? null;
+                            $reviewStatus = $review['status'] ?? null;
                             $ordinaryEffective = $ordinary !== null && (bool) ($ordinary['effective'] ?? false);
                             ?>
                             <tr>
@@ -73,18 +76,26 @@ $openModal = (string) session('open_modal');
                                             data-bs-toggle="modal" data-bs-target="#endOfficeModal<?= $dioceseId ?>">
                                             <?= lang('System.diocesanOrdinaryEndOffice') ?>
                                         </button>
+                                    <?php elseif ($reviewStatus === 'approved'): ?>
+                                        <button type="button" class="btn btn-outline-primary btn-sm"
+                                            data-bs-toggle="modal" data-bs-target="#installOrdinaryModal<?= $dioceseId ?>">
+                                            <?= lang('System.installOrdinary') ?>
+                                        </button>
+                                    <?php elseif ($reviewStatus === 'pending'): ?>
+                                        <a href="<?= base_url('system/diocesan-ordinaries/review/' . $dioceseId) ?>"
+                                            class="btn btn-outline-warning btn-sm">
+                                            <?= lang('System.diocesanOrdinaryReviewInProgress') ?>
+                                        </a>
+                                    <?php elseif ($candidates === []): ?>
+                                        <button type="button" class="btn btn-outline-primary btn-sm" disabled>
+                                            <?= lang('System.installOrdinary') ?>
+                                        </button>
+                                        <div class="form-text"><?= lang('System.diocesanOrdinaryAccountHint') ?></div>
                                     <?php else: ?>
-                                        <?php if ($candidates === []): ?>
-                                            <button type="button" class="btn btn-outline-primary btn-sm" disabled>
-                                                <?= lang('System.installOrdinary') ?>
-                                            </button>
-                                            <div class="form-text"><?= lang('System.diocesanOrdinaryAccountHint') ?></div>
-                                        <?php else: ?>
-                                            <button type="button" class="btn btn-outline-primary btn-sm"
-                                                data-bs-toggle="modal" data-bs-target="#installOrdinaryModal<?= $dioceseId ?>">
-                                                <?= lang('System.installOrdinary') ?>
-                                            </button>
-                                        <?php endif; ?>
+                                        <a href="<?= base_url('system/diocesan-ordinaries/review/' . $dioceseId) ?>"
+                                            class="btn btn-outline-primary btn-sm">
+                                            <?= lang('System.diocesanOrdinaryStartReview') ?>
+                                        </a>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -104,13 +115,11 @@ $openModal = (string) session('open_modal');
     <?php
     $dioceseId = (int) $diocese['id'];
     $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
-    $candidates = $candidatesByDiocese[$dioceseId] ?? [];
-    $installModalId = 'installOrdinaryModal' . $dioceseId;
-    $restoreInstallModal = $openModal === $installModalId;
-    $oldUserId = $restoreInstallModal ? (string) old('user_id', '') : '';
-    if ($ordinary !== null || $candidates === []) {
+    $review = $reviewsByDiocese[$dioceseId] ?? null;
+    if ($ordinary !== null || $review === null || ($review['status'] ?? '') !== 'approved') {
         continue;
     }
+    $candidateName = trim((string) ($review['candidate_first_name'] ?? '') . ' ' . (string) ($review['candidate_last_name'] ?? ''));
     ?>
     <div class="modal fade" id="installOrdinaryModal<?= $dioceseId ?>" tabindex="-1"
         aria-labelledby="installOrdinaryModalLabel<?= $dioceseId ?>" aria-hidden="true">
@@ -118,6 +127,7 @@ $openModal = (string) session('open_modal');
             <div class="modal-content">
                 <form action="<?= base_url('system/diocesan-ordinaries/install/' . $dioceseId) ?>" method="post">
                     <?= csrf_field() ?>
+                    <input type="hidden" name="review_id" value="<?= (int) $review['id'] ?>">
                     <div class="modal-header">
                         <h5 class="modal-title" id="installOrdinaryModalLabel<?= $dioceseId ?>">
                             <?= lang('System.installDiocesanOrdinary') ?> &ndash; <?= esc((string) $diocese['diocese_name']) ?>
@@ -125,48 +135,25 @@ $openModal = (string) session('open_modal');
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <div class="mb-3">
-                            <label for="ordinaryUser<?= $dioceseId ?>" class="form-label">
-                                <?= lang('System.diocesanOrdinaryUser') ?>
-                            </label>
-                            <select name="user_id" id="ordinaryUser<?= $dioceseId ?>" class="form-select" required>
-                                <option value="" <?= $oldUserId === '' ? 'selected' : '' ?>>
-                                    <?= lang('System.diocesanOrdinarySelectUser') ?>
-                                </option>
-                                <?php foreach ($candidates as $candidate): ?>
-                                    <?php $candidateName = trim((string) ($candidate['first_name'] ?? '') . ' ' . (string) ($candidate['last_name'] ?? '')); ?>
-                                    <option value="<?= (int) $candidate['user_id'] ?>"
-                                        <?= $oldUserId === (string) $candidate['user_id'] ? 'selected' : '' ?>>
-                                        <?= esc($candidateName !== '' ? $candidateName : lang('System.diocesanOrdinaryUserNumber', [(int) $candidate['user_id']])) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+                        <div class="alert alert-info" role="alert">
+                            <?= lang('System.diocesanOrdinaryReviewApprovedNotice', ['{id}' => (int) $review['id']]) ?>
                         </div>
-                        <div class="mb-3">
-                            <label for="ordinaryStartedOn<?= $dioceseId ?>" class="form-label">
-                                <?= lang('System.diocesanOrdinaryOfficeStartedOn') ?>
-                            </label>
-                            <input type="date" name="office_started_on" id="ordinaryStartedOn<?= $dioceseId ?>"
-                                class="form-control"
-                                value="<?= esc((string) ($restoreInstallModal ? old('office_started_on', $today) : $today)) ?>"
-                                max="<?= esc($today) ?>" required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="ordinaryOrdainedOn<?= $dioceseId ?>" class="form-label">
-                                <?= lang('System.diocesanOrdinaryOrdainedOn') ?>
-                            </label>
-                            <input type="date" name="ordained_on" id="ordinaryOrdainedOn<?= $dioceseId ?>" class="form-control"
-                                value="<?= esc((string) ($restoreInstallModal ? old('ordained_on', '') : '')) ?>">
-                        </div>
-                        <div class="mb-3">
-                            <label for="ordinaryEvidence<?= $dioceseId ?>" class="form-label">
-                                <?= lang('System.diocesanOrdinaryEvidenceReference') ?>
-                            </label>
-                            <input type="text" name="evidence_reference" id="ordinaryEvidence<?= $dioceseId ?>"
-                                class="form-control" maxlength="255"
-                                value="<?= esc((string) ($restoreInstallModal ? old('evidence_reference', '') : '')) ?>"
-                                required>
-                        </div>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-5"><?= lang('System.diocesanOrdinaryUser') ?></dt>
+                            <dd class="col-sm-7">
+                                <?= esc($candidateName !== '' ? $candidateName : lang('System.diocesanOrdinaryUserNumber', [(int) $review['candidate_user_id']])) ?>
+                            </dd>
+                            <dt class="col-sm-5"><?= lang('System.diocesanOrdinaryOfficeStartedOn') ?></dt>
+                            <dd class="col-sm-7"><?= esc((string) $review['office_started_on']) ?></dd>
+                            <dt class="col-sm-5"><?= lang('System.diocesanOrdinaryOrdainedOn') ?></dt>
+                            <dd class="col-sm-7"><?= esc($review['ordained_on'] !== null ? (string) $review['ordained_on'] : '—') ?></dd>
+                            <dt class="col-sm-5"><?= lang('System.ordinaryReviewDocumentsReference') ?></dt>
+                            <dd class="col-sm-7"><?= esc((string) $review['documents_reference']) ?></dd>
+                            <dt class="col-sm-5"><?= lang('System.ordinaryReviewReviewers') ?></dt>
+                            <dd class="col-sm-7">
+                                <?= esc(trim((string) $review['reviewer_one_name'] . ' & ' . (string) $review['reviewer_two_name'])) ?>
+                            </dd>
+                        </dl>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">

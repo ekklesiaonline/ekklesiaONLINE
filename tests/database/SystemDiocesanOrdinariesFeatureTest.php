@@ -2,6 +2,7 @@
 
 use App\Services\ClergyAuthorizationService;
 use App\Services\ClergyReviewService;
+use App\Services\DiocesanOrdinaryReviewService;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -28,6 +29,11 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         Services::reset(true);
         $this->withRoutes([
             ['GET', 'system/diocesan-ordinaries', '\\App\\Controllers\\SystemDiocesanOrdinaries::index'],
+            ['GET', 'system/diocesan-ordinaries/review/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::reviewPage/$1'],
+            ['POST', 'system/diocesan-ordinaries/review/(:num)/store', '\\App\\Controllers\\SystemDiocesanOrdinaries::storeReview/$1'],
+            ['POST', 'system/diocesan-ordinaries/review/(:num)/confirm', '\\App\\Controllers\\SystemDiocesanOrdinaries::confirmReview/$1'],
+            ['POST', 'system/diocesan-ordinaries/review/(:num)/reject', '\\App\\Controllers\\SystemDiocesanOrdinaries::rejectReview/$1'],
+            ['POST', 'system/diocesan-ordinaries/review/(:num)/cancel', '\\App\\Controllers\\SystemDiocesanOrdinaries::cancelReview/$1'],
             ['POST', 'system/diocesan-ordinaries/install/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::install/$1'],
             ['POST', 'system/diocesan-ordinaries/end/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::endOffice/$1'],
         ]);
@@ -48,6 +54,7 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         $bishopId = $this->createAccount('dioceseadmin', $installedDioceseId, 'Installed', 'Bishop');
         $suspendedCandidateId = $this->createAccount('dioceseadmin', $vacantDioceseId, 'Suspended', 'Candidate');
         $this->injectOrdinaryAuth($adminId, true);
+        $this->seedApprovedReview($installedDioceseId, $bishopId, null, date('Y-m-d'), $adminId);
         $positionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
             ->installOrdinary($adminId, $installedDioceseId, $bishopId, null, date('Y-m-d'),
                 'feature-test-rendered-ordinary');
@@ -112,45 +119,96 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         self::assertNotSame(200, $response->getStatusCode());
     }
 
-    public function testInstallWithEmptyEvidenceRedirectsWithErrorsAndCreatesNoPosition(): void
+    public function testReviewFlowApprovesAndInstallConsumesReview(): void
     {
-        [, $dioceseId] = $this->createDiocese('Validation Ordinary Diocese');
+        [, $dioceseId] = $this->createDiocese('Review Flow Ordinary Diocese');
         $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
-        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Candidate', 'Bishop');
+        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Flow', 'Bishop');
         $this->injectOrdinaryAuth($adminId, true);
 
         $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
-            ->post('system/diocesan-ordinaries/install/' . $dioceseId, [
-                'user_id' => $bishopId,
+            ->post('system/diocesan-ordinaries/review/' . $dioceseId . '/store', [
+                'candidate_user_id' => $bishopId,
                 'office_started_on' => date('Y-m-d'),
                 'ordained_on' => '',
-                'evidence_reference' => '',
+                'documents_reference' => 'feature-test-convention-act',
+                'reviewer_one_name' => 'Reviewer One',
+                'reviewer_two_name' => 'Reviewer Two',
+                'review_notes' => '',
             ]);
+        $response->assertRedirectTo('/system/diocesan-ordinaries/review/' . $dioceseId);
 
-        $response->assertRedirect();
-        $response->assertSessionHas('errors');
-        $response->assertSessionHas('open_modal', 'installOrdinaryModal' . $dioceseId);
-        self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $bishopId)->countAllResults());
-    }
+        $review = $this->db->table('diocesan_ordinary_review')->where('diocese_id', $dioceseId)
+            ->get()->getRowArray();
+        self::assertNotNull($review);
+        self::assertSame('pending', $review['status']);
+        $reviewId = (int) $review['id'];
 
-    public function testValidInstallRedirectsAndCreatesAnOrdinaryPosition(): void
-    {
-        [, $dioceseId] = $this->createDiocese('Install Ordinary Diocese');
-        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
-        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Install', 'Bishop');
-        $this->injectOrdinaryAuth($adminId, true);
+        foreach ([1, 2] as $slot) {
+            $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+                ->post('system/diocesan-ordinaries/review/' . $dioceseId . '/confirm', [
+                    'review_id' => $reviewId,
+                    'slot' => $slot,
+                    'items' => DiocesanOrdinaryReviewService::REVIEW_ITEMS,
+                ]);
+            $response->assertRedirect();
+        }
+
+        $review = $this->db->table('diocesan_ordinary_review')->where('id', $reviewId)->get()->getRowArray();
+        self::assertSame('approved', $review['status']);
+        self::assertNotNull($review['approved_at']);
 
         $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
             ->post('system/diocesan-ordinaries/install/' . $dioceseId, [
-                'user_id' => $bishopId,
-                'office_started_on' => date('Y-m-d'),
-                'ordained_on' => '',
-                'evidence_reference' => 'feature-test-register',
+                'review_id' => $reviewId,
             ]);
 
         $response->assertRedirectTo('/system/diocesan-ordinaries');
         self::assertSame(1, $this->db->table('leadership_position')->where('user_id', $bishopId)
             ->where('diocese_id', $dioceseId)->where('role_code', 'diocesan_bishop')->countAllResults());
+        $review = $this->db->table('diocesan_ordinary_review')->where('id', $reviewId)->get()->getRowArray();
+        self::assertSame('approved', $review['status']);
+        self::assertNotNull($review['position_id']);
+        self::assertSame(
+            (int) $this->db->table('leadership_position')->where('user_id', $bishopId)
+                ->where('diocese_id', $dioceseId)->get()->getRow('id'),
+            (int) $review['position_id']
+        );
+    }
+
+    public function testInstallRejectsPendingReviewAndMissingReviewId(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Pending Review Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Pending', 'Bishop');
+        $this->injectOrdinaryAuth($adminId, true);
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/review/' . $dioceseId . '/store', [
+                'candidate_user_id' => $bishopId,
+                'office_started_on' => date('Y-m-d'),
+                'ordained_on' => '',
+                'documents_reference' => 'feature-test-pending-review',
+                'reviewer_one_name' => 'Reviewer One',
+                'reviewer_two_name' => 'Reviewer Two',
+                'review_notes' => '',
+            ]);
+        $response->assertRedirect();
+        $reviewId = (int) $this->db->table('diocesan_ordinary_review')
+            ->where('diocese_id', $dioceseId)->get()->getRow('id');
+        self::assertGreaterThan(0, $reviewId);
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/install/' . $dioceseId, [
+                'review_id' => $reviewId,
+            ]);
+        $response->assertSessionHas('error');
+        self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $bishopId)
+            ->countAllResults());
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/install/' . $dioceseId, []);
+        $response->assertSessionHas('errors');
     }
 
     public function testValidEndOfficeRedirectsAndRevokesThePosition(): void
@@ -159,8 +217,10 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
         $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Former', 'Bishop');
         $this->injectOrdinaryAuth($adminId, true);
+        $startedOn = date('Y-m-d', strtotime('-1 day'));
+        $this->seedApprovedReview($dioceseId, $bishopId, null, $startedOn, $adminId);
         $positionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
-            ->installOrdinary($adminId, $dioceseId, $bishopId, null, date('Y-m-d', strtotime('-1 day')),
+            ->installOrdinary($adminId, $dioceseId, $bishopId, null, $startedOn,
                 'feature-test-end-register');
 
         self::assertNotNull($positionId);
@@ -251,6 +311,31 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         $this->db->table('profile')->insert(array_intersect_key($profile, array_flip($profileColumns)));
 
         return $userId;
+    }
+
+    private function seedApprovedReview(int $dioceseId, int $userId, ?string $ordainedOn,
+        string $officeStartedOn, int $createdBy): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $items = json_encode(DiocesanOrdinaryReviewService::REVIEW_ITEMS);
+        $this->db->table('diocesan_ordinary_review')->insert([
+            'diocese_id' => $dioceseId,
+            'candidate_user_id' => $userId,
+            'office_started_on' => $officeStartedOn,
+            'ordained_on' => $ordainedOn,
+            'documents_reference' => 'feature-test-review-docs',
+            'reviewer_one_name' => 'Reviewer One',
+            'reviewer_two_name' => 'Reviewer Two',
+            'reviewer_one_items' => $items,
+            'reviewer_two_items' => $items,
+            'reviewer_one_confirmed_at' => $now,
+            'reviewer_two_confirmed_at' => $now,
+            'status' => 'approved',
+            'created_by_user_id' => $createdBy,
+            'approved_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     private function withCsrfHeaders(array $headers): array
