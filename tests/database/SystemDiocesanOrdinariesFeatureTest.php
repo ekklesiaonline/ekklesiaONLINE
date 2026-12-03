@@ -176,6 +176,65 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         );
     }
 
+    public function testSuccessorReviewCanStartAfterOrdinaryTermEnds(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Successor Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $firstBishopId = $this->createAccount('dioceseadmin', $dioceseId, 'First', 'Bishop');
+        $successorId = $this->createAccount('dioceseadmin', $dioceseId, 'Successor', 'Bishop');
+        $this->injectOrdinaryAuth($adminId, true);
+        $startedOn = date('Y-m-d', strtotime('-3 days'));
+        $this->seedApprovedReview($dioceseId, $firstBishopId, null, $startedOn, $adminId);
+        $positionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
+            ->installOrdinary($adminId, $dioceseId, $firstBishopId, null, $startedOn,
+                'feature-test-successor-register');
+        self::assertNotNull($positionId);
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/end/' . $positionId, [
+                'ended_on' => date('Y-m-d', strtotime('-2 days')),
+                'reason' => 'Feature test term end',
+            ]);
+        $response->assertRedirectTo('/system/diocesan-ordinaries');
+
+        // The consumed review no longer gates the row; the review page offers a new form.
+        $this->get('system/diocesan-ordinaries/review/' . $dioceseId)->assertOK();
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/review/' . $dioceseId . '/store', [
+                'candidate_user_id' => $successorId,
+                'office_started_on' => date('Y-m-d'),
+                'ordained_on' => '',
+                'documents_reference' => 'feature-test-successor-review',
+                'reviewer_one_name' => 'Reviewer One',
+                'reviewer_two_name' => 'Reviewer Two',
+                'review_notes' => '',
+            ]);
+        $response->assertRedirectTo('/system/diocesan-ordinaries/review/' . $dioceseId);
+        self::assertSame(1, $this->db->table('diocesan_ordinary_review')->where('diocese_id', $dioceseId)
+            ->where('candidate_user_id', $successorId)->where('status', 'pending')->countAllResults());
+    }
+
+    public function testApprovedUnconsumedReviewCanBeSuperseded(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Supersede Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Stale', 'Bishop');
+        $this->injectOrdinaryAuth($adminId, true);
+        $this->seedApprovedReview($dioceseId, $bishopId, null, date('Y-m-d'), $adminId);
+        $reviewId = (int) $this->db->table('diocesan_ordinary_review')
+            ->where('diocese_id', $dioceseId)->get()->getRow('id');
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/review/' . $dioceseId . '/cancel', [
+                'review_id' => $reviewId,
+            ]);
+        $response->assertRedirectTo('/system/diocesan-ordinaries/review/' . $dioceseId);
+        $review = $this->db->table('diocesan_ordinary_review')->where('id', $reviewId)->get()->getRowArray();
+        self::assertSame('cancelled', $review['status']);
+        self::assertNull($review['position_id']);
+    }
+
     public function testInstallRejectsPendingReviewAndMissingReviewId(): void
     {
         [, $dioceseId] = $this->createDiocese('Pending Review Ordinary Diocese');
