@@ -1137,23 +1137,27 @@ final class ClergyReviewService
     }
 
     /**
-     * When a coadjutor candidate has already been staged, the recorded
-     * retirement date must be canonically compatible with at least one such
-     * candidate. Final approval re-checks the exact candidate being approved.
+     * An approved coadjutor fixes the constitutional retirement cap. Staged
+     * candidates are considered only while no approved coadjutor exists.
      *
      * @phpstan-impure
      */
     private function retirementConflictsWithCoadjutors(int $dioceseId, string $retirementOn): bool
     {
         $rows = $this->db->table('leadership_position')
-            ->select('id, started_at, ended_at')->where('scope_type', 'diocese')
+            ->select('id, started_at, ended_at, approved_at')->where('scope_type', 'diocese')
             ->where('diocese_id', $dioceseId)->where('role_code', 'coadjutor_bishop')
             ->where('active', 1)->where('revoked_at', null)
             ->get()->getResultArray();
 
-        $hasBoundedCandidate = false;
-        $compatible = false;
+        $approved = [];
+        $stagedCompatible = false;
+        $hasStagedCandidate = false;
         foreach ($rows as $row) {
+            if (! empty($row['approved_at'])) {
+                $approved[] = $row;
+                continue;
+            }
             if (! empty($row['ended_at'])) {
                 continue;
             }
@@ -1161,14 +1165,28 @@ final class ClergyReviewService
             if (! $this->validDate($consecration)) {
                 continue;
             }
-            $hasBoundedCandidate = true;
-            $retirementCap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
-            if ($retirementOn >= $consecration && $retirementOn <= $retirementCap) {
-                $compatible = true;
+            $hasStagedCandidate = true;
+            if ($this->retirementWithinCoadjutorWindow($retirementOn, $consecration)) {
+                $stagedCompatible = true;
             }
         }
 
-        return $hasBoundedCandidate && ! $compatible;
+        if ($approved !== []) {
+            if (count($approved) !== 1) {
+                return true;
+            }
+            $consecration = substr((string) ($approved[0]['started_at'] ?? ''), 0, 10);
+            return ! $this->validDate($consecration)
+                || ! $this->retirementWithinCoadjutorWindow($retirementOn, $consecration);
+        }
+
+        return $hasStagedCandidate && ! $stagedCompatible;
+    }
+
+    private function retirementWithinCoadjutorWindow(string $retirementOn, string $consecration): bool
+    {
+        $retirementCap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
+        return $retirementOn >= $consecration && $retirementOn <= $retirementCap;
     }
 
     /**

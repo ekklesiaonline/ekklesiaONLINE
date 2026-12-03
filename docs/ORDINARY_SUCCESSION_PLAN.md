@@ -61,7 +61,7 @@ Failure returns `false` from `approveOffice()`; the UI surfaces the reason.
 
 ### 4. `scheduleOrdinaryRetirement()` — third system-admin bypass
 
-The ordinary's retirement deadline is recorded through `scheduleOrdinaryRetirement()` rather than the general leadership-position edit form. That dedicated system-admin action validates the date and the coadjutor window, preserves `approved_at`/managed provenance, and bounds active office grants to the retirement date instead of revoking them. The general `LeadershipPositionService::update()` safeguard still treats an `ended_at` edit as material and re-requires approval.
+The ordinary's retirement deadline is recorded through `scheduleOrdinaryRetirement()` rather than the general leadership-position edit form. That dedicated system-admin action validates the date and the coadjutor window, preserves `approved_at`/managed provenance, and bounds active office grants to the retirement date instead of revoking them. Once an active approved coadjutor exists, that coadjutor's consecration date alone fixes the cap; unapproved candidates cannot widen it. Staged-candidate compatibility is used only before any coadjutor approval. The general `LeadershipPositionService::update()` safeguard still treats an `ended_at` edit as material and re-requires approval.
 
 ### 5. `executeSuccession()` — fourth system-admin bypass
 
@@ -110,7 +110,7 @@ Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:
 | Second run (idempotency) | `null` — no active ordinary remains |
 | Concurrent ordinary/coadjutor revocation | The guarded close matches zero rows, the transaction rolls back, and no ordinary authority is created |
 | Retirement scheduling happy path | Approval, live grants, and delegations remain effective; office grants are bounded to the retirement date; coadjutor approval succeeds; after the date elapses direct and delegated authority fails closed and succession can execute |
-| Retirement scheduling actor/date/window validation | Non-sysadmin, past dates, missing evidence, pre-consecration and over-cap dates return `false` without mutation; valid rescheduling remains possible before the prior date |
+| Retirement scheduling actor/date/window validation | Non-sysadmin, past dates, missing evidence, pre-consecration and over-cap dates return `false` without mutation; valid rescheduling remains possible before the prior date; a staged candidate cannot extend the cap once another coadjutor is approved |
 | Retirement scheduling without a coadjutor | Accepted because no constitutional 36-month cap has yet been triggered |
 | General leadership end-date edit | Still clears approval and revokes office grants as a material change |
 | `approveOffice` coadjutor: ordinary `ended_at` null | `false` |

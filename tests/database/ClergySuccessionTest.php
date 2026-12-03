@@ -358,6 +358,42 @@ final class ClergySuccessionTest extends CIUnitTestCase
             ->where('revoked_at', null)->where('ends_at', $rescheduledRetirement . ' 23:59:59')->countAllResults());
     }
 
+    public function testApprovedCoadjutorCapControlsWhenStagedCandidateExists(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+        $approvedConsecration = date('Y-m-d', strtotime('+2 months'));
+        $stagedConsecration = date('Y-m-d', strtotime('+8 months'));
+        [$approvedUser, $approvedPerson] = $this->personUser($diocese);
+        $this->seedOffice($diocese, $approvedUser, $approvedPerson, 'coadjutor_bishop',
+            ['started_at' => $approvedConsecration, 'approved' => true]);
+        [$stagedUser, $stagedPerson] = $this->personUser($diocese);
+        $this->seedOffice($diocese, $stagedUser, $stagedPerson, 'coadjutor_bishop',
+            ['started_at' => $stagedConsecration, 'approved' => false]);
+        $initialRetirement = date('Y-m-d', strtotime($approvedConsecration . ' +12 months'));
+        $beyondApprovedCap = date('Y-m-d', strtotime($approvedConsecration . ' +37 months'));
+        $service = $this->reviewService();
+
+        self::assertTrue($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $initialRetirement, 'initial-retirement-instrument'));
+        $officeGrantCount = $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->where('grant_type', 'office')->where('revoked_at', null)->countAllResults();
+        self::assertGreaterThan(0, $officeGrantCount);
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $beyondApprovedCap, 'staged-override-instrument'));
+        self::assertSame($initialRetirement, $this->db->table('leadership_position')
+            ->where('id', $ordinaryId)->get()->getRow('ended_at'));
+        self::assertSame($officeGrantCount, $this->db->table('clergy_access_grant')
+            ->where('source_position_id', $ordinaryId)->where('grant_type', 'office')
+            ->where('revoked_at', null)->where('ends_at', $initialRetirement . ' 23:59:59')->countAllResults());
+
+        $validReschedule = date('Y-m-d', strtotime($approvedConsecration . ' +18 months'));
+        self::assertTrue($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $validReschedule, 'valid-amended-retirement'));
+    }
+
     public function testScheduleRetirementAllowsDioceseWithoutCoadjutor(): void
     {
         [, $diocese] = $this->places();
