@@ -121,21 +121,33 @@ final class DiocesanOrdinaryReviewService
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table(self::TABLE)->where('id', $reviewId)->update([
-            $itemsColumn => json_encode($confirmed),
-            $confirmedColumn => $now,
-            'updated_at' => $now,
-        ]);
+        $this->db->transBegin();
+        try {
+            // Conditional write: only a still-pending review with an empty slot.
+            $this->db->table(self::TABLE)->where('id', $reviewId)
+                ->where('status', 'pending')->where($confirmedColumn, null)->update([
+                    $itemsColumn => json_encode($confirmed),
+                    $confirmedColumn => $now,
+                    'updated_at' => $now,
+                ]);
+            if ($this->db->affectedRows() === 0) {
+                $this->db->transRollback();
+                return false;
+            }
 
-        $review = $this->find($reviewId);
-        if ($review !== null
-            && $review['reviewer_one_confirmed_at'] !== null
-            && $review['reviewer_two_confirmed_at'] !== null) {
-            $this->db->table(self::TABLE)->where('id', $reviewId)->update([
-                'status' => 'approved',
-                'approved_at' => $now,
-                'updated_at' => $now,
-            ]);
+            // Promote only if still pending and both slots are filled.
+            $this->db->table(self::TABLE)->where('id', $reviewId)->where('status', 'pending')
+                ->where('reviewer_one_confirmed_at IS NOT NULL', null, false)
+                ->where('reviewer_two_confirmed_at IS NOT NULL', null, false)
+                ->update([
+                    'status' => 'approved',
+                    'approved_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
 
         return true;
@@ -154,11 +166,13 @@ final class DiocesanOrdinaryReviewService
         }
         $notes = trim((string) ($review['review_notes'] ?? '') . "\nRejected: {$reason}");
 
-        return (bool) $this->db->table(self::TABLE)->where('id', $reviewId)->update([
+        $this->db->table(self::TABLE)->where('id', $reviewId)->where('status', 'pending')->update([
             'status' => 'rejected',
             'review_notes' => $notes,
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+
+        return $this->db->affectedRows() > 0;
     }
 
     public function cancelReview(int $reviewId, int $actorId): bool
@@ -171,10 +185,30 @@ final class DiocesanOrdinaryReviewService
             return false;
         }
 
-        return (bool) $this->db->table(self::TABLE)->where('id', $reviewId)->update([
+        $this->db->table(self::TABLE)->where('id', $reviewId)->where('status', 'pending')->update([
             'status' => 'cancelled',
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+
+        return $this->db->affectedRows() > 0;
+    }
+
+    /**
+     * Supersede an approved but unconsumed review (e.g. candidate became
+     * ineligible) so a new review can be started. History is retained.
+     */
+    public function supersedeApprovedReview(int $reviewId, int $actorId): bool
+    {
+        if (! $this->tableExists() || ! $this->isSystemAdminUser($actorId)) {
+            return false;
+        }
+        $this->db->table(self::TABLE)->where('id', $reviewId)->where('status', 'approved')
+            ->where('position_id', null)->update([
+                'status' => 'cancelled',
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+        return $this->db->affectedRows() > 0;
     }
 
     /** The installOrdinary() gate: approved, unconsumed review for the pair. */

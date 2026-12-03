@@ -136,7 +136,19 @@ class SystemDioceses extends BaseController
             return redirect()->to(base_url('system/dashboard'))->with('error', lang('System.dioceseDeleteBlocked'));
         }
 
-        $db->table('diocese')->where('id', $id)->delete();
+        if ($db->tableExists('diocesan_ordinary_review')
+            && $db->table('diocesan_ordinary_review')->where('diocese_id', $id)->countAllResults() > 0) {
+            return redirect()->to(base_url('system/dashboard'))->with('error', lang('System.dioceseDeleteBlocked'));
+        }
+
+        try {
+            $deleted = $db->table('diocese')->where('id', $id)->delete();
+        } catch (\Throwable $e) {
+            $deleted = false;
+        }
+        if (! $deleted || $db->affectedRows() === 0) {
+            return redirect()->to(base_url('system/dashboard'))->with('error', lang('System.dioceseDeleteBlocked'));
+        }
 
         $this->audit()->log('system.diocese.deleted', [
             'user_id' => (int) auth()->id(),

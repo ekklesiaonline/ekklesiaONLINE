@@ -251,7 +251,8 @@ class SystemDiocesanOrdinaries extends BaseController
             (int) $review['candidate_user_id'],
             $review['ordained_on'] !== null ? (string) $review['ordained_on'] : null,
             (string) $review['office_started_on'],
-            'ordinary-review:' . (int) $review['id']
+            'ordinary-review:' . (int) $review['id'],
+            (int) $review['id']
         );
         if ($positionId === null) {
             return redirect()->back()->withInput()->with('error', lang('System.diocesanOrdinaryInstallFailed'));
@@ -366,7 +367,9 @@ class SystemDiocesanOrdinaries extends BaseController
 
         $ok = $target === 'rejected'
             ? $service->rejectReview($reviewId, (int) auth()->id(), (string) $this->request->getPost('reason'))
-            : $service->cancelReview($reviewId, (int) auth()->id());
+            : ((string) $review['status'] === 'approved'
+                ? $service->supersedeApprovedReview($reviewId, (int) auth()->id())
+                : $service->cancelReview($reviewId, (int) auth()->id()));
         if (! $ok) {
             return redirect()->back()->withInput()
                 ->with('error', lang('System.ordinaryReviewTransitionFailed'));

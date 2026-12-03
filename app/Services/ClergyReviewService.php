@@ -43,7 +43,7 @@ final class ClergyReviewService
 
     /** The only system-admin bypasses in clergy review are installOrdinary() and endOrdinaryOffice(). */
     public function installOrdinary(int $actorId, int $dioceseId, int $userId, ?string $ordainedOn,
-        string $officeStartedOn, string $evidenceReference): ?int
+        string $officeStartedOn, string $evidenceReference, ?int $reviewId = null): ?int
     {
         $evidenceReference = trim($evidenceReference);
         $today = date('Y-m-d');
@@ -62,7 +62,13 @@ final class ClergyReviewService
         // Controlled-rollout gate: an approved two-reviewer record must exist
         // for this diocese/candidate, and the office dates must match what
         // the review pinned — reviewed is what gets installed.
-        $review = $this->ordinaryReviews->approvedReviewFor($dioceseId, $userId);
+        // When the caller selected a review, gate on exactly that row.
+        $review = $reviewId !== null
+            ? $this->ordinaryReviews->approvedInstallReview($dioceseId, $reviewId)
+            : $this->ordinaryReviews->approvedReviewFor($dioceseId, $userId);
+        if ($review !== null && (int) $review['candidate_user_id'] !== $userId) {
+            $review = null;
+        }
         $reviewOrdainedOn = $review !== null && $review['ordained_on'] !== null
             ? (string) $review['ordained_on'] : null;
         $reviewMatches = $review !== null

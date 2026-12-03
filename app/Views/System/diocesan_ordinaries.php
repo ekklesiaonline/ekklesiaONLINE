@@ -36,7 +36,9 @@ $openModal = (string) session('open_modal');
                             $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
                             $candidates = $candidatesByDiocese[$dioceseId] ?? [];
                             $review = $reviewsByDiocese[$dioceseId] ?? null;
-                            $reviewStatus = $review['status'] ?? null;
+                            // A consumed review (linked to a position) is history, not install readiness.
+                            $reviewStatus = $review !== null && ($review['position_id'] ?? null) === null
+                                ? ($review['status'] ?? null) : null;
                             $ordinaryEffective = $ordinary !== null && (bool) ($ordinary['effective'] ?? false);
                             ?>
                             <tr>
@@ -116,7 +118,8 @@ $openModal = (string) session('open_modal');
     $dioceseId = (int) $diocese['id'];
     $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
     $review = $reviewsByDiocese[$dioceseId] ?? null;
-    if ($ordinary !== null || $review === null || ($review['status'] ?? '') !== 'approved') {
+    if ($ordinary !== null || $review === null || ($review['status'] ?? '') !== 'approved'
+        || ($review['position_id'] ?? null) !== null) {
         continue;
     }
     $candidateName = trim((string) ($review['candidate_first_name'] ?? '') . ' ' . (string) ($review['candidate_last_name'] ?? ''));

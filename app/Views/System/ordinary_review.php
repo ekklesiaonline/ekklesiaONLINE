@@ -10,7 +10,8 @@ $reviewItems = $review_items ?? [];
 $today = date('Y-m-d');
 $dioceseId = (int) ($diocese['id'] ?? 0);
 $reviewUrl = base_url('system/diocesan-ordinaries/review/' . $dioceseId);
-$status = $review['status'] ?? null;
+// A consumed review is history: allow starting a successor review.
+$status = $review !== null && ($review['position_id'] ?? null) === null ? ($review['status'] ?? null) : null;
 $reviewerOneItems = json_decode((string) ($review['reviewer_one_items'] ?? ''), true);
 $reviewerTwoItems = json_decode((string) ($review['reviewer_two_items'] ?? ''), true);
 $reviewerOneItems = is_array($reviewerOneItems) ? $reviewerOneItems : [];
@@ -52,6 +53,13 @@ $reviewerTwoItems = is_array($reviewerTwoItems) ? $reviewerTwoItems : [];
                     <?= esc((string) $review['reviewer_two_name']) ?>
                 </dd>
             </dl>
+            <form action="<?= $reviewUrl ?>/cancel" method="post" class="mt-3">
+                <?= csrf_field() ?>
+                <input type="hidden" name="review_id" value="<?= (int) $review['id'] ?>">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <?= lang('System.ordinaryReviewCancel') ?>
+                </button>
+            </form>
         </div>
     </div>
 <?php endif; ?>
