@@ -54,7 +54,7 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('dashboard')->with('error', lang('App.errorNotFound'));
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -98,7 +98,7 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('dashboard')->with('error', lang('App.errorNotFound'));
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -150,7 +150,7 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('dashboard')->with('error', lang('App.errorNotFound'));
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
         $rules = [
