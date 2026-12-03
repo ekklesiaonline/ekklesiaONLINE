@@ -1,6 +1,6 @@
 # Diocesan Ordinary Install Review Implementation Plan
 
-**Status:** Proposed
+**Status:** Implemented (branch `feature/ordinary-install-review`)
 **Date:** 2026-12-05
 **Companion:** [Ordinary and episcopal authorization](ORDINARY_AUTHORIZATION.md#controlled-rollout), [Deployment runbook §7](DEPLOYMENT_RUNBOOK.md)
 

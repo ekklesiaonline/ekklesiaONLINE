@@ -24,6 +24,11 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
     {
         $userIds = array_values(array_unique($this->created['users'] ?? []));
         if ($userIds !== []) {
+            $this->db->table('diocesan_ordinary_review')
+                ->groupStart()->whereIn('candidate_user_id', $userIds)
+                ->orWhereIn('created_by_user_id', $userIds)->groupEnd()->delete();
+        }
+        if ($userIds !== []) {
             foreach (['clergy_access_grant', 'permission_role_sync_managed', 'auth_permissions_users',
                 'auth_groups_users', 'user_person', 'profile', 'auth_identities'] as $table) {
                 $this->db->table($table)->whereIn('user_id', $userIds)->delete();
@@ -52,8 +57,10 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         $actor = $this->systemAdmin();
         [$bishop] = $this->dioceseAdmin($dioceseA);
         $service = $this->reviewService();
+        $ordainedOn = date('Y-m-d', strtotime('-12 years'));
+        $this->seedApprovedReview($dioceseA, $bishop, $ordainedOn, date('Y-m-d'), $actor);
 
-        $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, date('Y-m-d', strtotime('-12 years')),
+        $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, $ordainedOn,
             date('Y-m-d'), 'diocesan-ordination-register-42');
 
         self::assertNotNull($positionId);
@@ -77,6 +84,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [, $dioceseA, $dioceseB] = $this->places();
         $actor = $this->systemAdmin();
         [$bishop] = $this->dioceseAdmin($dioceseA, 'enabled', false);
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
 
         $positionId = $this->reviewService()->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d'), 'ordinary-register-43');
@@ -100,6 +108,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [, $dioceseA] = $this->places();
         [$actor] = $this->personUser($dioceseA);
         [$bishop] = $this->dioceseAdmin($dioceseA);
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
 
         self::assertNull($this->reviewService()->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d'), 'ordinary-register-44'));
@@ -113,6 +122,8 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$firstBishop] = $this->dioceseAdmin($dioceseA);
         [$secondBishop] = $this->dioceseAdmin($dioceseA);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $firstBishop, null, date('Y-m-d'), $actor);
+        $this->seedApprovedReview($dioceseA, $secondBishop, null, date('Y-m-d'), $actor);
 
         self::assertNotNull($service->installOrdinary($actor, $dioceseA, $firstBishop, null,
             date('Y-m-d'), 'ordinary-register-45'));
@@ -126,6 +137,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [, $dioceseA] = $this->places();
         $actor = $this->systemAdmin();
         [$bishop] = $this->dioceseAdmin($dioceseA, 'invited');
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
 
         self::assertNull($this->reviewService()->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d'), 'ordinary-register-47'));
@@ -143,10 +155,12 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
             date('Y-m-d'), 'ordinary-register-48'));
 
         [$bishop] = $this->dioceseAdmin($dioceseA);
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
         self::assertNull($service->installOrdinary($actor, $dioceseA, $bishop, null, date('Y-m-d'), '  '));
         self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $bishop)->countAllResults());
 
         [$otherDioceseAdmin] = $this->dioceseAdmin($dioceseB);
+        $this->seedApprovedReview($dioceseA, $otherDioceseAdmin, null, date('Y-m-d'), $actor);
         self::assertNull($service->installOrdinary($actor, $dioceseA, $otherDioceseAdmin, null,
             date('Y-m-d'), 'ordinary-register-49'));
         self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $otherDioceseAdmin)->countAllResults());
@@ -168,6 +182,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
 
         self::assertNull($this->reviewService()->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d'), 'ordinary-register-suspended'));
@@ -181,6 +196,8 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishop255] = $this->dioceseAdmin($dioceseA);
         [$bishop256] = $this->dioceseAdmin($dioceseB);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishop255, null, date('Y-m-d'), $actor);
+        $this->seedApprovedReview($dioceseB, $bishop256, null, date('Y-m-d'), $actor);
 
         self::assertNotNull($service->installOrdinary($actor, $dioceseA, $bishop255, null,
             date('Y-m-d'), str_repeat('é', 255)));
@@ -196,8 +213,10 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishop, $personId] = $this->dioceseAdmin($dioceseA);
         $service = $this->reviewService();
         $authorization = $this->authorization();
+        $startedOn = date('Y-m-d', strtotime('-12 years'));
+        $this->seedApprovedReview($dioceseA, $bishop, null, $startedOn, $actor);
         $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, null,
-            date('Y-m-d', strtotime('-12 years')), 'ordinary-register-end');
+            $startedOn, 'ordinary-register-end');
 
         self::assertNotNull($positionId);
         $endedOn = date('Y-m-d', strtotime('-1 day'));
@@ -218,6 +237,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         self::assertFalse($authorization->isCurrentOrdinary($bishop, $dioceseA));
 
         [$successor] = $this->dioceseAdmin($dioceseA);
+        $this->seedApprovedReview($dioceseA, $successor, null, date('Y-m-d'), $actor);
         self::assertNotNull($service->installOrdinary($actor, $dioceseA, $successor, null,
             date('Y-m-d'), 'ordinary-register-successor'));
         self::assertTrue($authorization->isCurrentOrdinary($successor, $dioceseA));
@@ -231,6 +251,8 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishopA] = $this->dioceseAdmin($dioceseA);
         [$bishopB] = $this->dioceseAdmin($dioceseB);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishopA, null, date('Y-m-d', strtotime('-1 day')), $actor);
+        $this->seedApprovedReview($dioceseB, $bishopB, null, date('Y-m-d', strtotime('-1 day')), $actor);
         $positionA = $service->installOrdinary($actor, $dioceseA, $bishopA, null,
             date('Y-m-d', strtotime('-1 day')), 'ordinary-cascade-a');
         $positionB = $service->installOrdinary($actor, $dioceseB, $bishopB, null,
@@ -301,6 +323,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishop] = $this->dioceseAdmin($dioceseA);
         [$recipient] = $this->personUser($dioceseA);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d', strtotime('-1 day')), $actor);
         $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d', strtotime('-1 day')), 'ordinary-two-offices');
         self::assertNotNull($positionId);
@@ -355,6 +378,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$reviewer, $reviewerPerson] = $this->personUser($dioceseA);
         [$priest, $priestPerson] = $this->personUser($dioceseA);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d', strtotime('-1 day')), $actor);
         $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d', strtotime('-1 day')), 'ordinary-revoke-office');
         self::assertNotNull($positionId);
@@ -402,6 +426,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishop] = $this->dioceseAdmin($dioceseA);
         [$recipient] = $this->personUser($dioceseA);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d', strtotime('-1 day')), $actor);
         $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d', strtotime('-1 day')), 'ordinary-deactivated-issuer');
         self::assertNotNull($positionId);
@@ -428,6 +453,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         $actor = $this->systemAdmin();
         [$bishop, $personId] = $this->dioceseAdmin($dioceseB);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseB, $bishop, null, date('Y-m-d', strtotime('-1 day')), $actor);
         $positionId = $service->installOrdinary($actor, $dioceseB, $bishop, null,
             date('Y-m-d', strtotime('-1 day')), 'ordinary-before-suspension');
         self::assertNotNull($positionId);
@@ -453,6 +479,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         self::assertFalse($authorization->isCurrentOrdinary($bishop, $dioceseB));
         self::assertFalse($authorization->canServeAsPriest($bishop, $dioceseB));
         self::assertTrue($service->endOrdinaryOffice($actor, $positionId, date('Y-m-d'), 'Ended during suspension'));
+        $this->seedApprovedReview($dioceseB, $bishop, null, date('Y-m-d'), $actor);
         self::assertNull($service->installOrdinary($actor, $dioceseB, $bishop, null,
             date('Y-m-d'), 'ordinary-during-suspension'));
         self::assertSame(1, $this->db->table('leadership_position')->where('user_id', $bishop)
@@ -472,6 +499,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
             'effective_from' => date('Y-m-d', strtotime('-1 day')),
             'verified_by_user_id' => $actor,
         ]);
+        $this->seedApprovedReview($dioceseB, $transferredBishop, null, date('Y-m-d'), $actor);
         $transferredPosition = $service->installOrdinary($actor, $dioceseB, $transferredBishop, null,
             date('Y-m-d'), 'ordinary-after-local-transfer');
         self::assertNotNull($transferredPosition);
@@ -487,6 +515,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
             'effective_to' => date('Y-m-d', strtotime('-1 day')),
             'verified_by_user_id' => $actor,
         ]);
+        $this->seedApprovedReview($dioceseB, $previouslySuspendedBishop, null, date('Y-m-d'), $actor);
         $previouslySuspendedPosition = $service->installOrdinary($actor, $dioceseB, $previouslySuspendedBishop, null,
             date('Y-m-d'), 'ordinary-after-expired-suspension');
 
@@ -502,6 +531,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         [$bishop] = $this->dioceseAdmin($dioceseA);
         [$nonAdmin] = $this->personUser($dioceseA);
         $service = $this->reviewService();
+        $this->seedApprovedReview($dioceseA, $bishop, null, date('Y-m-d'), $actor);
         $positionId = $service->installOrdinary($actor, $dioceseA, $bishop, null,
             date('Y-m-d'), 'ordinary-register-end-refusals');
 
@@ -576,6 +606,33 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
     private function reviewService(): ClergyReviewService
     {
         return new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db, static fn (): bool => true));
+    }
+
+    private function seedApprovedReview(int $dioceseId, int $userId, ?string $ordainedOn,
+        string $officeStartedOn, int $createdBy): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $items = json_encode([
+            'identity', 'ordination_documents', 'canonical_standing', 'current_ordinary', 'appointment',
+        ]);
+        $this->row('diocesan_ordinary_review', [
+            'diocese_id' => $dioceseId,
+            'candidate_user_id' => $userId,
+            'office_started_on' => $officeStartedOn,
+            'ordained_on' => $ordainedOn,
+            'documents_reference' => 'bootstrap-review-docs',
+            'reviewer_one_name' => 'Reviewer One',
+            'reviewer_two_name' => 'Reviewer Two',
+            'reviewer_one_items' => $items,
+            'reviewer_two_items' => $items,
+            'reviewer_one_confirmed_at' => $now,
+            'reviewer_two_confirmed_at' => $now,
+            'status' => 'approved',
+            'created_by_user_id' => $createdBy,
+            'approved_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     private function authorization(): ClergyAuthorizationService

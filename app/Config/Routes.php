@@ -158,6 +158,11 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('province-admins', '\\App\\Controllers\\SystemAdminUsers::listProvinceAdmins');
         $routes->get('diocese-admins', '\\App\\Controllers\\SystemAdminUsers::listDioceseAdmins');
         $routes->get('diocesan-ordinaries', '\\App\\Controllers\\SystemDiocesanOrdinaries::index');
+        $routes->get('diocesan-ordinaries/review/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::reviewPage/$1');
+        $routes->post('diocesan-ordinaries/review/(:num)/store', '\\App\\Controllers\\SystemDiocesanOrdinaries::storeReview/$1');
+        $routes->post('diocesan-ordinaries/review/(:num)/confirm', '\\App\\Controllers\\SystemDiocesanOrdinaries::confirmReview/$1');
+        $routes->post('diocesan-ordinaries/review/(:num)/reject', '\\App\\Controllers\\SystemDiocesanOrdinaries::rejectReview/$1');
+        $routes->post('diocesan-ordinaries/review/(:num)/cancel', '\\App\\Controllers\\SystemDiocesanOrdinaries::cancelReview/$1');
         $routes->post('diocesan-ordinaries/install/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::install/$1');
         $routes->post('diocesan-ordinaries/end/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::endOffice/$1');
 

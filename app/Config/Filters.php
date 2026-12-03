@@ -498,6 +498,8 @@ class Filters extends BaseFilters
                 'families/removeMember/*',
                 'families/addMemberNonPortal',
                 'families/enablePortal/*',
+                'system/diocesan-ordinaries/review/*',
+                'system/diocesan-ordinaries/install/*',
                 'system/admins/store-system',
                 'system/admins/store-province',
                 'system/admins/store-diocese',
