@@ -165,6 +165,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('diocesan-ordinaries/review/(:num)/cancel', '\\App\\Controllers\\SystemDiocesanOrdinaries::cancelReview/$1');
         $routes->post('diocesan-ordinaries/install/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::install/$1');
         $routes->post('diocesan-ordinaries/end/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::endOffice/$1');
+        $routes->post('diocesan-ordinaries/succession/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::succession/$1');
 
         $routes->get('settings', '\\App\\Controllers\\SystemSettings::index');
         $routes->post('settings/update', '\\App\\Controllers\\SystemSettings::update');

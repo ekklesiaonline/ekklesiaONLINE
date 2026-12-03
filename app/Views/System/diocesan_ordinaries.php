@@ -5,6 +5,7 @@
 <?php
 $dioceses = $dioceses ?? [];
 $ordinaryByDiocese = $ordinary_by_diocese ?? [];
+$successorsByDiocese = $successors_by_diocese ?? [];
 $candidatesByDiocese = $candidates_by_diocese ?? [];
 $reviewsByDiocese = $reviews_by_diocese ?? [];
 $today = date('Y-m-d');
@@ -34,6 +35,7 @@ $openModal = (string) session('open_modal');
                             <?php
                             $dioceseId = (int) $diocese['id'];
                             $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
+                            $successor = $successorsByDiocese[$dioceseId] ?? null;
                             $candidates = $candidatesByDiocese[$dioceseId] ?? [];
                             $review = $reviewsByDiocese[$dioceseId] ?? null;
                             // A consumed review (linked to a position) is history, not install readiness.
@@ -64,6 +66,16 @@ $openModal = (string) session('open_modal');
                                             <?= lang('System.diocesanOrdinaryVacant') ?>
                                         </span>
                                     <?php endif; ?>
+                                    <?php if ($successor !== null): ?>
+                                        <div class="small text-muted mt-1">
+                                            <?= lang('System.diocesanOrdinaryCoadjutor', [
+                                                '{name}' => esc(trim((string) ($successor['first_name'] ?? '') . ' ' . (string) ($successor['last_name'] ?? ''))),
+                                            ]) ?>
+                                            <span class="badge border border-info text-info fw-normal">
+                                                <?= lang('System.diocesanOrdinaryRightOfSuccession') ?>
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <?php if ($ordinary !== null): ?>
@@ -74,6 +86,12 @@ $openModal = (string) session('open_modal');
                                 </td>
                                 <td>
                                     <?php if ($ordinary !== null): ?>
+                                        <?php if ($successor !== null): ?>
+                                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#successionModal<?= $dioceseId ?>">
+                                                <?= lang('System.diocesanOrdinarySuccession') ?>
+                                            </button>
+                                        <?php endif; ?>
                                         <button type="button" class="btn btn-outline-danger btn-sm"
                                             data-bs-toggle="modal" data-bs-target="#endOfficeModal<?= $dioceseId ?>">
                                             <?= lang('System.diocesanOrdinaryEndOffice') ?>
@@ -176,6 +194,7 @@ $openModal = (string) session('open_modal');
     <?php
     $dioceseId = (int) $diocese['id'];
     $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
+    $successor = $successorsByDiocese[$dioceseId] ?? null;
     if ($ordinary === null) {
         continue;
     }
@@ -198,6 +217,11 @@ $openModal = (string) session('open_modal');
                         <div class="alert alert-warning" role="alert">
                             <?= lang('System.diocesanOrdinaryEndOfficeWarning') ?>
                         </div>
+                        <?php if ($successor !== null): ?>
+                            <div class="alert alert-info" role="alert">
+                                <?= lang('System.diocesanOrdinaryEndOfficeSuccessionHint') ?>
+                            </div>
+                        <?php endif; ?>
                         <div class="mb-3">
                             <label for="ordinaryEndedOn<?= $dioceseId ?>" class="form-label">
                                 <?= lang('System.diocesanOrdinaryEndOn') ?>
@@ -221,6 +245,71 @@ $openModal = (string) session('open_modal');
                         </button>
                         <button type="submit" class="btn btn-outline-danger">
                             <?= lang('System.diocesanOrdinaryEndOffice') ?>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+<?php endforeach; ?>
+
+<?php foreach ($dioceses as $diocese): ?>
+    <?php
+    $dioceseId = (int) $diocese['id'];
+    $ordinary = $ordinaryByDiocese[$dioceseId] ?? null;
+    $successor = $successorsByDiocese[$dioceseId] ?? null;
+    if ($ordinary === null || $successor === null) {
+        continue;
+    }
+    $successionModalId = 'successionModal' . $dioceseId;
+    $restoreSuccessionModal = $openModal === $successionModalId;
+    $ordinaryName = trim((string) ($ordinary['first_name'] ?? '') . ' ' . (string) ($ordinary['last_name'] ?? ''));
+    $successorName = trim((string) ($successor['first_name'] ?? '') . ' ' . (string) ($successor['last_name'] ?? ''));
+    ?>
+    <div class="modal fade" id="<?= esc($successionModalId) ?>" tabindex="-1"
+        aria-labelledby="<?= esc($successionModalId) ?>Label" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form action="<?= base_url('system/diocesan-ordinaries/succession/' . $dioceseId) ?>" method="post">
+                    <?= csrf_field() ?>
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="<?= esc($successionModalId) ?>Label">
+                            <?= lang('System.diocesanOrdinarySuccessionTitle') ?> &ndash; <?= esc((string) $diocese['diocese_name']) ?>
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="alert alert-warning" role="alert">
+                            <?= lang('System.diocesanOrdinarySuccessionWarning', [
+                                '{ordinary}' => esc($ordinaryName !== '' ? $ordinaryName : lang('System.diocesanOrdinaryUserNumber', [(int) $ordinary['user_id']])),
+                                '{successor}' => esc($successorName !== '' ? $successorName : lang('System.diocesanOrdinaryUserNumber', [(int) $successor['user_id']])),
+                            ]) ?>
+                        </div>
+                        <div class="mb-3">
+                            <label for="successionEndedOn<?= $dioceseId ?>" class="form-label">
+                                <?= lang('System.diocesanOrdinaryEndOn') ?>
+                            </label>
+                            <input type="date" name="ended_on" id="successionEndedOn<?= $dioceseId ?>"
+                                class="form-control"
+                                value="<?= esc((string) ($restoreSuccessionModal ? old('ended_on', $today) : $today)) ?>"
+                                max="<?= esc($today) ?>" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="successionEvidence<?= $dioceseId ?>" class="form-label">
+                                <?= lang('System.diocesanOrdinaryEvidenceReference') ?>
+                            </label>
+                            <input type="text" name="evidence_reference" id="successionEvidence<?= $dioceseId ?>"
+                                class="form-control" maxlength="255" required
+                                value="<?= esc((string) ($restoreSuccessionModal ? old('evidence_reference', '') : '')) ?>">
+                            <div class="form-text"><?= lang('System.diocesanOrdinarySuccessionEvidenceHint') ?></div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                            <?= lang('App.cancel') ?>
+                        </button>
+                        <button type="submit" class="btn btn-outline-primary">
+                            <?= lang('System.diocesanOrdinarySuccession') ?>
                         </button>
                     </div>
                 </form>

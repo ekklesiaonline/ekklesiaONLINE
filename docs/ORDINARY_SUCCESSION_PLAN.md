@@ -1,6 +1,6 @@
 # Ordinary Succession (Coadjutor) Implementation Plan
 
-**Status:** Proposed
+**Status:** Implemented
 **Date:** 2026-12-05
 **Companion:** [Ordinary and episcopal authorization](ORDINARY_AUTHORIZATION.md#episcopal-succession-the-coadjutor-mechanism)
 
