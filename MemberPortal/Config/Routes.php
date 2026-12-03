@@ -8,6 +8,8 @@ use CodeIgniter\Router\RouteCollection;
  * @var RouteCollection $routes
  */
 $routes->get('/', '\\MemberPortal\\Controllers\\PublicHome::index');
+$routes->get('privacy-policy', '\\MemberPortal\\Controllers\\PublicLegal::privacyPolicy');
+$routes->get('terms-of-service', '\\MemberPortal\\Controllers\\PublicLegal::termsOfService');
 $routes->get('locale/set/(:segment)', '\\MemberPortal\\Controllers\\PublicLocale::set/$1');
 // Upload catch-all is intentionally a hard 404: uploads under
 // writable/uploads are tenant data served only via the scoped media/*

@@ -9,6 +9,33 @@ use App\Services\ClergyReviewService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 
+final class SuccessionZeroAffectedRowsSQLiteBuilder extends \CodeIgniter\Database\SQLite3\Builder
+{
+}
+
+final class SuccessionZeroAffectedRowsSQLiteResult extends \CodeIgniter\Database\SQLite3\Result
+{
+}
+
+final class SuccessionZeroAffectedRowsSQLiteConnection extends \CodeIgniter\Database\SQLite3\Connection
+{
+    private bool $forceZeroAffectedRows = false;
+
+    public function forceZeroAffectedRows(): void
+    {
+        $this->forceZeroAffectedRows = true;
+    }
+
+    public function affectedRows(): int
+    {
+        if ($this->forceZeroAffectedRows) {
+            $this->forceZeroAffectedRows = false;
+            return 0;
+        }
+        return parent::affectedRows();
+    }
+}
+
 final class ClergySuccessionTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
@@ -185,6 +212,183 @@ final class ClergySuccessionTest extends CIUnitTestCase
 
         self::assertNotNull($service->executeSuccession($actor, $diocese, $endedOn, 'evidence'));
         self::assertNull($service->executeSuccession($actor, $diocese, $endedOn, 'evidence-again'));
+    }
+
+    public function testSuccessionEligibilityFindsUnreconciledRetirement(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $retirementOn = date('Y-m-d', strtotime('-1 day'));
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor,
+            ['ended_at' => $retirementOn]);
+        [$coadjutorUser, $coadjutorPerson] = $this->personUser($diocese);
+        $coadjutorId = $this->seedOffice($diocese, $coadjutorUser, $coadjutorPerson,
+            'coadjutor_bishop', ['started_at' => date('Y-m-d', strtotime('-6 months'))]);
+
+        $state = $this->reviewService()->successionEligibility($diocese);
+
+        self::assertTrue($state['eligible']);
+        self::assertSame($ordinaryId, (int) $state['ordinary']['id']);
+        self::assertSame($coadjutorId, (int) $state['coadjutor']['id']);
+        self::assertSame($retirementOn, $state['default_ended_on']);
+        self::assertNotNull($this->reviewService()->executeSuccession(
+            $actor, $diocese, $retirementOn, 'backdated-succession'));
+    }
+
+    public function testExecuteSuccessionRollsBackWhenGuardedUpdateMatchesNoRows(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+        [$coadjutorUser, $coadjutorPerson] = $this->personUser($diocese);
+        $coadjutorId = $this->seedOffice($diocese, $coadjutorUser, $coadjutorPerson,
+            'coadjutor_bishop', ['started_at' => date('Y-m-d', strtotime('-6 months'))]);
+
+        $guardedDb = new SuccessionZeroAffectedRowsSQLiteConnection(config('Database')->tests);
+        $guardedDb->connID = $this->db->connID;
+        $guardedDb->forceZeroAffectedRows();
+        $service = new ClergyReviewService($guardedDb, new ClergyAuthorizationService($guardedDb));
+
+        self::assertNull($service->executeSuccession($actor, $diocese, date('Y-m-d'), 'raced-succession'));
+
+        $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
+        self::assertSame(1, (int) $ordinary['active']);
+        self::assertNull($ordinary['revoked_at']);
+        $coadjutor = $this->db->table('leadership_position')->where('id', $coadjutorId)->get()->getRowArray();
+        self::assertSame(1, (int) $coadjutor['active']);
+        self::assertNull($coadjutor['revoked_at']);
+        self::assertSame(0, $this->db->table('leadership_position')->where('user_id', $coadjutorUser)
+            ->where('role_code', 'diocesan_bishop')->countAllResults());
+    }
+
+    public function testScheduleRetirementPreservesAuthorityThroughCoadjutorApproval(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+        $consecration = date('Y-m-d', strtotime('-6 months'));
+        $retirementOn = date('Y-m-d', strtotime($consecration . ' +12 months'));
+        [$coadjutorUser, $coadjutorPerson] = $this->personUser($diocese);
+        $coadjutorId = $this->seedOffice($diocese, $coadjutorUser, $coadjutorPerson,
+            'coadjutor_bishop', ['started_at' => $consecration, 'approved' => false]);
+        [$delegateUser] = $this->personUser($diocese);
+        $authorization = $this->authorization();
+        $delegationId = $this->reviewService()->issueDelegation($ordinaryUser, $delegateUser, $diocese,
+            'clergy.appointment.manage', date('Y-m-d', strtotime('+18 months')), 'ordinary-delegation');
+        self::assertNotNull($delegationId);
+        self::assertTrue($authorization->allows($delegateUser, 'clergy.appointment.manage', 'diocese', $diocese));
+        $approvedAt = (string) $this->db->table('leadership_position')->where('id', $ordinaryId)
+            ->get()->getRow('approved_at');
+
+        self::assertFalse($this->reviewService()->approveOffice($coadjutorId, $ordinaryUser, 'coadjutor-evidence'));
+        self::assertTrue($this->reviewService()->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $retirementOn, 'retirement-instrument-1'));
+
+        $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
+        self::assertSame(1, (int) $ordinary['active']);
+        self::assertSame($approvedAt, (string) $ordinary['approved_at']);
+        self::assertNull($ordinary['revoked_at']);
+        self::assertSame($retirementOn, substr((string) $ordinary['ended_at'], 0, 10));
+
+        $grants = $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->where('revoked_at', null)->get()->getResultArray();
+        self::assertCount(3, $grants);
+        foreach ($grants as $grant) {
+            self::assertSame($retirementOn, substr((string) $grant['ends_at'], 0, 10));
+        }
+
+        self::assertTrue($authorization->isCurrentOrdinary($ordinaryUser, $diocese));
+        self::assertTrue($authorization->allows($ordinaryUser, 'clergy.appointment.manage', 'diocese', $diocese));
+        self::assertTrue($authorization->allows($delegateUser, 'clergy.appointment.manage', 'diocese', $diocese));
+        self::assertTrue($this->reviewService()->approveOffice($coadjutorId, $ordinaryUser, 'coadjutor-evidence'));
+
+        $elapsedEnd = date('Y-m-d', strtotime('-1 day'));
+        $this->db->table('leadership_position')->where('id', $ordinaryId)->update(['ended_at' => $elapsedEnd]);
+        $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->update(['ends_at' => $elapsedEnd . ' 23:59:59']);
+        self::assertFalse($authorization->isCurrentOrdinary($ordinaryUser, $diocese));
+        self::assertFalse($authorization->allows($ordinaryUser, 'clergy.appointment.manage', 'diocese', $diocese));
+        self::assertFalse($authorization->allows($delegateUser, 'clergy.appointment.manage', 'diocese', $diocese));
+
+        $successorPositionId = $this->reviewService()->executeSuccession(
+            $actor, $diocese, date('Y-m-d'), 'succession-after-retirement');
+        self::assertNotNull($successorPositionId);
+        self::assertTrue($authorization->isCurrentOrdinary($coadjutorUser, $diocese));
+    }
+
+    public function testScheduleRetirementValidatesActorDateAndCoadjutorWindow(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+        $consecration = date('Y-m-d', strtotime('+2 months'));
+        [$coadjutorUser, $coadjutorPerson] = $this->personUser($diocese);
+        $this->seedOffice($diocese, $coadjutorUser, $coadjutorPerson, 'coadjutor_bishop',
+            ['started_at' => $consecration, 'approved' => false]);
+        $service = $this->reviewService();
+        $nonAdmin = $this->personUser($diocese)[0];
+        $validRetirement = date('Y-m-d', strtotime($consecration . ' +12 months'));
+
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $nonAdmin, $ordinaryId, $validRetirement, 'retirement-instrument'));
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, date('Y-m-d', strtotime('-1 day')), 'retirement-instrument'));
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $validRetirement, ''));
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, date('Y-m-d', strtotime('+1 month')), 'retirement-instrument'));
+        self::assertFalse($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, date('Y-m-d', strtotime($consecration . ' +37 months')), 'retirement-instrument'));
+        self::assertNull($this->db->table('leadership_position')->where('id', $ordinaryId)
+            ->get()->getRow('ended_at'));
+
+        self::assertTrue($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $validRetirement, 'retirement-instrument'));
+
+        $rescheduledRetirement = date('Y-m-d', strtotime($consecration . ' +18 months'));
+        self::assertTrue($service->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $rescheduledRetirement, 'amended-retirement-instrument'));
+        self::assertSame($rescheduledRetirement, $this->db->table('leadership_position')
+            ->where('id', $ordinaryId)->get()->getRow('ended_at'));
+        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->where('revoked_at', null)->where('ends_at', $rescheduledRetirement . ' 23:59:59')->countAllResults());
+    }
+
+    public function testScheduleRetirementAllowsDioceseWithoutCoadjutor(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+        $retirementOn = date('Y-m-d', strtotime('+9 months'));
+
+        self::assertTrue($this->reviewService()->scheduleOrdinaryRetirement(
+            $actor, $ordinaryId, $retirementOn, 'retirement-without-coadjutor'));
+        self::assertSame($retirementOn, $this->db->table('leadership_position')
+            ->where('id', $ordinaryId)->get()->getRow('ended_at'));
+        self::assertTrue($this->authorization()->isCurrentOrdinary($ordinaryUser, $diocese));
+    }
+
+    public function testGeneralEndDateEditStillRevokesApprovalAndGrants(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor);
+
+        self::assertTrue((new \App\Services\LeadershipPositionService())->update($ordinaryId, [
+            'ended_at' => date('Y-m-d', strtotime('+12 months')),
+        ]));
+
+        $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
+        self::assertNull($ordinary['approved_at']);
+        self::assertNotNull($ordinary['revoked_at']);
+        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->where('revoked_at IS NOT NULL', null, false)->countAllResults());
     }
 
     public function testApproveCoadjutorRequiresBoundedOrdinaryRetirement(): void
