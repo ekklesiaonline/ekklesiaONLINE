@@ -121,6 +121,11 @@
         </div>
 
         <div class="text-center mt-5 text-white">
+            <p class="mb-2">
+                <a href="<?= esc(base_url('privacy-policy'), 'attr') ?>" class="text-white text-decoration-underline"><?= esc(lang('Legal.privacyTitle')) ?></a>
+                <span class="mx-2" aria-hidden="true">&middot;</span>
+                <a href="<?= esc(base_url('terms-of-service'), 'attr') ?>" class="text-white text-decoration-underline"><?= esc(lang('Legal.termsTitle')) ?></a>
+            </p>
             <p>&copy; <?= date('Y') ?> EkklesiaONLINE. <?= lang('Home.footerRights') ?></p>
         </div>
     </div>

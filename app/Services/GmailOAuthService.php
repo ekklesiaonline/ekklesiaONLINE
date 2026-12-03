@@ -45,6 +45,8 @@ class GmailOAuthService
         self::SCOPE_GMAIL_SEND,
     ];
 
+    private const GOOGLE_LEGACY_AUTH_URL = 'https://accounts.google.com/o/oauth2/auth';
+
     private const SETTING_TRANSPORT     = 'email.mail_transport';
     private const SETTING_REFRESH_TOKEN = 'email.gmail_refresh_token';
     private const SETTING_ACCOUNT_EMAIL = 'email.gmail_account_email';
@@ -115,7 +117,12 @@ class GmailOAuthService
         $client = $this->makeClient();
         $client->setState($state);
 
-        return $client->createAuthUrl();
+        $authUrl = $client->createAuthUrl();
+        if (str_starts_with($authUrl, Client::OAUTH2_AUTH_URL . '?')) {
+            return self::GOOGLE_LEGACY_AUTH_URL . substr($authUrl, strlen(Client::OAUTH2_AUTH_URL));
+        }
+
+        return $authUrl;
     }
 
     /**
