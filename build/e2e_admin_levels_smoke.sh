@@ -41,6 +41,53 @@ login_as() {
     echo "ERROR: login failed" >&2
     return 1
   fi
+
+  # Shield login actions (ScopedEmail2FA challenges admin groups by default)
+  # park the session on /auth/a/show until the emailed code is verified.
+  if grep -qiE '^location:.*auth/a/' "$LOGIN_RESP"; then
+    complete_login_action "$email"
+  fi
+}
+
+# Completes a pending Shield auth action (email-2FA code challenge).
+# Requires TWO_FACTOR_CODE_CMD: any command that prints the pending code,
+# e.g. HOSTGATOR_SSH=user@host sh build/e2e_fetch_login_2fa.sh
+complete_login_action() {
+  email="$1"
+  : "${TWO_FACTOR_CODE_CMD:?Set TWO_FACTOR_CODE_CMD to a command that prints the pending email-2FA code}"
+
+  ACTION_HTML="$TMP_DIR/action.html"
+  curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+    -b "$COOKIE_FILE" -c "$COOKIE_FILE" "$BASE_URL/auth/a/show" -o "$ACTION_HTML"
+
+  code=$(LOGIN_EMAIL="$email" sh -c "$TWO_FACTOR_CODE_CMD" 2>/dev/null | tr -d '[:space:]' || true)
+  case "$code" in
+    *[!A-Za-z0-9]*) code="" ;;
+  esac
+  if [ -z "$code" ] || [ "$(printf '%s' "$code" | wc -c | tr -d ' ')" -ne 6 ]; then
+    echo "ERROR: TWO_FACTOR_CODE_CMD did not return a 6-character 2FA code" >&2
+    return 1
+  fi
+
+  ac_line=$(grep -m1 -o 'name="[A-Za-z0-9_]*" value="[A-Za-z0-9]*"' "$ACTION_HTML" || true)
+  ac_name=$(printf '%s' "$ac_line" | sed -E 's/name="([A-Za-z0-9_]*)" value="([A-Za-z0-9]*)"/\1/')
+  ac_val=$(printf '%s' "$ac_line" | sed -E 's/name="([A-Za-z0-9_]*)" value="([A-Za-z0-9]*)"/\2/')
+  if [ -z "$ac_name" ] || [ -z "$ac_val" ]; then
+    echo "ERROR: unable to parse auth-action CSRF token" >&2
+    return 1
+  fi
+
+  curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+    -i -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/auth/a/verify" \
+    --data-urlencode "token=$code" \
+    --data-urlencode "$ac_name=$ac_val" > "$TMP_DIR/action-resp.txt"
+
+  # Success redirects (303) to the post-login target; a wrong/expired code
+  # re-renders the verify form with 200, so only 3xx counts as verified.
+  if ! grep -Eq 'HTTP/[0-9.]+ 30[23]' "$TMP_DIR/action-resp.txt"; then
+    echo "ERROR: auth-action verify failed (bad or expired 2FA code?)" >&2
+    return 1
+  fi
 }
 
 check_get() {
@@ -66,8 +113,18 @@ if [ "$register_code" != "200" ]; then
   echo "ERROR: PUBLIC_REGISTER returned $register_code; expected 200" >&2
   exit 1
 fi
-if ! grep -q '"parish_ueid":' "$REGISTER_HTML"; then
-  echo "ERROR: /register does not contain populated parishItems (parish table may be empty)" >&2
+# Parish data is not inlined into /register (the directory outgrew the inline
+# preload threshold); the page searches via the public JSON endpoint instead.
+PARISH_SEARCH_JSON="$TMP_DIR/parish-search.json"
+parish_search_code=$(curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  -o "$PARISH_SEARCH_JSON" -w '%{http_code}' "$BASE_URL/register/parishes?q=saint&limit=1")
+echo "PUBLIC_REGISTER_PARISH_SEARCH_HTTP=$parish_search_code EXPECTED=200" >> "$REPORT"
+if [ "$parish_search_code" != "200" ]; then
+  echo "ERROR: PUBLIC_REGISTER_PARISH_SEARCH returned $parish_search_code; expected 200" >&2
+  exit 1
+fi
+if ! grep -q '"parish_ueid"' "$PARISH_SEARCH_JSON"; then
+  echo "ERROR: /register/parishes does not return populated parishes (parish table may be empty)" >&2
   exit 1
 fi
 
