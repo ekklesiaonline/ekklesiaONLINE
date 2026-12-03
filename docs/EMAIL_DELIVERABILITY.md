@@ -222,6 +222,10 @@ is never used for credential mail. When the System tier selects
 
 1. Create (or select) a Google Cloud project and enable the **Gmail API**.
 2. Configure the OAuth consent screen:
+   - **Application home page**: `https://ekklessia.online/`
+   - **Application privacy policy link**: `https://ekklessia.online/privacy-policy`
+   - **Application terms of service link**: `https://ekklessia.online/terms-of-service`
+   - **Authorized domain**: `ekklessia.online`
    - **User type**: *Internal* is strongly recommended for Google Workspace
      deployments — it skips verification and does not expire refresh
      tokens. For consumer `@gmail.com` accounts or external users, the app
@@ -233,7 +237,7 @@ is never used for credential mail. When the System tier selects
      assessment for restricted-scope adjacent reviews).
 3. Create OAuth 2.0 credentials (Web application) and register the exact
    authorized redirect URI:
-   `https://<your-host>/email/oauth/google/callback`
+   `https://ekklessia.online/email/oauth/google/callback`
    (local dev: `http://ekklesiaonline.local/email/oauth/google/callback`).
 4. Put the client ID/secret in `.env` only — they are never editable via
    settings forms:
