@@ -25,13 +25,13 @@
 <?= $this->section('main') ?>
 <div class="legal-document py-4 py-lg-5">
     <div class="d-flex justify-content-start align-items-center flex-wrap gap-2 mb-3">
-        <a href="<?= base_url() ?>" class="btn btn-outline-secondary btn-sm">
+        <a href="<?= esc(base_url(), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-house" aria-hidden="true"></i> <?= esc(lang('Legal.backHome')) ?>
         </a>
-        <a href="<?= base_url('privacy-policy') ?>" class="btn btn-outline-primary btn-sm" <?= $document === 'privacy' ? 'aria-current="page"' : '' ?>>
+        <a href="<?= esc(base_url('privacy-policy'), 'attr') ?>" class="btn btn-outline-primary btn-sm" <?= $document === 'privacy' ? 'aria-current="page"' : '' ?>>
             <?= esc(lang('Legal.privacyTitle')) ?>
         </a>
-        <a href="<?= base_url('terms-of-service') ?>" class="btn btn-outline-primary btn-sm" <?= $document === 'terms' ? 'aria-current="page"' : '' ?>>
+        <a href="<?= esc(base_url('terms-of-service'), 'attr') ?>" class="btn btn-outline-primary btn-sm" <?= $document === 'terms' ? 'aria-current="page"' : '' ?>>
             <?= esc(lang('Legal.termsTitle')) ?>
         </a>
     </div>
