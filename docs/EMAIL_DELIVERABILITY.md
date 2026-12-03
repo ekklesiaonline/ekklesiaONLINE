@@ -253,6 +253,12 @@ is never used for credential mail. When the System tier selects
   `prompt=consent`. The `state` parameter is HMAC-signed, time-boxed
   (15 minutes), nonce-bound to the session (single use), and carries the
   tier + scope id + initiating user id.
+- The consent URL uses Google's legacy `https://accounts.google.com/o/oauth2/auth`
+  authorization endpoint. HostGator's Atomicorp WAF rule `340162` rejects the
+  modern authorization response because RFC 9207 adds
+  `iss=https://accounts.google.com` as a query argument, which the rule treats
+  as a remote-file-inclusion pattern. Do not switch back to `/o/oauth2/v2/auth`
+  unless HostGator adds a targeted `iss` exemption for the OAuth callback.
 - `GET /email/oauth/google/callback` re-verifies the session user's
   permission for that exact scope before exchanging the code — state is
   never trusted alone. Only the **refresh token** is persisted, encrypted

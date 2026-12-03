@@ -40,7 +40,7 @@ final class GmailOAuthServiceTest extends CIUnitTestCase
     {
         $url = $this->service->connectUrl(['type' => 'parish', 'id' => 5], 42);
 
-        $this->assertStringContainsString('accounts.google.com', $url);
+        $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/auth?', $url);
         $this->assertStringContainsString('gmail.send', urldecode($url));
         $this->assertStringContainsString('access_type=offline', $url);
         $this->assertStringContainsString('prompt=consent', $url);
