@@ -80,6 +80,115 @@ $returnUrl = current_url() . ((string) service('request')->getServer('QUERY_STRI
 
     <script {csp-script-nonce}>
         (function () {
+            var refreshUrl = <?= json_encode(base_url('auth/csrf-token'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
+            var defaultTokenName = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+            function tokenInputSelector(tokenName) {
+                return 'input[type="hidden"][name="' + tokenName + '"]';
+            }
+
+            function updatePageTokens(tokenName, token) {
+                document.querySelectorAll(tokenInputSelector(tokenName)).forEach(function (input) {
+                    input.value = token;
+                });
+
+                var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+                if (csrfMeta) {
+                    csrfMeta.content = token;
+                }
+            }
+
+            function resubmit(form) {
+                form.setAttribute('data-csrf-refresh-state', 'ready');
+
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                    return;
+                }
+
+                form.submit();
+            }
+
+            document.addEventListener('submit', function (event) {
+                var form = event.target;
+                if (!(form instanceof HTMLFormElement) || form.hasAttribute('data-csrf-refresh-skip')) {
+                    return;
+                }
+
+                if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') {
+                    return;
+                }
+
+                var state = form.getAttribute('data-csrf-refresh-state') || '';
+                if (state === 'ready') {
+                    form.removeAttribute('data-csrf-refresh-state');
+                    return;
+                }
+                if (event.defaultPrevented) {
+                    return;
+                }
+                if (state === 'pending') {
+                    event.preventDefault();
+                    return;
+                }
+
+                var tokenInput = form.querySelector(tokenInputSelector(defaultTokenName));
+                if (!tokenInput || typeof window.fetch !== 'function') {
+                    return;
+                }
+
+                event.preventDefault();
+                form.setAttribute('data-csrf-refresh-state', 'pending');
+
+                var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+                var timeoutId = controller ? window.setTimeout(function () {
+                    controller.abort();
+                }, 5000) : null;
+                var url = refreshUrl + (refreshUrl.indexOf('?') === -1 ? '?' : '&') + '_ts=' + Date.now();
+
+                window.fetch(url, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    signal: controller ? controller.signal : undefined
+                })
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error('csrf_refresh_http_' + response.status);
+                        }
+                        return response.json();
+                    })
+                    .then(function (payload) {
+                        var tokenName = payload && typeof payload.token_name === 'string' && payload.token_name !== ''
+                            ? payload.token_name
+                            : defaultTokenName;
+                        var token = payload && typeof payload.token === 'string' ? payload.token : '';
+
+                        if (!payload || payload.success !== true || token === '') {
+                            throw new Error('csrf_refresh_payload_invalid');
+                        }
+
+                        updatePageTokens(tokenName, token);
+                    })
+                    .catch(function () {
+                        return null;
+                    })
+                    .then(function () {
+                        if (timeoutId) {
+                            window.clearTimeout(timeoutId);
+                        }
+                        form.removeAttribute('data-csrf-refresh-state');
+                        resubmit(form);
+                    });
+            });
+        }());
+    </script>
+
+    <script {csp-script-nonce}>
+        (function () {
             var storageKey = 'ekklesiaONLINE-theme';
             var root = document.documentElement;
             var toggleBtn = document.getElementById('themeToggleBtn');

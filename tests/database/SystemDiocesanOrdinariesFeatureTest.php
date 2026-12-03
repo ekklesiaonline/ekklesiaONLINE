@@ -36,6 +36,8 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
             ['POST', 'system/diocesan-ordinaries/review/(:num)/cancel', '\\App\\Controllers\\SystemDiocesanOrdinaries::cancelReview/$1'],
             ['POST', 'system/diocesan-ordinaries/install/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::install/$1'],
             ['POST', 'system/diocesan-ordinaries/end/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::endOffice/$1'],
+            ['POST', 'system/diocesan-ordinaries/retirement/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::scheduleRetirement/$1'],
+            ['POST', 'system/diocesan-ordinaries/succession/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::succession/$1'],
         ]);
     }
 
@@ -106,6 +108,99 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         );
         self::assertStringContainsString('id="endOfficeModal' . $installedDioceseId . '"', $body);
         self::assertStringNotContainsString('id="endOfficeModal' . $vacantDioceseId . '"', $body);
+        self::assertStringContainsString(
+            'data-bs-target="#retirementModal' . $installedDioceseId . '"',
+            $body
+        );
+        self::assertStringContainsString('id="retirementModal' . $installedDioceseId . '"', $body);
+    }
+
+    public function testExpiredScheduledOrdinaryRemainsVisibleForOfficeClosure(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Expired Retirement Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Expired', 'Bishop');
+        $this->injectOrdinaryAuth($adminId, true);
+        $this->seedApprovedReview($dioceseId, $bishopId, null, date('Y-m-d', strtotime('-30 days')), $adminId);
+        $positionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
+            ->installOrdinary($adminId, $dioceseId, $bishopId, null, date('Y-m-d', strtotime('-30 days')),
+                'feature-test-expired-retirement');
+        self::assertNotNull($positionId);
+        $this->db->table('leadership_position')->where('id', $positionId)
+            ->update(['ended_at' => date('Y-m-d', strtotime('-1 day'))]);
+
+        $response = $this->get('system/diocesan-ordinaries');
+
+        $response->assertOK();
+        $body = (string) $response->getBody();
+        $response->assertSee('Expired Retirement Ordinary Diocese');
+        $response->assertSee('Expired Bishop');
+        self::assertStringContainsString(
+            'data-bs-target="#endOfficeModal' . $dioceseId . '"',
+            $body
+        );
+        self::assertStringNotContainsString(
+            'data-bs-target="#retirementModal' . $dioceseId . '"',
+            $body
+        );
+    }
+
+    public function testExpiredRetirementOffersAndRecordsBackdatedSuccession(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Expired Succession Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $ordinaryId = $this->createAccount('dioceseadmin', $dioceseId, 'Retired', 'Ordinary');
+        $coadjutorId = $this->createAccount('dioceseadmin', $dioceseId, 'Ready', 'Coadjutor');
+        $this->injectOrdinaryAuth($adminId, true);
+        $startedOn = date('Y-m-d', strtotime('-2 years'));
+        $this->seedApprovedReview($dioceseId, $ordinaryId, null, $startedOn, $adminId);
+        $ordinaryPositionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
+            ->installOrdinary($adminId, $dioceseId, $ordinaryId, null, $startedOn,
+                'feature-test-expired-succession-ordinary');
+        self::assertNotNull($ordinaryPositionId);
+        $consecration = date('Y-m-d', strtotime('-37 months'));
+        $retirementOn = date('Y-m-d', strtotime($consecration . ' +36 months'));
+        self::assertLessThan(date('Y-m-d'), $retirementOn);
+        $this->seedApprovedCoadjutor($dioceseId, $coadjutorId, $consecration, $adminId);
+        $this->db->table('leadership_position')->where('id', $ordinaryPositionId)
+            ->update(['ended_at' => $retirementOn]);
+
+        $response = $this->get('system/diocesan-ordinaries');
+
+        $response->assertOK();
+        $response->assertSee('Vacant');
+        $response->assertSee('Retired Ordinary');
+        $response->assertSee('Ready Coadjutor');
+        $response->assertDontSee('Not effective');
+        $body = (string) $response->getBody();
+        self::assertStringContainsString('Outgoing ordinary: Retired Ordinary', $body);
+        self::assertStringContainsString('Coadjutor: Ready Coadjutor', $body);
+        self::assertStringContainsString('installs Ready Coadjutor as Diocesan Bishop', $body);
+        self::assertStringContainsString(
+            'data-bs-target="#successionModal' . $dioceseId . '"',
+            $body
+        );
+        self::assertStringContainsString('id="successionModal' . $dioceseId . '"', $body);
+        self::assertMatchesRegularExpression(
+            '/id="successionEndedOn' . $dioceseId . '"[\\s\\S]*?value="' . preg_quote($retirementOn, '/') . '"/',
+            $body
+        );
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/succession/' . $dioceseId, [
+                'ended_on' => $retirementOn,
+                'evidence_reference' => 'feature-test-backdated-succession',
+            ]);
+
+        $response->assertRedirectTo('/system/diocesan-ordinaries');
+        $successorOffice = $this->db->table('leadership_position')->where('user_id', $coadjutorId)
+            ->where('role_code', 'diocesan_bishop')->where('active', 1)->get()->getRowArray();
+        self::assertNotNull($successorOffice);
+        self::assertSame($retirementOn, $successorOffice['started_at']);
+        $outgoingOffice = $this->db->table('leadership_position')->where('id', $ordinaryPositionId)
+            ->get()->getRowArray();
+        self::assertSame(0, (int) $outgoingOffice['active']);
+        self::assertNotNull($outgoingOffice['revoked_at']);
     }
 
     public function testDioceseAdminCannotViewDiocesanOrdinaries(): void
@@ -270,6 +365,54 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
         $response->assertSessionHas('errors');
     }
 
+    public function testScheduleRetirementPreservesApprovalAndWritesAudit(): void
+    {
+        [, $dioceseId] = $this->createDiocese('Retirement Ordinary Diocese');
+        $adminId = $this->createAccount('systemadmin', $dioceseId, 'System', 'Admin');
+        $bishopId = $this->createAccount('dioceseadmin', $dioceseId, 'Retiring', 'Bishop');
+        $this->injectOrdinaryAuth($adminId, true);
+        $startedOn = date('Y-m-d', strtotime('-1 day'));
+        $this->seedApprovedReview($dioceseId, $bishopId, null, $startedOn, $adminId);
+        $positionId = (new ClergyReviewService($this->db, new ClergyAuthorizationService($this->db)))
+            ->installOrdinary($adminId, $dioceseId, $bishopId, null, $startedOn,
+                'feature-test-retirement-register');
+        self::assertNotNull($positionId);
+        $approvedAt = (string) $this->db->table('leadership_position')->where('id', $positionId)
+            ->get()->getRow('approved_at');
+        $retirementOn = date('Y-m-d', strtotime('+12 months'));
+        $officeGrantCount = $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+            ->where('grant_type', 'office')->where('revoked_at', null)->countAllResults();
+        self::assertGreaterThan(0, $officeGrantCount);
+
+        $response = $this->withHeaders($this->withCsrfHeaders([]))->withBodyFormat('form')
+            ->post('system/diocesan-ordinaries/retirement/' . $positionId, [
+                'retirement_on' => $retirementOn,
+                'evidence_reference' => 'feature-test-retirement-instrument',
+            ]);
+
+        $response->assertRedirectTo('/system/diocesan-ordinaries');
+        $position = $this->db->table('leadership_position')->where('id', $positionId)->get()->getRowArray();
+        self::assertSame(1, (int) $position['active']);
+        self::assertSame($approvedAt, (string) $position['approved_at']);
+        self::assertNull($position['revoked_at']);
+        self::assertSame($retirementOn, $position['ended_at']);
+        self::assertSame($officeGrantCount, $this->db->table('clergy_access_grant')
+            ->where('source_position_id', $positionId)->where('grant_type', 'office')
+            ->where('revoked_at', null)->where('ends_at', $retirementOn . ' 23:59:59')->countAllResults());
+
+        $audit = $this->db->table('audit_log')->where('action', 'system.diocesan_ordinary.retirement_scheduled')
+            ->where('entity_id', $dioceseId)->get()->getRowArray();
+        self::assertNotNull($audit);
+        $newValues = json_decode((string) $audit['new_values'], true);
+        self::assertSame([
+            'user_id' => $bishopId,
+            'position_id' => $positionId,
+            'retirement_on' => $retirementOn,
+            'previous_retirement_on' => null,
+        ], $newValues);
+        self::assertStringNotContainsString('feature-test-retirement-instrument', (string) $audit['new_values']);
+    }
+
     public function testValidEndOfficeRedirectsAndRevokesThePosition(): void
     {
         [, $dioceseId] = $this->createDiocese('End Ordinary Diocese');
@@ -306,6 +449,67 @@ final class SystemDiocesanOrdinariesFeatureTest extends CIUnitTestCase
             'delegations_revoked' => 0,
         ], $newValues);
         self::assertStringNotContainsString('Feature test office ending', (string) $audit['new_values']);
+    }
+
+    private function seedApprovedCoadjutor(int $dioceseId, int $userId, string $startedOn, int $approvedBy): int
+    {
+        $now = date('Y-m-d H:i:s');
+        $profile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
+        $this->db->table('person')->insert([
+            'first_name' => (string) ($profile['first_name'] ?? ''),
+            'last_name' => (string) ($profile['last_name'] ?? ''),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $personId = (int) $this->db->insertID();
+        $this->db->table('profile')->where('user_id', $userId)->update(['person_id' => $personId, 'updated_at' => $now]);
+        $this->db->table('user_person')->insert([
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'is_primary' => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $personId,
+            'order_code' => 'bishop',
+            'ordained_on' => $startedOn,
+            'evidence_reference' => 'feature-test-coadjutor-consecration',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => $approvedBy,
+            'verified_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'licensed',
+            'effective_from' => $startedOn,
+            'evidence_reference' => 'feature-test-coadjutor-license',
+            'verified_by_user_id' => $approvedBy,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Coadjutor Bishop',
+            'role_code' => 'coadjutor_bishop',
+            'role_category' => 'clergy',
+            'clergy_order' => 'bishop',
+            'active' => 1,
+            'started_at' => $startedOn,
+            'approved_by_user_id' => $approvedBy,
+            'approved_at' => $now,
+            'approval_evidence_reference' => 'feature-test-coadjutor-approval',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return (int) $this->db->insertID();
     }
 
     /**

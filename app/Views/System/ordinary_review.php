@@ -34,7 +34,7 @@ $reviewerTwoItems = is_array($reviewerTwoItems) ? $reviewerTwoItems : [];
                 </span>
             </div>
             <p class="text-muted mb-3">
-                <?= lang('System.ordinaryReviewApprovedNotice', ['{id}' => (int) $review['id']]) ?>
+                <?= lang('System.ordinaryReviewApprovedNotice', ['id' => (int) $review['id']]) ?>
             </p>
             <dl class="row mb-0">
                 <dt class="col-sm-4"><?= lang('System.diocesanOrdinaryUser') ?></dt>

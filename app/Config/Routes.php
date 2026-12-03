@@ -6,6 +6,8 @@ use CodeIgniter\Router\RouteCollection;
  * @var RouteCollection $routes
  */
 
+$routes->get('auth/csrf-token', '\\App\\Controllers\\Auth\\CsrfTokenController::index');
+
 // Scoped magic-link email sender: uses tenant From identity, system transport.
 // Registered BEFORE Shield's routes so this POST shadows Shield's default
 // login/magic-link handler (first registered route wins). The GET verify
@@ -165,6 +167,8 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('diocesan-ordinaries/review/(:num)/cancel', '\\App\\Controllers\\SystemDiocesanOrdinaries::cancelReview/$1');
         $routes->post('diocesan-ordinaries/install/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::install/$1');
         $routes->post('diocesan-ordinaries/end/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::endOffice/$1');
+        $routes->post('diocesan-ordinaries/retirement/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::scheduleRetirement/$1');
+        $routes->post('diocesan-ordinaries/succession/(:num)', '\\App\\Controllers\\SystemDiocesanOrdinaries::succession/$1');
 
         $routes->get('settings', '\\App\\Controllers\\SystemSettings::index');
         $routes->post('settings/update', '\\App\\Controllers\\SystemSettings::update');

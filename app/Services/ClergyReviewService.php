@@ -29,6 +29,9 @@ final class ClergyReviewService
         'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
         'regional_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'deanery_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
+        'coadjutor_bishop' => [],
+        'suffragan_bishop' => [],
+        'assisting_bishop' => [],
     ];
 
     public function __construct(?BaseConnection $db = null, ?ClergyAuthorizationService $authorization = null,
@@ -41,7 +44,7 @@ final class ClergyReviewService
             $this->db, $this->authorization, $this->positions);
     }
 
-    /** The only system-admin bypasses in clergy review are installOrdinary() and endOrdinaryOffice(). */
+    /** The only system-admin bypasses in clergy review are installOrdinary(), endOrdinaryOffice(), scheduleOrdinaryRetirement(), and executeSuccession(). */
     public function installOrdinary(int $actorId, int $dioceseId, int $userId, ?string $ordainedOn,
         string $officeStartedOn, string $evidenceReference, ?int $reviewId = null): ?int
     {
@@ -225,7 +228,7 @@ final class ClergyReviewService
         }
     }
 
-    /** The only system-admin bypasses in clergy review are installOrdinary() and endOrdinaryOffice(). */
+    /** The only system-admin bypasses in clergy review are installOrdinary(), endOrdinaryOffice(), scheduleOrdinaryRetirement(), and executeSuccession(). */
     public function endOrdinaryOffice(int $actorId, int $positionId, string $endedOn, string $reason): bool
     {
         $this->lastRevokedDelegationIds = [];
@@ -287,6 +290,242 @@ final class ClergyReviewService
             $this->db->transRollback();
             return false;
         }
+    }
+
+    /**
+     * Schedule the ordinary's future retirement without treating the date as a
+     * material office edit. Approval, managed provenance, and live grants stay
+     * intact; the grants are only bounded to the approved retirement date.
+     */
+    public function scheduleOrdinaryRetirement(int $actorId, int $positionId, string $retirementOn,
+        string $evidenceReference): bool
+    {
+        $evidenceReference = trim($evidenceReference);
+        $today = date('Y-m-d');
+        if (! $this->isSystemAdminUser($actorId) || ! $this->validDate($retirementOn)
+            || $retirementOn < $today || $evidenceReference === ''
+            || mb_strlen($evidenceReference, 'UTF-8') > 255) {
+            return false;
+        }
+
+        $position = $this->db->table('leadership_position')->where('id', $positionId)->get()->getRowArray();
+        if (! $this->isSchedulableOrdinaryPosition($position, $retirementOn)) {
+            return false;
+        }
+        $dioceseId = (int) $position['diocese_id'];
+        if ($this->retirementConflictsWithCoadjutors($dioceseId, $retirementOn)) {
+            return false;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            if ($this->db->DBDriver === 'MySQLi') {
+                $this->db->query('SELECT id FROM ' . $this->db->protectIdentifiers('diocese')
+                    . ' WHERE id = ? FOR UPDATE', [$dioceseId]);
+            }
+
+            $position = $this->db->table('leadership_position')->where('id', $positionId)->get()->getRowArray();
+            if (! $this->isSchedulableOrdinaryPosition($position, $retirementOn)
+                || $this->retirementConflictsWithCoadjutors($dioceseId, $retirementOn)) {
+                $this->db->transRollback();
+                return false;
+            }
+
+            $note = "Retirement scheduled {$retirementOn} (evidence: {$evidenceReference})";
+            $notes = (string) ($position['notes'] ?? '');
+            if (strpos($notes, $note) === false) {
+                $notes = trim($notes . "\n" . $note);
+            }
+            if (! $this->db->table('leadership_position')->where('id', $positionId)
+                ->where('active', 1)->where('revoked_at', null)->update([
+                    'ended_at' => $retirementOn,
+                    'updated_at' => $now,
+                    'notes' => $notes,
+                ])) {
+                $this->db->transRollback();
+                return false;
+            }
+
+            $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+                ->where('grant_type', 'office')->where('revoked_at', null)
+                ->update(['ends_at' => $retirementOn . ' 23:59:59']);
+
+            if ($this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return false;
+            }
+            $this->db->transCommit();
+            return true;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            return false;
+        }
+    }
+
+    /**
+     * Return the unreconciled ordinary/coadjutor pair for a diocese and whether
+     * it satisfies the succession preconditions on the given effective date.
+     * When omitted, evaluate the form default: a past recorded retirement date,
+     * otherwise today.
+     *
+     * @return array{ordinary: ?array, coadjutor: ?array, eligible: bool, default_ended_on: string}
+     */
+    public function successionEligibility(int $dioceseId, ?string $endedOn = null): array
+    {
+        $ordinary = $this->dioceseOrdinaryPosition($dioceseId);
+        $coadjutor = $this->dioceseCoadjutorPosition($dioceseId);
+        $defaultEndedOn = $this->successionDefaultEndedOn($ordinary);
+        $endedOn ??= $defaultEndedOn;
+
+        return [
+            'ordinary' => $ordinary,
+            'coadjutor' => $coadjutor,
+            'eligible' => $this->validDate($endedOn)
+                && $this->successionParticipantsEligible($ordinary, $coadjutor, $dioceseId, $endedOn),
+            'default_ended_on' => $defaultEndedOn,
+        ];
+    }
+
+    /**
+     * Record an episcopal succession: the ordinary's office ends and the
+     * diocese's single eligible coadjutor becomes the new ordinary.
+     * Returns the new diocesan_bishop position id, null on any failure.
+     */
+    public function executeSuccession(int $actorId, int $dioceseId, string $endedOn, string $evidenceReference): ?int
+    {
+        $this->lastRevokedDelegationIds = [];
+        $evidenceReference = trim($evidenceReference);
+        $today = date('Y-m-d');
+        if (! $this->isSystemAdminUser($actorId) || ! $this->validDate($endedOn) || $endedOn > $today
+            || $evidenceReference === '' || mb_strlen($evidenceReference, 'UTF-8') > 255
+            || $this->db->table('diocese')->where('id', $dioceseId)->countAllResults() === 0) {
+            return null;
+        }
+
+        $eligibility = $this->successionEligibility($dioceseId, $endedOn);
+        if (! $eligibility['eligible']) {
+            return null;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            if ($this->db->DBDriver === 'MySQLi') {
+                $this->db->query('SELECT id FROM ' . $this->db->protectIdentifiers('diocese')
+                    . ' WHERE id = ? FOR UPDATE', [$dioceseId]);
+            }
+
+            $eligibility = $this->successionEligibility($dioceseId, $endedOn);
+            if (! $eligibility['eligible']) {
+                $this->db->transRollback();
+                return null;
+            }
+            $ordinary = $eligibility['ordinary'];
+            $coadjutor = $eligibility['coadjutor'];
+
+            $ordinaryId = (int) $ordinary['id'];
+            $coadjutorId = (int) $coadjutor['id'];
+            foreach ([$ordinaryId, $coadjutorId] as $positionId) {
+                $position = $positionId === $ordinaryId ? $ordinary : $coadjutor;
+                $notes = trim((string) ($position['notes'] ?? '')
+                    . "\nOffice ended {$endedOn}: episcopal succession (evidence: {$evidenceReference})");
+                if (! $this->db->table('leadership_position')->where('id', $positionId)
+                    ->where('active', 1)->where('revoked_at', null)->update([
+                        'active' => 0,
+                        'ended_at' => $endedOn,
+                        'revoked_at' => $now,
+                        'updated_at' => $now,
+                        'notes' => $notes,
+                    ]) || $this->db->affectedRows() !== 1) {
+                    throw new \RuntimeException('Failed to end office position');
+                }
+                $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+                    ->where('revoked_at', null)->update(['revoked_at' => $now]);
+                $this->removeManagedPermissions($positionId);
+            }
+            $this->lastRevokedDelegationIds = $this->revokeDelegationsIssuedBy(
+                (int) $ordinary['user_id'], $dioceseId, $now
+            );
+
+            if (! $this->db->table('leadership_position')->insert([
+                'user_id' => (int) $coadjutor['user_id'],
+                'person_id' => (int) $coadjutor['person_id'],
+                'scope_type' => 'diocese',
+                'diocese_id' => $dioceseId,
+                'title' => 'Diocesan Bishop',
+                'role_code' => 'diocesan_bishop',
+                'role_category' => 'clergy',
+                'clergy_order' => 'bishop',
+                'active' => 1,
+                'started_at' => $endedOn,
+                'appointed_by_user_id' => $actorId,
+                'approved_by_user_id' => $actorId,
+                'approved_at' => $now,
+                'approval_evidence_reference' => $evidenceReference,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])) {
+                throw new \RuntimeException('Failed to create successor office');
+            }
+            $positionId = (int) $this->db->insertID();
+            if ($positionId <= 0) {
+                throw new \RuntimeException('Failed to create successor office');
+            }
+
+            $userId = (int) $coadjutor['user_id'];
+            foreach (self::OFFICE_PERMISSIONS['diocesan_bishop'] as $permission) {
+                if (! $this->db->table('clergy_access_grant')->insert([
+                    'user_id' => $userId,
+                    'permission' => $permission,
+                    'scope_type' => 'diocese',
+                    'scope_id' => $dioceseId,
+                    'source_position_id' => $positionId,
+                    'grant_type' => 'office',
+                    'granted_by_user_id' => $actorId,
+                    'starts_at' => $now,
+                    'ends_at' => null,
+                    'created_at' => $now,
+                ])) {
+                    throw new \RuntimeException('Failed to create successor permission grant');
+                }
+                $this->provisionShieldPermission($userId, $permission, $positionId, $now);
+            }
+
+            if (! $this->authorization->isCurrentOrdinary($userId, $dioceseId)
+                || $this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return null;
+            }
+            $this->db->transCommit();
+            return $positionId;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            return null;
+        }
+    }
+
+    /** The diocese's single active approved coadjutor, or null when zero/multiple. */
+    private function dioceseCoadjutorPosition(int $dioceseId): ?array
+    {
+        $rows = $this->db->table('leadership_position')
+            ->where('scope_type', 'diocese')->where('diocese_id', $dioceseId)
+            ->where('role_code', 'coadjutor_bishop')
+            ->where('active', 1)->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at', null)
+            ->groupStart()->where('ended_at', null)->orWhere('ended_at >=', date('Y-m-d'))->groupEnd()
+            ->get()->getResultArray();
+        return count($rows) === 1 ? $rows[0] : null;
+    }
+
+    private function dioceseOrdinaryPosition(int $dioceseId): ?array
+    {
+        return $this->db->table('leadership_position')
+            ->where('scope_type', 'diocese')->where('diocese_id', $dioceseId)
+            ->where('role_code', 'diocesan_bishop')
+            ->where('active', 1)->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at', null)->orderBy('id', 'DESC')
+            ->get()->getRowArray() ?: null;
     }
 
     public function verifyOrdination(int $personId, int $dioceseId, string $order, ?string $track,
@@ -474,7 +713,9 @@ final class ClergyReviewService
                 $this->db->query('SELECT id FROM ' . $this->db->protectIdentifiers($scope)
                     . ' WHERE id = ? FOR UPDATE', [$scopeId]);
             }
-            if ($this->hasConflictingIncumbent($position)) {
+            if ($this->hasConflictingIncumbent($position)
+                || ((string) $position['role_code'] === 'coadjutor_bishop'
+                    && $this->coadjutorBoundViolated($position))) {
                 $this->db->transRollback();
                 return false;
             }
@@ -863,6 +1104,95 @@ final class ClergyReviewService
         return $startedAt === '' || substr($startedAt, 0, 10) <= $endedOn;
     }
 
+    private function successionParticipantsEligible(?array $ordinary, ?array $coadjutor,
+        int $dioceseId, string $endedOn): bool
+    {
+        if (! $this->isEndableOrdinaryPosition($ordinary, $endedOn) || $coadjutor === null) {
+            return false;
+        }
+        $coadjutorStarted = substr((string) ($coadjutor['started_at'] ?? ''), 0, 10);
+        return $this->validDate($coadjutorStarted)
+            && $this->withinCoadjutorWindow($endedOn, $coadjutorStarted)
+            && ! $this->authorization->hasDisqualifyingStanding((int) $coadjutor['person_id'], $dioceseId);
+    }
+
+    private function successionDefaultEndedOn(?array $ordinary): string
+    {
+        $today = date('Y-m-d');
+        $recordedEnd = substr((string) ($ordinary['ended_at'] ?? ''), 0, 10);
+        return $this->validDate($recordedEnd) && $recordedEnd <= $today ? $recordedEnd : $today;
+    }
+
+    private function isSchedulableOrdinaryPosition(?array $position, string $retirementOn): bool
+    {
+        if ($position === null || ($position['role_code'] ?? '') !== 'diocesan_bishop'
+            || ($position['scope_type'] ?? '') !== 'diocese' || (int) ($position['active'] ?? 0) !== 1
+            || (int) ($position['diocese_id'] ?? 0) <= 0 || empty($position['approved_at'])
+            || ($position['revoked_at'] ?? null) !== null) {
+            return false;
+        }
+
+        $startedAt = trim((string) ($position['started_at'] ?? ''));
+        if ($startedAt !== '' && substr($startedAt, 0, 10) > $retirementOn) {
+            return false;
+        }
+        $currentEnd = empty($position['ended_at']) ? null : substr((string) $position['ended_at'], 0, 10);
+        return $currentEnd === null || $currentEnd >= date('Y-m-d');
+    }
+
+    /**
+     * An approved coadjutor fixes the constitutional retirement cap. Staged
+     * candidates are considered only while no approved coadjutor exists.
+     *
+     * @phpstan-impure
+     */
+    private function retirementConflictsWithCoadjutors(int $dioceseId, string $retirementOn): bool
+    {
+        $rows = $this->db->table('leadership_position')
+            ->select('id, started_at, ended_at, approved_at')->where('scope_type', 'diocese')
+            ->where('diocese_id', $dioceseId)->where('role_code', 'coadjutor_bishop')
+            ->where('active', 1)->where('revoked_at', null)
+            ->get()->getResultArray();
+
+        $approved = [];
+        $stagedCompatible = false;
+        $hasStagedCandidate = false;
+        foreach ($rows as $row) {
+            if (! empty($row['approved_at'])) {
+                $approved[] = $row;
+                continue;
+            }
+            if (! empty($row['ended_at'])) {
+                continue;
+            }
+            $consecration = substr((string) ($row['started_at'] ?? ''), 0, 10);
+            if (! $this->validDate($consecration)) {
+                continue;
+            }
+            $hasStagedCandidate = true;
+            if ($this->withinCoadjutorWindow($retirementOn, $consecration)) {
+                $stagedCompatible = true;
+            }
+        }
+
+        if ($approved !== []) {
+            if (count($approved) !== 1) {
+                return true;
+            }
+            $consecration = substr((string) ($approved[0]['started_at'] ?? ''), 0, 10);
+            return ! $this->validDate($consecration)
+                || ! $this->withinCoadjutorWindow($retirementOn, $consecration);
+        }
+
+        return $hasStagedCandidate && ! $stagedCompatible;
+    }
+
+    private function withinCoadjutorWindow(string $effectiveOn, string $consecration): bool
+    {
+        $cap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
+        return $effectiveOn >= $consecration && $effectiveOn <= $cap;
+    }
+
     /**
      * @phpstan-impure
      */
@@ -871,6 +1201,8 @@ final class ClergyReviewService
         $role = (string) $candidate['role_code'];
         if ($role === 'diocesan_bishop') {
             $codes = ['diocesan_bishop'];
+        } elseif ($role === 'coadjutor_bishop') {
+            $codes = ['coadjutor_bishop'];
         } elseif (in_array($role, ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'], true)) {
             $codes = ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'];
         } else {
@@ -889,6 +1221,40 @@ final class ClergyReviewService
         foreach ($rows as $row) {
             if (($end === null || $row['started_at'] === null || $row['started_at'] <= $end)
                 && ($row['ended_at'] === null || $start === null || $start <= $row['ended_at'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Coadjutor approval invariant (Constitution Art. II §1): the coadjutor's
+     * consecration (started_at) bounds the ordinary's retirement at +36 months.
+     * An open-ended ordinary incumbency cannot coexist with a consecrated coadjutor.
+     */
+    private function coadjutorBoundViolated(array $position): bool
+    {
+        if (! empty($position['ended_at']) || empty($position['started_at'])) {
+            return true;
+        }
+        $consecration = substr((string) $position['started_at'], 0, 10);
+        if (! $this->validDate($consecration)) {
+            return true;
+        }
+        $dioceseId = (int) ($position['diocese_id'] ?? 0);
+        $ordinary = $this->db->table('leadership_position')
+            ->select('id, started_at, ended_at')->where('scope_type', 'diocese')
+            ->where('diocese_id', $dioceseId)->where('role_code', 'diocesan_bishop')
+            ->where('active', 1)->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at', null)->where('id !=', (int) $position['id'])
+            ->get()->getResultArray();
+        if ($ordinary === []) {
+            return true;
+        }
+        $retirementCap = (new \DateTimeImmutable($consecration))->modify('+36 months')->format('Y-m-d');
+        foreach ($ordinary as $row) {
+            $ordinaryEnd = empty($row['ended_at']) ? null : substr((string) $row['ended_at'], 0, 10);
+            if ($ordinaryEnd === null || $ordinaryEnd < $consecration || $ordinaryEnd > $retirementCap) {
                 return true;
             }
         }

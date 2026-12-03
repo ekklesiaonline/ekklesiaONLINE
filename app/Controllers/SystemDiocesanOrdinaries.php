@@ -25,7 +25,7 @@ class SystemDiocesanOrdinaries extends BaseController
             ->orderBy('province.name')->orderBy('d.name')->get()->getResultArray();
         $today = date('Y-m-d');
         $ordinaryRows = $db->table('leadership_position lp')
-            ->select('lp.id AS position_id, lp.user_id, lp.diocese_id, lp.started_at, profile.first_name, profile.last_name')
+            ->select('lp.id AS position_id, lp.user_id, lp.diocese_id, lp.started_at, lp.ended_at, profile.first_name, profile.last_name')
             ->join('profile', 'profile.user_id = lp.user_id', 'left')
             ->where('lp.scope_type', 'diocese')->where('lp.role_code', 'diocesan_bishop')
             ->where('lp.active', 1)->where('lp.approved_at IS NOT NULL', null, false)
@@ -42,6 +42,52 @@ class SystemDiocesanOrdinaries extends BaseController
             $ordinaryByDiocese[(int) $ordinary['diocese_id']] ??= $ordinary;
         }
 
+        $successionCandidates = $db->table('leadership_position')
+            ->select('diocese_id, role_code, ended_at')
+            ->where('scope_type', 'diocese')->whereIn('role_code', ['diocesan_bishop', 'coadjutor_bishop'])
+            ->where('active', 1)->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at', null)->get()->getResultArray();
+        $successionDioceseIds = [];
+        foreach ($successionCandidates as $row) {
+            $isExpiredOrdinary = $row['role_code'] === 'diocesan_bishop'
+                && ! empty($row['ended_at']) && (string) $row['ended_at'] < $today;
+            if ($row['role_code'] === 'coadjutor_bishop' || $isExpiredOrdinary) {
+                $successionDioceseIds[(int) $row['diocese_id']] = true;
+            }
+        }
+
+        $reviewService = new ClergyReviewService();
+        $successionByDiocese = [];
+        $profileUserIds = [];
+        foreach (array_keys($successionDioceseIds) as $dioceseId) {
+            $state = $reviewService->successionEligibility($dioceseId);
+            $successionByDiocese[$dioceseId] = $state;
+            foreach (['ordinary', 'coadjutor'] as $participant) {
+                if (($state[$participant]['user_id'] ?? 0) > 0) {
+                    $profileUserIds[] = (int) $state[$participant]['user_id'];
+                }
+            }
+        }
+        $profilesByUser = [];
+        if ($profileUserIds !== []) {
+            foreach ($db->table('profile')->select('user_id, first_name, last_name')
+                ->whereIn('user_id', array_unique($profileUserIds))->get()->getResultArray() as $profile) {
+                $profilesByUser[(int) $profile['user_id']] = $profile;
+            }
+        }
+        foreach ($successionByDiocese as &$state) {
+            foreach (['ordinary', 'coadjutor'] as $participant) {
+                if ($state[$participant] === null) {
+                    continue;
+                }
+                $profile = $profilesByUser[(int) $state[$participant]['user_id']] ?? [];
+                $state[$participant]['position_id'] = (int) $state[$participant]['id'];
+                $state[$participant]['first_name'] = $profile['first_name'] ?? null;
+                $state[$participant]['last_name'] = $profile['last_name'] ?? null;
+            }
+        }
+        unset($state);
+
         $candidatesByDiocese = [];
         foreach ($this->eligibleCandidates() as $candidate) {
             $candidatesByDiocese[(int) $candidate['diocese_id']][] = $candidate;
@@ -53,6 +99,7 @@ class SystemDiocesanOrdinaries extends BaseController
             [
                 'dioceses' => $dioceses,
                 'ordinary_by_diocese' => $ordinaryByDiocese,
+                'succession_by_diocese' => $successionByDiocese,
                 'candidates_by_diocese' => $candidatesByDiocese,
                 'reviews_by_diocese' => $reviewsByDiocese,
             ]
@@ -338,6 +385,124 @@ class SystemDiocesanOrdinaries extends BaseController
 
         return redirect()->to(base_url('system/diocesan-ordinaries'))
             ->with('success', lang('System.diocesanOrdinaryEnded'));
+    }
+
+    public function scheduleRetirement(int $positionId)
+    {
+        if ($redirect = $this->requirePermission('system.admin')) {
+            return $redirect;
+        }
+        if (! $this->isSystemAdmin()) {
+            return $this->forbiddenResponse(lang('App.errorForbidden'));
+        }
+
+        $position = db_connect()->table('leadership_position')->select('id, diocese_id, user_id, ended_at')
+            ->where('id', $positionId)->get()->getRowArray();
+        $dioceseId = (int) ($position['diocese_id'] ?? 0);
+        if ($position === null || $dioceseId <= 0) {
+            return redirect()->to(base_url('system/diocesan-ordinaries'))
+                ->with('error', lang('System.diocesanOrdinaryRetirementFailed'));
+        }
+
+        $rules = [
+            'retirement_on' => [
+                'label' => lang('System.diocesanOrdinaryRetirementOn'),
+                'rules' => 'required|valid_date[Y-m-d]',
+            ],
+            'evidence_reference' => [
+                'label' => lang('System.diocesanOrdinaryEvidenceReference'),
+                'rules' => 'required|max_length[255]',
+            ],
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors())
+                ->with('open_modal', 'retirementModal' . $dioceseId);
+        }
+
+        $retirementOn = (string) $this->request->getPost('retirement_on');
+        $success = (new ClergyReviewService())->scheduleOrdinaryRetirement(
+            (int) auth()->id(),
+            $positionId,
+            $retirementOn,
+            (string) $this->request->getPost('evidence_reference')
+        );
+        if (! $success) {
+            return redirect()->back()->withInput()->with('error', lang('System.diocesanOrdinaryRetirementFailed'))
+                ->with('open_modal', 'retirementModal' . $dioceseId);
+        }
+
+        $this->audit()->log('system.diocesan_ordinary.retirement_scheduled', [
+            'user_id' => (int) auth()->id(),
+            'entity_type' => 'diocese',
+            'entity_id' => $dioceseId,
+            'ip_address' => $this->request->getIPAddress(),
+            'user_agent' => esc($this->request->getUserAgent()->getAgentString()),
+            'timestamp' => date('Y-m-d H:i:s'),
+            'new_values' => [
+                'user_id' => (int) $position['user_id'],
+                'position_id' => $positionId,
+                'retirement_on' => $retirementOn,
+                'previous_retirement_on' => $position['ended_at'] !== null ? (string) $position['ended_at'] : null,
+            ],
+        ]);
+
+        return redirect()->to(base_url('system/diocesan-ordinaries'))
+            ->with('success', lang('System.diocesanOrdinaryRetirementScheduled'));
+    }
+
+    public function succession(int $dioceseId)
+    {
+        if ($redirect = $this->requirePermission('system.admin')) {
+            return $redirect;
+        }
+        if (! $this->isSystemAdmin()) {
+            return $this->forbiddenResponse(lang('App.errorForbidden'));
+        }
+
+        $rules = [
+            'ended_on' => [
+                'label' => lang('System.diocesanOrdinaryEndOn'),
+                'rules' => 'required|valid_date[Y-m-d]',
+            ],
+            'evidence_reference' => [
+                'label' => lang('System.diocesanOrdinaryEvidenceReference'),
+                'rules' => 'required|max_length[255]',
+            ],
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors())
+                ->with('open_modal', 'successionModal' . $dioceseId);
+        }
+
+        $endedOn = (string) $this->request->getPost('ended_on');
+        $service = new ClergyReviewService();
+        $positionId = $service->executeSuccession(
+            (int) auth()->id(),
+            $dioceseId,
+            $endedOn,
+            (string) $this->request->getPost('evidence_reference')
+        );
+        if ($positionId === null) {
+            return redirect()->back()->withInput()->with('error', lang('System.diocesanOrdinarySuccessionFailed'))
+                ->with('open_modal', 'successionModal' . $dioceseId);
+        }
+
+        $this->audit()->log('system.diocesan_ordinary.succession', [
+            'user_id' => (int) auth()->id(),
+            'entity_type' => 'diocese',
+            'entity_id' => $dioceseId,
+            'ip_address' => $this->request->getIPAddress(),
+            'user_agent' => esc($this->request->getUserAgent()->getAgentString()),
+            'timestamp' => date('Y-m-d H:i:s'),
+            'new_values' => [
+                'position_id' => $positionId,
+                'ended_on' => $endedOn,
+                'delegations_revoked' => count($service->lastRevokedDelegationIds()),
+            ],
+        ]);
+
+        return redirect()->to(base_url('system/diocesan-ordinaries'))
+            ->with('success', lang('System.diocesanOrdinarySuccessionDone'));
     }
 
     private function transitionReview(int $dioceseId, string $target)

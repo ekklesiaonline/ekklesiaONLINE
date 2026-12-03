@@ -1,6 +1,6 @@
 # Ordinary Succession (Coadjutor) Implementation Plan
 
-**Status:** Proposed
+**Status:** Implemented
 **Date:** 2026-12-05
 **Companion:** [Ordinary and episcopal authorization](ORDINARY_AUTHORIZATION.md#episcopal-succession-the-coadjutor-mechanism)
 
@@ -59,7 +59,11 @@ When `role_code === 'coadjutor_bishop'`:
 
 Failure returns `false` from `approveOffice()`; the UI surfaces the reason.
 
-### 4. `executeSuccession()` — third system-admin bypass
+### 4. `scheduleOrdinaryRetirement()` — third system-admin bypass
+
+The ordinary's retirement deadline is recorded through `scheduleOrdinaryRetirement()` rather than the general leadership-position edit form. That dedicated system-admin action validates the date and the coadjutor window, preserves `approved_at`/managed provenance, and bounds active office grants to the retirement date instead of revoking them. Once an active approved coadjutor exists, that coadjutor's consecration date alone fixes the cap; unapproved candidates cannot widen it. Staged-candidate compatibility is used only before any coadjutor approval. The general `LeadershipPositionService::update()` safeguard still treats an `ended_at` edit as material and re-requires approval.
+
+### 5. `executeSuccession()` — fourth system-admin bypass
 
 ```php
 public function executeSuccession(int $actorId, int $dioceseId, string $endedOn, string $evidenceReference): ?int
@@ -71,7 +75,7 @@ Returns the new `diocesan_bishop` position id, `null` on any failure. Mirrors `e
 
 - `isSystemAdminUser($actorId)`; `validDate($endedOn)` and `endedOn <= today`; `evidenceReference` 1–255 chars.
 - Outgoing: active, approved `diocesan_bishop`/`diocese` position in `$dioceseId` with `started_at <= endedOn` (same shape as `isEndableOrdinaryPosition()`).
-- Successor: **exactly one** active, approved `coadjutor_bishop`/`diocese` position in the same diocese, `started_at <= endedOn`, holder's canonical standing clear (`hasDisqualifyingStanding()`), verified bishop order already enforced at approval via `officeEvidenceValid()`.
+- Successor: **exactly one** active, approved `coadjutor_bishop`/`diocese` position in the same diocese, with `endedOn` on or after its `started_at` (consecration) and no later than that consecration + 36 months; holder's canonical standing clear (`hasDisqualifyingStanding()`), verified bishop order already enforced at approval via `officeEvidenceValid()`.
 
 **Transaction** (MySQLi `FOR UPDATE` lock on the `diocese` row, re-verify inside):
 
@@ -82,17 +86,18 @@ Returns the new `diocesan_bishop` position id, `null` on any failure. Mirrors `e
 5. Insert the three `OFFICE_PERMISSIONS['diocesan_bishop']` grants + `provisionShieldPermission()` (copy the `installOrdinary()` loop).
 6. Assert `isCurrentOrdinary($coadjutorUserId, $dioceseId)`; rollback otherwise. Commit; return new position id.
 
-Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:40` and `:203`) to list three.
+Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:40` and `:203`) to list all four supervised bootstrap/succession actions.
 
-**Explicit, not automatic:** `endOrdinaryOffice()`/`revokeOffice()` remain pure end-actions. Canonically succession is automatic, but the app records it as an audited action citing the canonical documents — same trust model as `installOrdinary()`. The UI chains "end office → succession available" into one confirmed step.
+**Explicit, not automatic:** `endOrdinaryOffice()`/`revokeOffice()` remain pure end-actions. Canonically succession is automatic, but the app records it as an audited action citing the canonical documents — same trust model as `installOrdinary()`. The UI chains "end office → succession available" into one confirmed step. `ended_on` is the canonical effective date; audit timestamps and `revoked_at`/`created_at` record when the transition was entered, so a compliant backdated cap date remains distinguishable from the recording date.
 
-### 5. Route, controller, UI
+### 6. Route, controller, UI
 
 - Route: `POST /system/diocesan-ordinaries/succession/{dioceseId}` on `SystemDiocesanOrdinaries` (sysadmin-gated like install), fields `ended_on`, `evidence_reference`.
-- `diocesan_ordinaries` view: badge "Right of succession" on the coadjutor row; ordinary row shows pending successor name; ending-ordinary flow warns and links the succession action when an eligible coadjutor exists.
+- Route: `POST /system/diocesan-ordinaries/retirement/{positionId}` on `SystemDiocesanOrdinaries`, fields `retirement_on`, `evidence_reference`; audited as `system.diocesan_ordinary.retirement_scheduled` without logging the freeform evidence text.
+- `diocesan_ordinaries` view: badge "Right of succession" on the coadjutor row; ordinary row shows pending successor name and any scheduled retirement date; the row action menu separates retirement scheduling from the destructive end-office action. The current-authority ordinary list remains date-bounded, while the shared `successionEligibility()` lookup independently finds unreconciled outgoing ordinaries after a recorded retirement date and offers the handover for that correct position. The succession form prefills the recorded retirement date when it has already passed.
 - i18n: `System.php` lang keys ×3 locales (en/es/fr).
 
-### 6. Tests — `tests/database/ClergySuccessionTest.php`
+### 7. Tests — `tests/database/ClergySuccessionTest.php`
 
 | Case | Expect |
 |---|---|
@@ -101,8 +106,14 @@ Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:
 | Two active coadjutors | `null` (invariant) |
 | Coadjutor suspended/inhibited | `null` |
 | Coadjutor `started_at > endedOn` | `null` |
+| Succession `endedOn` after consecration + 36 months | `null` with no mutation; when recording after the cap, the capped effective date remains valid while today's recording date is rejected |
 | Non-sysadmin actor / bad evidence / future `endedOn` | `null`/`false` |
 | Second run (idempotency) | `null` — no active ordinary remains |
+| Concurrent ordinary/coadjutor revocation | The guarded close matches zero rows, the transaction rolls back, and no ordinary authority is created |
+| Retirement scheduling happy path | Approval, live grants, and delegations remain effective; office grants are bounded to the retirement date; coadjutor approval succeeds; after the date elapses direct and delegated authority fails closed and succession can execute |
+| Retirement scheduling actor/date/window validation | Non-sysadmin, past dates, missing evidence, pre-consecration and over-cap dates return `false` without mutation; valid rescheduling remains possible before the prior date; a staged candidate cannot extend the cap once another coadjutor is approved |
+| Retirement scheduling without a coadjutor | Accepted because no constitutional 36-month cap has yet been triggered |
+| General leadership end-date edit | Still clears approval and revokes office grants as a material change |
 | `approveOffice` coadjutor: ordinary `ended_at` null | `false` |
 | `approveOffice` coadjutor: `ended_at > started+36mo` | `false` |
 | `approveOffice` coadjutor: `ended_at < started_at` | `false` |
@@ -112,7 +123,7 @@ Update the two "only system-admin bypasses" docblocks (`ClergyReviewService.php:
 
 Update `ClergyOrdinaryBootstrapTest` only if it asserts the bypass list.
 
-### 7. Rollout
+### 8. Rollout
 
 - No migration, no data backfill — deploy is inert until a diocese stages its first coadjutor.
 - Independent of the pending diocesan-ordinary install-review feature: review gates the *first* ordinary; succession handles *subsequent* transitions. A vacancy with no coadjutor still routes to `installOrdinary()` (and thus to the review gate once that ships).
