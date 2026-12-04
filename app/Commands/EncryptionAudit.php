@@ -23,7 +23,7 @@ class EncryptionAudit extends BaseCommand
     protected $description = 'Audit trailing logs for decryption failures; optionally email ops digest.';
     protected $usage       = 'encryption:audit [--days=N] [--email] [--to=addr]';
     protected $options     = [
-        '--days'  => 'Number of trailing days to scan (default 1)',
+        '--days'  => 'Calendar days back to scan, including today (default 1 = today + yesterday)',
         '--email' => 'Email the digest to the ops alert address',
         '--to'    => 'Override recipient address',
     ];
@@ -59,6 +59,12 @@ class EncryptionAudit extends BaseCommand
             'files'    => [],
         ];
 
+        // Date-only boundary: keep today plus the N prior calendar days.
+        // Comparing file dates (midnight) against a wall-clock-shifted
+        // threshold would drop the file covering the previous evening and
+        // never rescan it — failures would fall between cron runs.
+        $cutoff = strtotime(date('Y-m-d')) - ($days * 86400);
+
         $pattern = '/^(monitoring|log)-(\d{4}-\d{2}-\d{2})\.log$/';
         $monitorFiles = [];
         $logFiles     = [];
@@ -66,8 +72,7 @@ class EncryptionAudit extends BaseCommand
             if (! preg_match($pattern, basename($file), $m)) {
                 continue;
             }
-            $date = $m[2];
-            if (strtotime($date) < strtotime("-{$days} days")) {
+            if (strtotime($m[2]) < $cutoff) {
                 continue;
             }
             str_starts_with(basename($file), 'monitoring-') ? $monitorFiles[] = $file : $logFiles[] = $file;
