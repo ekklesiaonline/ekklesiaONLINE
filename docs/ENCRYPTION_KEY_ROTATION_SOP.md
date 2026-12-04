@@ -76,7 +76,8 @@ key; decrypt tries current, then previous keys in order.
    + hash `MATCH`; one profile save round-trip; one login.
 5. **Lazy re-encrypt window**: old `enc:v1:` values keep decrypting via
    `previousKeys` and are re-encrypted under the new key on their next write.
-   This window may stay open **indefinitely** — there is no expiry.
+   For **routine** rotation this window may stay open **indefinitely** —
+   there is no expiry.
 6. **Optional batch re-encrypt** (hardening, closes the window): run the
    re-encryption pass in §5, then remove the old key from `previousKeys`.
 7. **Finalize**: once all rows are verified re-encrypted (or you accept lazy
@@ -84,9 +85,47 @@ key; decrypt tries current, then previous keys in order.
    `encryption.previousKeys`. **Do not remove it before validation** —
    removal orphans every not-yet-rewritten ciphertext.
 
+> **⚠ Suspected key exposure — Procedure A alone is NOT sufficient.**
+> Keeping the exposed key in `previousKeys` leaves every unchanged
+> ciphertext decryptable by anyone holding that key + a DB dump. If
+> `encryption.key` exposure is suspected, follow **§3a (compromise
+> rotation)** instead — the lazy window becomes a *bounded residual
+> risk* with a hard deadline, not an acceptable steady state.
+
 **Rollback:** restore `.env.pre-rotation-*` (or move the new key into
 `previousKeys` and restore the old as `encryption.key`). Trivial at any
 point while the old key remains in `previousKeys`.
+
+---
+
+## 3a. Procedure A-IR — compromise-driven `encryption.key` rotation
+
+Use when `encryption.key` may have been exposed (`.env` leak, host
+compromise, departed personnel with access). Goal: **no ciphertext may
+remain decryptable under the exposed key once the procedure completes.**
+
+1. **Immediate:** rotate per Procedure A steps 1–4 (new `encryption.key`,
+   exposed key into `previousKeys`). New writes are safe immediately.
+2. **Assess blast radius:** count rows still holding old-key ciphertext —
+   every `enc:v1:`/raw-encrypter surface in §1 not yet rewritten. The
+   exposure window ends only when this count reaches zero.
+3. **Batch re-encrypt — MANDATORY, not optional:** run
+   `php spark encryption:rotate` (§5) until every surface reports
+   `rows_reencrypted_under_new_key = total_rows`. Until this tool exists,
+   exposure response is **blocked** — escalate; do not declare the
+   incident closed on a Procedure-A-only rotation.
+4. **Verify zero old-key residue:** re-run `encryption:rotate` (idempotent)
+   → 0 rows changed; `encryption:field-check` → all `DECRYPT_OK`/`MATCH`.
+5. **Remove the exposed key** from `encryption.previousKeys` only after
+   step 4 passes. This is the step that actually retires the exposed key.
+6. **Record the exposure window** (first suspected exposure → step-5
+   completion) in the incident record; ciphertext written before the
+   window must be treated as compromised-material for impact assessment.
+
+**Residual risk while the window is open:** unchanged ciphertext +
+exposed key = decryptable. Mitigate by completing step 3–5 promptly;
+the dataset is small (single-digit `person` rows at launch) so the pass
+is minutes, not hours.
 
 ---
 
@@ -115,10 +154,14 @@ pre-rotation dump (hashes cannot be "un-rehashed" — they are one-way).
 
 ---
 
-## 5. Batch re-encryption (optional hardening for Procedure A)
+## 5. Batch re-encryption (`encryption:rotate`)
 
-Not required for correctness — `previousKeys` covers old ciphertexts
-indefinitely. Build `php spark encryption:rotate` when wanted:
+Required for correctness under Procedure A-IR (§3a); optional hardening
+for routine Procedure A. `previousKeys` covers old ciphertexts
+indefinitely for routine rotation — but **not** as an incident-response
+end-state, because the exposed key must be retired, not merely bypassed.
+
+Build `php spark encryption:rotate`:
 
 For each `enc:v1:`/raw-encrypter field listed in §1: read row →
 `DataEncryption::decrypt` (previousKeys resolves old key) →
@@ -144,7 +187,7 @@ indexes are plaintext-keyed HMACs, not ciphertext.
 
 ```
 Date / Operator:
-Procedure run:        A (encryption.key) | B (blindIndexKey)
+Procedure run:        A (routine) | A-IR (compromise) | B (blindIndexKey)
 encryption.key before→after:   sha256:<12hex> → sha256:<12hex>
 blindIndexKey rotated:  yes/no
 Backup artifact:      <filename + size>
@@ -165,6 +208,14 @@ Sign-off: Security ___  Ops ___  Date ___
 
 - **Procedure A:** quarterly, or immediately on suspected key exposure,
   personnel with `.env` access departing, or hosting migration.
+  Suspected exposure escalates to **Procedure A-IR (§3a)** — batch
+  re-encryption is mandatory and the exposed key must be removed from
+  `previousKeys` before the incident can be declared closed.
+- **`blindIndexKey` exposure** is a distinct incident: an exposed index
+  key lets an attacker confirm guessed phone/email values offline.
+  Response is Procedure B (rehash all `*_hash` under a new key) on an
+  expedited window — there is no fallback, so old indexes must be
+  recomputed, not merely bypassed.
 - **Procedure B:** only when `encryption:rehash-indexes` exists AND a
   maintenance window is approved; otherwise defer — blind-index rotation is
   not time-critical (indexes are lookup aids, not confidentiality controls).
