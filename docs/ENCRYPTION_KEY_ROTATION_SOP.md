@@ -104,8 +104,26 @@ Use when `encryption.key` may have been exposed (`.env` leak, host
 compromise, departed personnel with access). Goal: **no ciphertext may
 remain decryptable under the exposed key once the procedure completes.**
 
-1. **Immediate:** rotate per Procedure A steps 1–4 (new `encryption.key`,
-   exposed key into `previousKeys`). New writes are safe immediately.
+**Step 0 — Containment first; the exposure vector decides the sequence:**
+
+- **DB-only exposure** (dump/backup leak, SQLi exfil, `.env` file read
+  without ongoing host access): proceed directly to step 1 — the new
+  `.env` key cannot be re-read by the attacker.
+- **Suspected host compromise** (intruder may retain shell/cPanel/`.env`
+  read access): **do not rotate on the live host.** An attacker with
+  host access reads the *new* `.env` just as easily — rotation there
+  protects nothing, including new writes. Contain first: revoke SSH
+  keys + cPanel users, enable maintenance mode, and either rebuild the
+  account or migrate to clean hosting; write the new `.env` only on the
+  contained/clean environment, then restore data and proceed at step 2.
+  Treat **all** `.env` secrets as exposed (DB password, Gmail OAuth,
+  SMTP creds) — they rotate per-service, outside this SOP's scope, but
+  must be scheduled in the same incident.
+
+1. **Rotate** per Procedure A steps 1–4 (new `encryption.key`,
+   exposed key into `previousKeys`). New writes are safe immediately
+   **only if step 0 confirmed the host is contained** — on a live
+   compromised host the new key is exposed the moment it is written.
 2. **Assess blast radius:** count rows still holding old-key ciphertext —
    every `enc:v1:`/raw-encrypter surface in §1 not yet rewritten. The
    exposure window ends only when this count reaches zero.
