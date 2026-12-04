@@ -52,14 +52,34 @@ login_as() {
 # Completes a pending Shield auth action (email-2FA code challenge).
 # Requires TWO_FACTOR_CODE_CMD: any command that prints the pending code,
 # e.g. HOSTGATOR_SSH=user@host bash build/e2e_fetch_login_2fa.sh
+#
+# Flow mirrors ScopedEmail2FA: GET show generates the pending code and
+# renders the email-confirm form; POST handle submits the login email and
+# triggers delivery (required for mailbox-based providers — the DB helper
+# sees the code either way); POST verify redeems the 6-digit token.
 complete_login_action() {
   email="$1"
   : "${TWO_FACTOR_CODE_CMD:?Set TWO_FACTOR_CODE_CMD to a command that prints the pending email-2FA code}"
 
   ACTION_HTML="$TMP_DIR/action.html"
+  VERIFY_HTML="$TMP_DIR/verify.html"
   curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -b "$COOKIE_FILE" -c "$COOKIE_FILE" "$BASE_URL/auth/a/show" -o "$ACTION_HTML"
 
+  # Submit the email-confirm form so handle() actually sends the code.
+  sc_line=$(grep -m1 -o 'name="csrf_token" value="[A-Za-z0-9]*"' "$ACTION_HTML" || true)
+  sc_name=$(printf '%s' "$sc_line" | sed -E 's/name="([^"]*)" value="([^"]*)"/\1/')
+  sc_val=$(printf '%s' "$sc_line" | sed -E 's/name="([^"]*)" value="([^"]*)"/\2/')
+  if [ -z "$sc_name" ] || [ -z "$sc_val" ]; then
+    echo "ERROR: unable to parse auth-action CSRF token" >&2
+    return 1
+  fi
+  curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+    -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/auth/a/handle" \
+    --data-urlencode "email=$email" \
+    --data-urlencode "$sc_name=$sc_val" -o "$VERIFY_HTML"
+
+  # Fetch the code only after handle() has triggered delivery.
   code=$(LOGIN_EMAIL="$email" sh -c "$TWO_FACTOR_CODE_CMD" 2>/dev/null | tr -d '[:space:]' || true)
   case "$code" in
     *[!A-Za-z0-9]*) code="" ;;
@@ -69,11 +89,13 @@ complete_login_action() {
     return 1
   fi
 
-  ac_line=$(grep -m1 -o 'name="[A-Za-z0-9_]*" value="[A-Za-z0-9]*"' "$ACTION_HTML" || true)
-  ac_name=$(printf '%s' "$ac_line" | sed -E 's/name="([A-Za-z0-9_]*)" value="([A-Za-z0-9]*)"/\1/')
-  ac_val=$(printf '%s' "$ac_line" | sed -E 's/name="([A-Za-z0-9_]*)" value="([A-Za-z0-9]*)"/\2/')
+  # CSRF regenerates on POST — parse the token from the verify form
+  # rendered by handle(), not the earlier show page.
+  ac_line=$(grep -m1 -o 'name="csrf_token" value="[A-Za-z0-9]*"' "$VERIFY_HTML" || true)
+  ac_name=$(printf '%s' "$ac_line" | sed -E 's/name="([^"]*)" value="([^"]*)"/\1/')
+  ac_val=$(printf '%s' "$ac_line" | sed -E 's/name="([^"]*)" value="([^"]*)"/\2/')
   if [ -z "$ac_name" ] || [ -z "$ac_val" ]; then
-    echo "ERROR: unable to parse auth-action CSRF token" >&2
+    echo "ERROR: unable to parse verify-form CSRF token" >&2
     return 1
   fi
 
