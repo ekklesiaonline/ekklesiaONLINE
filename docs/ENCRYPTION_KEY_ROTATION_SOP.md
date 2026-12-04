@@ -149,8 +149,26 @@ remain decryptable under the exposed key once the procedure completes.**
 4. **Verify zero old-key residue:** re-run `encryption:rotate` (idempotent)
    → 0 rows changed; `encryption:field-check` → all `DECRYPT_OK`/`MATCH`.
 5. **Remove the exposed key** from `encryption.previousKeys` only after
-   step 4 passes. This is the step that actually retires the exposed key.
-6. **Record the exposure window** (first suspected exposure → step-5
+   step 4 passes. This is the step that actually retires the exposed key
+   **for live data** — see step 6 for retained backups.
+6. **Backup blast radius — do not skip:** `build/backup_database.sh`
+   retains dumps for `backup.retentionDays` (default 30). Every dump
+   predating the rotation still contains old-key ciphertext — anyone
+   holding the exposed key + such a dump decrypts those records
+   **after** step 5. On confirmed exposure:
+   - Enumerate retained dumps (`ls -la` the backup dir; check whether
+     any are synced off-host — B2 or otherwise — and treat those copies
+     identically).
+   - **Purge all pre-rotation dumps** (`find <backup_dir> -name
+     '*_<rotation-date>*.sql.gz'` … safer: delete every dump older than
+     the rotation timestamp) unless Security explicitly accepts the
+     retention window as residual risk.
+   - Record in the incident record: which backup artifacts were purged,
+     which (if any) were retained and why, and their exposure status.
+   - Note: data already copied off-host **cannot** be un-leaked — old
+     backups are permanently compromised-material; the incident record
+     must say so for impact assessment.
+7. **Record the exposure window** (first suspected exposure → step-5
    completion) in the incident record; ciphertext written before the
    window must be treated as compromised-material for impact assessment.
 
@@ -228,6 +246,7 @@ UI round-trip:        pass/fail
 Login smoke:          pass/fail
 New-write ciphertext: verified under new key?  yes/no/how
 Lazy window status:   open (previousKeys=<old>) | closed (old key removed)
+Pre-rotation backups: purged <n> | retained <n> (reason) | off-host copies: yes/no
 Re-encrypt pass:      n/a | rows updated per table
 Rollback tested:      yes/no — outcome
 Issues found:
