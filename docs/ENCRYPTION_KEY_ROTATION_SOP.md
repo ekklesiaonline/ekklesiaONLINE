@@ -121,10 +121,15 @@ remain decryptable under the exposed key once the procedure completes.**
   `encryption:rotate` cannot rewrite what it cannot read. Then restore
   data, run Procedure A's reload + validation (steps 3–4), and continue
   at step 2 below. Remove the exposed key from the clean `.env` only
-  after step 4 verifies re-encryption is complete. Treat **all** `.env`
-  secrets as exposed (DB password, Gmail OAuth, SMTP creds) — they
-  rotate per-service, outside this SOP's scope, but must be scheduled
-  in the same incident.
+  after step 4 verifies re-encryption is complete.
+- **Credential revocation is part of containment, not a follow-up:**
+  the stolen `.env` also contains the **database password** — if the
+  recovery reuses the same DB account, the attacker keeps data access
+  even after the host is clean. Before the restored app goes live:
+  change the DB user's password and put the **new** credentials in the
+  clean `.env` (never restore the old ones). Same for every other
+  `.env` secret (Gmail OAuth, SMTP creds): rotate them in the same
+  incident — they are out of this SOP's scope but not optional.
 
 1. **Rotate** per Procedure A steps 1–4 (new `encryption.key`,
    exposed key into `previousKeys`). On the host-compromise path this
