@@ -21,9 +21,25 @@ Field-check results (post-recovery verification):
   encryption:rotate --dry-run:        6 encrypted values, 3 would-rewrite, 0 decrypt-fail
   encryption:rehash-indexes --dry-run: 7 rows, 0 decrypt-fail, indexes unchanged
 
-UI round-trip:        PENDING — §6 browser checks not yet executed at draft time
-Login smoke:          PENDING
-New-write ciphertext: PENDING (depends on profile round-trip)
+UI round-trip:        PASS — person 225 + profile 225 saved via UI at
+                      2026-12-04 23:19:47 UTC (post-rotation; coincides with
+                      sysadm last_active). All 5 encrypted fields
+                      (person.email/phone, profile.phone/address/address_line_2)
+                      show NEW ciphertext vs the pre-swap DB dump and decrypt
+                      DECRYPT_OK + hash MATCH — write path exercised end-to-end.
+Login smoke:          PASS — auth_logins success=1 rows post-rotation:
+                      sysadm 23:17:16 UTC, dradmin 23:20:28 UTC; users.last_active
+                      advancing through 23:24:55 UTC.
+Donation read:        N/A — `donation` table has 0 rows on prod; no donation
+                      data exists to exercise. Decrypt path is shared
+                      DataEncryption::decrypt (proven on person/profile/parish
+                      surfaces); surface covered by rotate dry-run map.
+New-write ciphertext: YES — verified under new key. encrypt() calls
+                      service('encrypter') which uses encryption.key only
+                      (previousKeys is decrypt-fallback inside the CI4
+                      Encrypter);
+                      ciphertext diff vs pre-swap dump confirms post-swap
+                      writes produced new-key envelopes.
 
 Lazy window status:   OPEN — previousKeys holds old key sha256:5546748ee5fd
                       (accepted steady state per SOP §3 step 5; encryption:rotate
@@ -61,5 +77,7 @@ Sign-off:  Security ___   Ops ___   Date ___
 - `writable/logs/encryption_audit.state` seeded (epoch 1796405783); daily
   `encryption:audit --email` cron installed for 06:15 server-local.
 - `security.alertEmail = no-replay@ekklessia.online` configured in prod `.env`.
-- Outstanding before gate #5 can close: §6 UI checks (profile round-trip,
-  login smoke, donation read), Security + Ops sign-off above.
+- §6 validation complete: UI round-trip PASS (ciphertext diff vs pre-swap
+  dump), login smoke PASS (post-rotation auth_logins), donation read N/A
+  (empty table on prod).
+- Outstanding before gate #5 can close: Security + Ops sign-off above.
