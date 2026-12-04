@@ -45,13 +45,13 @@ class DataEncryption
 
         $payload = substr($value, strlen(self::PREFIX));
         if ($payload === '') {
-            log_message('error', 'Failed to decrypt protected field: empty envelope payload');
+            self::reportDecryptFailure('empty envelope payload');
             return null;
         }
 
         $decoded = base64_decode($payload, true);
         if ($decoded === false) {
-            log_message('error', 'Failed to decrypt protected field: invalid base64 envelope payload');
+            self::reportDecryptFailure('invalid base64 envelope payload');
             return null;
         }
 
@@ -59,8 +59,27 @@ class DataEncryption
             $plain = service('encrypter')->decrypt($decoded);
             return is_string($plain) ? $plain : null;
         } catch (Throwable $e) {
-            log_message('error', 'Failed to decrypt protected field: {message}', ['message' => $e->getMessage()]);
+            self::reportDecryptFailure($e->getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Emit a MONITOR event for every decrypt failure (gate #10 signal S1)
+     * alongside the legacy log line (signal S2 backstop). Field/table
+     * context is not knowable at this layer — identifiers only, never
+     * ciphertext or plaintext.
+     */
+    private static function reportDecryptFailure(string $detail): void
+    {
+        log_message('error', 'Failed to decrypt protected field: {message}', ['message' => $detail]);
+
+        try {
+            service('monitoring')->log('encryption.decrypt_failure', [
+                'reason' => $detail,
+            ], 'error');
+        } catch (Throwable) {
+            // Monitoring must never break the fail-closed decrypt path.
         }
     }
 
