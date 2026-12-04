@@ -114,16 +114,25 @@ remain decryptable under the exposed key once the procedure completes.**
   host access reads the *new* `.env` just as easily — rotation there
   protects nothing, including new writes. Contain first: revoke SSH
   keys + cPanel users, enable maintenance mode, and either rebuild the
-  account or migrate to clean hosting; write the new `.env` only on the
-  contained/clean environment, then restore data and proceed at step 2.
-  Treat **all** `.env` secrets as exposed (DB password, Gmail OAuth,
-  SMTP creds) — they rotate per-service, outside this SOP's scope, but
-  must be scheduled in the same incident.
+  account or migrate to clean hosting. On the **clean environment**,
+  configure `.env` with the fresh `encryption.key` **and** the exposed
+  key in `encryption.previousKeys` **before restoring the database** —
+  restored ciphertext still needs the old key to decrypt, and
+  `encryption:rotate` cannot rewrite what it cannot read. Then restore
+  data, run Procedure A's reload + validation (steps 3–4), and continue
+  at step 2 below. Remove the exposed key from the clean `.env` only
+  after step 4 verifies re-encryption is complete. Treat **all** `.env`
+  secrets as exposed (DB password, Gmail OAuth, SMTP creds) — they
+  rotate per-service, outside this SOP's scope, but must be scheduled
+  in the same incident.
 
 1. **Rotate** per Procedure A steps 1–4 (new `encryption.key`,
-   exposed key into `previousKeys`). New writes are safe immediately
-   **only if step 0 confirmed the host is contained** — on a live
-   compromised host the new key is exposed the moment it is written.
+   exposed key into `previousKeys`). On the host-compromise path this
+   configuration was already written in step 0 before the restore —
+   steps 3–4 (reload + validation) are re-run post-restore. New writes
+   are safe immediately **only if step 0 confirmed the host is
+   contained** — on a live compromised host the new key is exposed the
+   moment it is written.
 2. **Assess blast radius:** count rows still holding old-key ciphertext —
    every `enc:v1:`/raw-encrypter surface in §1 not yet rewritten. The
    exposure window ends only when this count reaches zero.
