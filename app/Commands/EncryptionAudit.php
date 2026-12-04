@@ -23,7 +23,7 @@ class EncryptionAudit extends BaseCommand
     protected $description = 'Audit trailing logs for decryption failures; optionally email ops digest.';
     protected $usage       = 'encryption:audit [--days=N] [--email] [--to=addr]';
     protected $options     = [
-        '--days'  => 'Calendar days back to scan, including today (default 1 = today + yesterday)',
+        '--days'  => 'Rolling window in days (default 1 = trailing 24h)',
         '--email' => 'Email the digest to the ops alert address',
         '--to'    => 'Override recipient address',
     ];
@@ -59,11 +59,12 @@ class EncryptionAudit extends BaseCommand
             'files'    => [],
         ];
 
-        // Date-only boundary: keep today plus the N prior calendar days.
-        // Comparing file dates (midnight) against a wall-clock-shifted
-        // threshold would drop the file covering the previous evening and
-        // never rescan it — failures would fall between cron runs.
-        $cutoff = strtotime(date('Y-m-d')) - ($days * 86400);
+        // Rolling window: now minus N days. File dates are midnight-pinned,
+        // so a file is a candidate when its day could still contain in-window
+        // lines (file_date + 1 day > cutoff); individual lines are then
+        // filtered by their own timestamps inside scanFile.
+        $cutoffTs = time() - ($days * 86400);
+        $minFile  = $cutoffTs - 86400;
 
         $pattern = '/^(monitoring|log)-(\d{4}-\d{2}-\d{2})\.log$/';
         $monitorFiles = [];
@@ -72,7 +73,7 @@ class EncryptionAudit extends BaseCommand
             if (! preg_match($pattern, basename($file), $m)) {
                 continue;
             }
-            if (strtotime($m[2]) < $cutoff) {
+            if (strtotime($m[2]) < $minFile) {
                 continue;
             }
             str_starts_with(basename($file), 'monitoring-') ? $monitorFiles[] = $file : $logFiles[] = $file;
@@ -85,16 +86,16 @@ class EncryptionAudit extends BaseCommand
         $results['files']   = array_merge($monitorFiles, $logFiles);
 
         foreach ($monitorFiles as $file) {
-            $this->scanFile($file, substr(basename($file), 11, 10), $results, true, true);
+            $this->scanFile($file, substr(basename($file), 11, 10), $results, true, true, $cutoffTs);
         }
         foreach ($logFiles as $file) {
-            $this->scanFile($file, substr(basename($file), 4, 10), $results, false, ! $s1FromMonitorFiles);
+            $this->scanFile($file, substr(basename($file), 4, 10), $results, false, ! $s1FromMonitorFiles, $cutoffTs);
         }
 
         return $results;
     }
 
-    private function scanFile(string $file, string $date, array &$results, bool $isMonitor, bool $countMonitorLines): void
+    private function scanFile(string $file, string $date, array &$results, bool $isMonitor, bool $countMonitorLines, int $cutoffTs): void
     {
         $handle = @fopen($file, 'r');
         if ($handle === false) {
@@ -118,7 +119,15 @@ class EncryptionAudit extends BaseCommand
                 continue;
             }
 
-            $ts = $this->extractTimestamp($line, $date);
+            // Rolling-window filter: a candidate file can span the cutoff,
+            // so each line counts only if its own timestamp is in-window.
+            // Lines without a parseable timestamp are kept (cannot disprove
+            // they are in-window) — both producers always stamp their lines.
+            $tsRaw = $this->extractTimestamp($line);
+            if ($tsRaw !== null && strtotime($tsRaw) < $cutoffTs) {
+                continue;
+            }
+            $ts = $tsRaw !== null ? date('Y-m-d H:i:s', strtotime($tsRaw)) : null;
 
             if (! isset($results['by_day'][$date])) {
                 $results['by_day'][$date] = ['s1' => 0, 's2' => 0, 'first' => null, 'last' => null];
@@ -146,7 +155,7 @@ class EncryptionAudit extends BaseCommand
         fclose($handle);
     }
 
-    private function extractTimestamp(string $line, string $fallbackDate): ?string
+    private function extractTimestamp(string $line): ?string
     {
         // MONITOR JSON lines carry ISO "ts"; CI4 log lines carry
         // "LEVEL - YYYY-MM-DD HH:MM:SS -->".
@@ -157,12 +166,12 @@ class EncryptionAudit extends BaseCommand
             return $m[0];
         }
 
-        return $fallbackDate . ' 00:00:00';
+        return null;
     }
 
     private function printReport(array $results, int $days): void
     {
-        CLI::write("Encryption audit — trailing {$days} day(s)", 'cyan');
+        CLI::write("Encryption audit — trailing {$days} day(s) (rolling)", 'cyan');
         if ($results['files'] === []) {
             CLI::write('No log files in window.');
             return;
