@@ -14,7 +14,7 @@ use CodeIgniter\CLI\CLI;
  *
  * Two modes:
  *  - Scheduled (no --days): resumes from the last covered timestamp in
- *    writable/encryption_audit.state, so consecutive cron runs tile the
+ *    writable/logs/encryption_audit.state, so consecutive cron runs tile the
  *    timeline exactly — no gaps from DST fall-back, cron drift, or
  *    downtime, and no duplicate reports. First run (or missing/corrupt/
  *    future state) falls back to a trailing 24h window.
