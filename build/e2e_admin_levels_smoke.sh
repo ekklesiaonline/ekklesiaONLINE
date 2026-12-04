@@ -99,9 +99,12 @@ complete_login_action() {
     return 1
   fi
 
+  # Keep the live code out of process arguments (visible via ps) — pass
+  # it to curl through a file inside the 0700 mktemp dir instead.
+  printf '%s' "$code" > "$TMP_DIR/twofa_code"
   curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -i -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/auth/a/verify" \
-    --data-urlencode "token=$code" \
+    --data-urlencode "token@$TMP_DIR/twofa_code" \
     --data-urlencode "$ac_name=$ac_val" > "$TMP_DIR/action-resp.txt"
 
   # Success redirects (303) to the post-login target; a wrong/expired code
