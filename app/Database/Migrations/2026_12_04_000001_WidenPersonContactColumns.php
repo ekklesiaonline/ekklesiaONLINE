@@ -38,26 +38,9 @@ class WidenPersonContactColumns extends Migration
 
     public function down()
     {
-        $changes = [];
-
-        if ($this->db->fieldExists('phone', 'person')) {
-            $changes['phone'] = [
-                'type'       => 'VARCHAR',
-                'constraint' => 50,
-                'null'       => true,
-            ];
-        }
-
-        if ($this->db->fieldExists('email', 'person')) {
-            $changes['email'] = [
-                'type'       => 'VARCHAR',
-                'constraint' => 255,
-                'null'       => true,
-            ];
-        }
-
-        if ($changes !== []) {
-            $this->forge->modifyColumn('person', $changes);
-        }
+        // Forward-only: narrowing these columns would silently truncate
+        // enc:v1: ciphertexts on non-strict MySQL (or fail outright on
+        // strict mode), permanently corrupting contact data. The wider
+        // columns remain compatible with the previous application code.
     }
 }
