@@ -47,6 +47,7 @@ after sign-off; verify the first run of each job in its log.
 */15 * * * * cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark events:publish-due >> writable/logs/events_publish_cron.log 2>&1
 */30 * * * * cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark sms:process >> writable/logs/sms_process_cron.log 2>&1
 15 * * * *   PHP_BIN=/opt/cpanel/ea-php85/root/usr/bin/php bash /path/to/ekklesiaONLINE/build/clergy_reconcile_grants_cron.sh
+15 6 * * *   cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark encryption:audit --days 1 --email >> writable/logs/encryption_audit_cron.log 2>&1
 ```
 
 ## Job matrix
@@ -65,6 +66,7 @@ after sign-off; verify the first run of each job in its log.
 | Event publishing | `events:publish-due` | Every 15 min | `publish_at` is datetime; ≤15 min publish delay for scheduled announcements | `events_publish_cron.log` |
 | SMS queue | `sms:process` | Every 30 min | Drains `sms_queue`; cheap poll covering SMS enqueued by any feature | `sms_process_cron.log` |
 | Clergy grant reconcile | `clergy:reconcile-grants --apply` (wrapper) | Hourly at :15 | Documented hourly-or-daily in `ORDINARY_AUTHORIZATION.md`; keeps revoked/expired grants from conferring permissions | `clergy_reconcile_grants_cron.log` |
+| Encryption audit | `encryption:audit --days 1 --email` | Daily 06:15 | D3 gate #10 (T3): scans trailing-24h logs for decrypt failures (S1 MONITOR + S2 legacy), emails ops digest on findings; recipient via `--to`, `security.alertEmail` env, or `security.alert_email` system setting | `encryption_audit_cron.log` |
 
 **Owner:** the cPanel/SSH service account that owns the deployed files
 (same account that ran B1 migrations and B2 backup drills).

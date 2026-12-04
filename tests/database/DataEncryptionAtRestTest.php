@@ -137,6 +137,35 @@ final class DataEncryptionAtRestTest extends CIUnitTestCase
         $this->assertNull(DataEncryption::decrypt($tampered));
     }
 
+    public function testDecryptFailureEmitsMonitoringEvent(): void
+    {
+        $events = [];
+        $monitoring = new class($events) {
+            public array $events = [];
+            public function __construct(array &$events)
+            {
+                $this->events = &$events;
+            }
+            public function log(string $event, array $payload = [], string $level = 'info'): void
+            {
+                $this->events[] = [$event, $payload, $level];
+            }
+        };
+        Services::injectMock('monitoring', $monitoring);
+
+        $cipher = DataEncryption::encrypt('sensitive-value');
+        $this->assertNotNull($cipher);
+        $payload  = substr($cipher, 7);
+        $tampered = 'enc:v1:' . ($payload[0] === 'A' ? 'B' : 'A') . substr($payload, 1);
+
+        $this->assertNull(DataEncryption::decrypt($tampered));
+
+        $this->assertCount(1, $events);
+        $this->assertSame('encryption.decrypt_failure', $events[0][0]);
+        $this->assertSame('error', $events[0][2]);
+        $this->assertArrayHasKey('reason', $events[0][1]);
+    }
+
     public function testTruncatedCiphertextFailsClosedToNull(): void
     {
         $cipher = DataEncryption::encrypt('(809) 555-0000');
