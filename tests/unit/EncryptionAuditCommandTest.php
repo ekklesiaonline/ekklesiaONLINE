@@ -10,17 +10,25 @@ use CodeIgniter\Test\CIUnitTestCase;
 final class EncryptionAuditCommandTest extends CIUnitTestCase
 {
     private string $stateFile;
+    private ?string $stateBackup = null;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->stateFile = WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . 'encryption_audit.state';
+        // Preserve any real checkpoint — WRITEPATH is shared with spark.
+        $this->stateBackup = is_file($this->stateFile)
+            ? (string) file_get_contents($this->stateFile)
+            : null;
         @unlink($this->stateFile);
     }
 
     protected function tearDown(): void
     {
         @unlink($this->stateFile);
+        if ($this->stateBackup !== null) {
+            file_put_contents($this->stateFile, $this->stateBackup, LOCK_EX);
+        }
         parent::tearDown();
     }
 
