@@ -51,7 +51,7 @@ login_as() {
 
 # Completes a pending Shield auth action (email-2FA code challenge).
 # Requires TWO_FACTOR_CODE_CMD: any command that prints the pending code,
-# e.g. HOSTGATOR_SSH=user@host sh build/e2e_fetch_login_2fa.sh
+# e.g. HOSTGATOR_SSH=user@host bash build/e2e_fetch_login_2fa.sh
 complete_login_action() {
   email="$1"
   : "${TWO_FACTOR_CODE_CMD:?Set TWO_FACTOR_CODE_CMD to a command that prints the pending email-2FA code}"
