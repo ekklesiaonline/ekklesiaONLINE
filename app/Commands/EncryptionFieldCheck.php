@@ -18,11 +18,16 @@ class EncryptionFieldCheck extends BaseCommand
         'columns' => 'Comma-separated column names',
     ];
 
+    private const INDEXED_CONTACTS = [
+        'phone' => 'phoneIndex',
+        'email' => 'emailIndex',
+    ];
+
     public function run(array $params)
     {
         $table   = (string) ($params[0] ?? '');
         $id      = (int) ($params[1] ?? 0);
-        $columns = array_values(array_filter(array_map('trim', explode(',', (string) ($params[2] ?? '')))));
+        $columns = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) ($params[2] ?? ''))))));
 
         if ($table === '' || $id <= 0 || $columns === []) {
             CLI::error('Usage: ' . $this->usage);
@@ -37,9 +42,27 @@ class EncryptionFieldCheck extends BaseCommand
             return EXIT_ERROR;
         }
 
+        // A requested *_hash index is only meaningful alongside its contact
+        // column — pull the contact in so the comparison can actually run.
+        foreach ($columns as $col) {
+            if (! str_ends_with($col, '_hash')) {
+                continue;
+            }
+            $base = substr($col, 0, -5);
+            if (! isset(self::INDEXED_CONTACTS[$base])) {
+                continue;
+            }
+            if (! array_key_exists($base, $row)) {
+                CLI::error("Cannot verify {$col}: contact column '{$base}' does not exist on {$table}.");
+                return EXIT_ERROR;
+            }
+            if (! in_array($base, $columns, true)) {
+                $columns[] = $base;
+            }
+        }
+
         $failures    = 0;
-        $plainPhones = [];
-        $plainEmails = [];
+        $plainValues = [];
 
         foreach ($columns as $col) {
             if (! array_key_exists($col, $row)) {
@@ -72,39 +95,54 @@ class EncryptionFieldCheck extends BaseCommand
             }
 
             CLI::write("  {$col}: DECRYPT_OK plain_len=" . strlen($plain) . ' stored_len=' . strlen($val), 'green');
-            if (str_contains($col, 'phone')) {
-                $plainPhones[$col] = $plain;
-            } elseif (str_contains($col, 'email')) {
-                $plainEmails[$col] = $plain;
+            if (isset(self::INDEXED_CONTACTS[$col])) {
+                $plainValues[$col] = $plain;
             }
         }
 
-        foreach ($plainPhones as $col => $plain) {
-            $hashCol = $col . '_hash';
-            if (! isset($row[$hashCol]) || $row[$hashCol] === null || $row[$hashCol] === '') {
-                continue;
-            }
-            $calc  = DataEncryption::phoneIndex($plain);
-            $match = is_string($calc) && hash_equals((string) $row[$hashCol], $calc);
-            CLI::write("  {$hashCol} == phoneIndex({$col}): " . ($match ? 'MATCH' : 'MISMATCH'), $match ? 'green' : 'red');
-            if (! $match) {
-                $failures++;
-            }
-        }
-
-        foreach ($plainEmails as $col => $plain) {
-            $hashCol = $col . '_hash';
-            if (! isset($row[$hashCol]) || $row[$hashCol] === null || $row[$hashCol] === '') {
-                continue;
-            }
-            $calc  = DataEncryption::emailIndex($plain);
-            $match = is_string($calc) && hash_equals((string) $row[$hashCol], $calc);
-            CLI::write("  {$hashCol} == emailIndex({$col}): " . ($match ? 'MATCH' : 'MISMATCH'), $match ? 'green' : 'red');
-            if (! $match) {
-                $failures++;
-            }
+        foreach ($plainValues as $col => $plain) {
+            $failures += $this->verifyBlindIndex($row, $col, $plain);
         }
 
         return $failures > 0 ? EXIT_ERROR : EXIT_SUCCESS;
+    }
+
+    /**
+     * Compare a decrypted contact value against its stored blind index.
+     * Missing/empty/mismatched indexes count as failures; contacts with no
+     * index column on the table are reported but not failed (by design).
+     */
+    private function verifyBlindIndex(array $row, string $col, string $plain): int
+    {
+        $hashCol  = $col . '_hash';
+        $indexFor = self::INDEXED_CONTACTS[$col];
+
+        if (! array_key_exists($hashCol, $row)) {
+            CLI::write("  {$hashCol}: no index column on this table — skipped", 'light_gray');
+            return 0;
+        }
+
+        $stored = $row[$hashCol];
+        $stored = $stored === null ? null : (string) $stored;
+        $calc   = DataEncryption::{$indexFor}($plain);
+
+        if ($calc === null) {
+            if ($stored === null || $stored === '') {
+                CLI::write("  {$hashCol}: consistently empty (plaintext yields no index)", 'light_gray');
+                return 0;
+            }
+            CLI::write("  {$hashCol}: MISMATCH — stored index exists but plaintext yields none", 'red');
+            return 1;
+        }
+
+        if ($stored === null || $stored === '') {
+            CLI::write("  {$hashCol}: MISSING — contact decrypts but blind index is empty", 'red');
+            return 1;
+        }
+
+        $match = hash_equals($stored, $calc);
+        CLI::write("  {$hashCol} == {$indexFor}({$col}): " . ($match ? 'MATCH' : 'MISMATCH'), $match ? 'green' : 'red');
+
+        return $match ? 0 : 1;
     }
 }
