@@ -123,6 +123,115 @@ final class DataEncryptionAtRestTest extends CIUnitTestCase
         $this->assertSame('Exact.Lookup@Example.org', $found['email']);
     }
 
+    public function testCorruptCiphertextFailsClosedToNull(): void
+    {
+        $cipher = DataEncryption::encrypt('sensitive-value');
+        $this->assertNotNull($cipher);
+        $this->assertStringStartsWith('enc:v1:', $cipher);
+
+        // Flip one character inside the base64 payload — the HMAC
+        // authentication tag must reject the tampered ciphertext.
+        $payload  = substr($cipher, 7);
+        $tampered = 'enc:v1:' . ($payload[0] === 'A' ? 'B' : 'A') . substr($payload, 1);
+
+        $this->assertNull(DataEncryption::decrypt($tampered));
+    }
+
+    public function testTruncatedCiphertextFailsClosedToNull(): void
+    {
+        $cipher = DataEncryption::encrypt('(809) 555-0000');
+        $this->assertNotNull($cipher);
+
+        // Simulates the VARCHAR(50) truncation class of bug: ciphertext
+        // clipped mid-payload can never satisfy the auth tag.
+        $this->assertNull(DataEncryption::decrypt(substr($cipher, 0, 50)));
+    }
+
+    public function testMalformedEnvelopesAreHandledSafely(): void
+    {
+        $this->assertNull(DataEncryption::decrypt(null));
+        $this->assertSame('', DataEncryption::decrypt(''));
+        $this->assertNull(DataEncryption::decrypt('enc:v1:'));
+        $this->assertNull(DataEncryption::decrypt('enc:v1:' . str_repeat('!', 20)));
+
+        // Legacy plaintext without the prefix passes through unchanged.
+        $this->assertSame('legacy-plaintext', DataEncryption::decrypt('legacy-plaintext'));
+    }
+
+    public function testModelReturnsNullForCorruptContactField(): void
+    {
+        $personModel = model(PersonModel::class);
+        $personId = (int) $personModel->insert([
+            'first_name' => 'Corrupt',
+            'last_name' => 'Field',
+            'phone' => '(809) 555-0199',
+        ], true);
+        $this->assertGreaterThan(0, $personId);
+
+        // Simulate on-disk corruption (truncated write) — the model must
+        // fail closed: null field, no exception, no partial plaintext.
+        $stored = (string) $this->db->table('person')->where('id', $personId)->get()->getRow('phone');
+        $this->db->table('person')->where('id', $personId)->update(['phone' => substr($stored, 0, 50)]);
+
+        $row = $personModel->find($personId);
+        $this->assertIsArray($row);
+        $this->assertNull($row['phone']);
+    }
+
+    public function testMissingBlindIndexKeyFailsClosed(): void
+    {
+        putenv('encryption.key=');
+        putenv('encryption.blindIndexKey=');
+        $_ENV['encryption.key'] = '';
+        $_ENV['encryption.blindIndexKey'] = '';
+        $_SERVER['encryption.key'] = '';
+        $_SERVER['encryption.blindIndexKey'] = '';
+        Services::reset(true);
+
+        $this->expectException(\RuntimeException::class);
+        DataEncryption::blindIndex('anything');
+    }
+
+    public function testPreviousKeysFallbackSupportsKeyRotation(): void
+    {
+        $keyA = 'hex2bin:' . str_repeat('a1', 32);
+        $keyB = 'hex2bin:' . str_repeat('b2', 32);
+        $blind = 'test-blind-index-key-for-integration-tests-123';
+
+        // Phase 1: encrypt under key A.
+        putenv('encryption.key=' . $keyA);
+        putenv('encryption.blindIndexKey=' . $blind);
+        putenv('encryption.previousKeys=');
+        $_ENV['encryption.key'] = $keyA;
+        $_ENV['encryption.blindIndexKey'] = $blind;
+        $_ENV['encryption.previousKeys'] = '';
+        $_SERVER['encryption.key'] = $keyA;
+        $_SERVER['encryption.blindIndexKey'] = $blind;
+        $_SERVER['encryption.previousKeys'] = '';
+        Services::reset(true);
+
+        $cipherUnderA = DataEncryption::encrypt('rotate-me');
+        $this->assertNotNull($cipherUnderA);
+
+        // Phase 2: rotate — key B becomes current, key A demoted to previousKeys.
+        putenv('encryption.key=' . $keyB);
+        putenv('encryption.previousKeys=' . $keyA);
+        $_ENV['encryption.key'] = $keyB;
+        $_ENV['encryption.previousKeys'] = $keyA;
+        $_SERVER['encryption.key'] = $keyB;
+        $_SERVER['encryption.previousKeys'] = $keyA;
+        Services::reset(true);
+
+        // Old ciphertext still decrypts via the previousKeys fallback.
+        $this->assertSame('rotate-me', DataEncryption::decrypt($cipherUnderA));
+
+        // New writes use key B — different ciphertext, still decrypts.
+        $cipherUnderB = DataEncryption::encrypt('rotate-me');
+        $this->assertNotNull($cipherUnderB);
+        $this->assertNotSame($cipherUnderA, $cipherUnderB);
+        $this->assertSame('rotate-me', DataEncryption::decrypt($cipherUnderB));
+    }
+
     private function configureEncryptionKeys(): void
     {
         $key = 'hex2bin:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
