@@ -69,6 +69,19 @@ key; decrypt tries current, then previous keys in order.
    ```
    Leave `encryption.blindIndexKey` **unchanged** — it is independent; rotating
    it is Procedure B only.
+
+   **Gate — verify `.env` before reload.** Both lines must be non-empty:
+   `encryption.key` holds the NEW key and `encryption.previousKeys` holds the
+   OLD key. Check without exposing material:
+   ```bash
+   grep -nE '^encryption\.(key|previousKeys)' .env | sed 's/=.*/= <set>/'
+   # previousKeys must NOT be empty — an empty value orphans every existing
+   # ciphertext and all enc:v1: fields fail closed until it is restored.
+   # (Observed on the 2026-12-04 drill: a swap that dropped previousKeys took
+   # ~20 min to detect; member contact fields rendered blank meanwhile.)
+   ```
+   Also confirm the two values differ — pasting the same key into both is a
+   no-op rotation that looks successful but changes nothing.
 3. **Reload**: `php spark cache:clear` (env is read per request; PHP-FPM/lsapi
    picks up `.env` on next request — no restart needed on this host, but
    verify with a health check).
@@ -225,6 +238,7 @@ indexes are plaintext-keyed HMACs, not ciphertext.
 ## 6. Validation checklist (post-rotation, every procedure)
 
 - [ ] `encryption:field-check` on ≥1 row per encrypted table → all `DECRYPT_OK`, indexes `MATCH`
+- [ ] `encryption.previousKeys` still holds the old key while the lazy window is open (empty/missing = every not-yet-rewritten ciphertext is orphaned)
 - [ ] UI round-trip: edit + save own profile phone/address → re-check → still `DECRYPT_OK`
 - [ ] Login smoke: admin login completes (proves Shield path unaffected)
 - [ ] One donation read (amount decrypts for authorized viewer)
