@@ -7,10 +7,18 @@ use CodeIgniter\CLI\CLI;
 
 /**
  * Daily decrypt-failure audit (docs/ENCRYPTION_DECRYPT_FAILURE_ALERTING.md
- * signals S1/S2). Scans trailing-N days of writable/logs for
- * encryption.decrypt_failure MONITOR events and the legacy
- * "Failed to decrypt protected field" log lines, reports per-day counts,
- * and optionally emails a digest to the ops alias.
+ * signals S1/S2). Scans writable/logs for encryption.decrypt_failure
+ * MONITOR events and the legacy "Failed to decrypt protected field" log
+ * lines, reports per-day counts, and optionally emails a digest to the
+ * ops alias.
+ *
+ * Two modes:
+ *  - Scheduled (no --days): resumes from the last covered timestamp in
+ *    writable/encryption_audit.state, so consecutive cron runs tile the
+ *    timeline exactly — no gaps from DST fall-back, cron drift, or
+ *    downtime, and no duplicate reports. First run (or missing/corrupt/
+ *    future state) falls back to a trailing 24h window.
+ *  - Manual (--days=N): exact rolling N-day window; state untouched.
  *
  * Exits non-zero when any finding exists in the window so cron output
  * reflects alert state. Email bodies carry identifiers only — never
@@ -20,38 +28,85 @@ class EncryptionAudit extends BaseCommand
 {
     protected $group       = 'Maintenance';
     protected $name        = 'encryption:audit';
-    protected $description = 'Audit trailing logs for decryption failures; optionally email ops digest.';
+    protected $description = 'Audit logs for decryption failures; optionally email ops digest.';
     protected $usage       = 'encryption:audit [--days=N] [--email] [--to=addr]';
     protected $options     = [
-        '--days'  => 'Rolling window in days (default 1 = trailing 24h)',
+        '--days'  => 'Manual rolling window in days (omit for scheduled since-last-scan mode)',
         '--email' => 'Email the digest to the ops alert address',
         '--to'    => 'Override recipient address',
     ];
 
-    private const S1_EVENT = 'encryption.decrypt_failure';
-    private const S2_TEXT  = 'Failed to decrypt protected field';
+    private const S1_EVENT  = 'encryption.decrypt_failure';
+    private const S2_TEXT   = 'Failed to decrypt protected field';
+    private const STATE_FILE = 'encryption_audit.state';
 
     public function run(array $params)
     {
-        $days = max(1, (int) (CLI::getOption('days') ?? 1));
-        $send = CLI::getOption('email') !== null;
-        $to   = CLI::getOption('to');
+        $daysOpt   = CLI::getOption('days');
+        $scheduled = $daysOpt === null;
+        $days      = $daysOpt !== null ? max(1, (int) $daysOpt) : 1;
+        $send      = CLI::getOption('email') !== null;
+        $to        = CLI::getOption('to');
 
-        $logDir  = WRITEPATH . 'logs';
-        $results = $this->scanLogs($logDir, $days);
+        $windowStart = $scheduled
+            ? $this->scheduledWindowStart($days)
+            : time() - ($days * 86400);
+        $windowLabel = $scheduled
+            ? 'since ' . date('Y-m-d H:i:s', $windowStart)
+            : "trailing {$days} day(s) (rolling)";
 
-        $this->printReport($results, $days);
+        $results = $this->scanLogs(WRITEPATH . 'logs', $windowStart);
+
+        $this->printReport($results, $windowLabel);
 
         $total = $results['s1_total'] + $results['s2_total'];
 
         if ($send) {
-            $this->sendDigest($results, $days, $total, $to);
+            $this->sendDigest($results, $windowLabel, $total, $to);
+        }
+
+        // Coverage advances even when findings exist or email fails — the
+        // state records what was scanned, not what was alerted. A failed
+        // send remains visible in the cron log for operator follow-up.
+        if ($scheduled) {
+            $this->writeState(time());
         }
 
         return $total > 0 ? EXIT_ERROR : EXIT_SUCCESS;
     }
 
-    private function scanLogs(string $logDir, int $days): array
+    private function stateFile(): string
+    {
+        // Lives beside the logs it describes: writable/logs is gitignored
+        // and — unlike writable/cache — is not wiped by `spark cache:clear`
+        // on deploy. Loss still only falls back to the rolling window.
+        return WRITEPATH . 'logs' . DIRECTORY_SEPARATOR . self::STATE_FILE;
+    }
+
+    private function scheduledWindowStart(int $fallbackDays): int
+    {
+        $now   = time();
+        $state = 0;
+        $file  = $this->stateFile();
+        if (is_file($file)) {
+            $state = (int) trim((string) @file_get_contents($file));
+        }
+
+        // Missing, corrupt, or future state cannot bound the window — fall
+        // back to the rolling default rather than scanning nothing.
+        if ($state <= 0 || $state >= $now) {
+            return $now - ($fallbackDays * 86400);
+        }
+
+        return $state;
+    }
+
+    private function writeState(int $timestamp): void
+    {
+        @file_put_contents($this->stateFile(), (string) $timestamp, LOCK_EX);
+    }
+
+    private function scanLogs(string $logDir, int $windowStartTs): array
     {
         $results = [
             's1_total' => 0, 's2_total' => 0,
@@ -59,12 +114,13 @@ class EncryptionAudit extends BaseCommand
             'files'    => [],
         ];
 
-        // Rolling window: now minus N days. File dates are midnight-pinned,
-        // so a file is a candidate when its day could still contain in-window
-        // lines (file_date + 1 day > cutoff); individual lines are then
+        // Window start is an absolute epoch (rolling cutoff or last-scan
+        // state). File dates are midnight-pinned, so a file is a candidate
+        // when its day could still contain in-window lines
+        // (file_date + 1 day > window start); individual lines are then
         // filtered by their own timestamps inside scanFile.
-        $cutoffTs = time() - ($days * 86400);
-        $minFile  = $cutoffTs - 86400;
+        $cutoffTs = $windowStartTs;
+        $minFile  = $windowStartTs - 86400;
 
         $pattern = '/^(monitoring|log)-(\d{4}-\d{2}-\d{2})\.log$/';
         $monitorFiles = [];
@@ -169,9 +225,9 @@ class EncryptionAudit extends BaseCommand
         return null;
     }
 
-    private function printReport(array $results, int $days): void
+    private function printReport(array $results, string $windowLabel): void
     {
-        CLI::write("Encryption audit — trailing {$days} day(s) (rolling)", 'cyan');
+        CLI::write("Encryption audit — window: {$windowLabel}", 'cyan');
         if ($results['files'] === []) {
             CLI::write('No log files in window.');
             return;
@@ -195,7 +251,7 @@ class EncryptionAudit extends BaseCommand
         CLI::write("TOTAL findings: {$total} (S1={$results['s1_total']}, S2={$results['s2_total']})", $total > 0 ? 'yellow' : 'green');
     }
 
-    private function sendDigest(array $results, int $days, int $total, ?string $toOverride): void
+    private function sendDigest(array $results, string $windowLabel, int $total, ?string $toOverride): void
     {
         $to = $this->resolveRecipient($toOverride);
         if ($to === null) {
@@ -204,7 +260,7 @@ class EncryptionAudit extends BaseCommand
         }
 
         $subject = '[ekklesiaONLINE] ENCRYPTION ALERT: decrypt failures (' . $total . ')';
-        $body    = $this->buildBody($results, $days, $total);
+        $body    = $this->buildBody($results, $windowLabel, $total);
 
         try {
             $mailer = (new \App\Services\EmailScopeService())->systemMailer();
@@ -244,11 +300,11 @@ class EncryptionAudit extends BaseCommand
         return null;
     }
 
-    private function buildBody(array $results, int $days, int $total): string
+    private function buildBody(array $results, string $windowLabel, int $total): string
     {
         $lines = [
             'Signal: decryption failures in application logs',
-            'Window: trailing ' . $days . ' day(s)',
+            'Window: ' . $windowLabel,
             'Total findings: ' . $total . ' (S1 monitor events=' . $results['s1_total'] . ', S2 legacy log lines=' . $results['s2_total'] . ')',
             '',
             'Per-day breakdown:',
