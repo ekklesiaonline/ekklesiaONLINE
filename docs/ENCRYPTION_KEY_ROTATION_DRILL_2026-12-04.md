@@ -67,7 +67,7 @@ Issues found:
      hashing .env values — single-quoted hex2bin values initially produced a
      bogus empty-sha fingerprint during validation.
 
-Sign-off:  Security ___   Ops ___   Date ___
+Sign-off:  Security Guelmy   Ops Guelmy   Date 04/12/2026
 ```
 
 ## Post-drill state
