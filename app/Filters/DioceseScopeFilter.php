@@ -40,7 +40,9 @@ class DioceseScopeFilter implements FilterInterface
                 'DIOCESAN_SCOPE_UNRESOLVED',
                 ['filter' => self::class, 'scope' => 'diocese']
             );
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'scope_unresolved', static function (): void {
+                auth()->logout();
+            });
 
             return redirect()->to('/login')->with('error', 'Unable to resolve your diocesan scope. Please contact support.');
         }

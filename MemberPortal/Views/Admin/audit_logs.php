@@ -321,12 +321,16 @@ $auditFiltersActive = ((int) ($filter_parish_id ?? 0) > 0)
                                 </td>
                                 <td>
                                     <?php $actionFormatted = $row['action_formatted'] ?? []; ?>
-                                    <?php if (!empty($actionFormatted)): ?>
-                                        <span class="badge bg-<?= esc($actionFormatted['badge_class'] ?? 'secondary') ?> me-1">
+                                    <?php if (!empty($actionFormatted) && ($actionFormatted['label'] ?? '') !== ''): ?>
+                                        <?php
+                                        $badgeClass = $actionFormatted['badge_class'] ?? 'secondary';
+                                        $actionDetail = trim(($actionFormatted['entity'] ?? '') . ' ' . ($actionFormatted['action'] ?? ''));
+                                        ?>
+                                        <span class="badge border border-<?= esc($badgeClass) ?> text-<?= esc($badgeClass) ?> fw-normal me-1">
                                             <?= esc($actionFormatted['scope'] ?? '') ?>
                                         </span>
                                         <i class="bi bi-<?= esc($actionFormatted['icon'] ?? 'activity') ?> me-1" aria-hidden="true"></i>
-                                        <?= esc($actionFormatted['entity'] ?? '') ?> <?= esc($actionFormatted['action'] ?? '') ?>
+                                        <?= esc($actionDetail) ?>
                                     <?php else: ?>
                                         <code><?= esc((string) ($row['action'] ?? '')) ?></code>
                                     <?php endif; ?>

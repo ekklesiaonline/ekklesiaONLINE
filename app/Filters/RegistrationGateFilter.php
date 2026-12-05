@@ -38,7 +38,9 @@ class RegistrationGateFilter implements FilterInterface
         $user = auth()->user();
         if ($user !== null && isset($user->active) && $user->active === false) {
             $userId = (int) auth()->id();
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'account_inactive', static function (): void {
+                auth()->logout();
+            });
             session()->destroy();
 
             service('audit')->log('auth.blocked.inactive', [
@@ -71,7 +73,9 @@ class RegistrationGateFilter implements FilterInterface
 
         if (in_array($status, ['dismissed', 'banned'], true)) {
             $userId = (int) auth()->id();
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'registration_' . $status, static function (): void {
+                auth()->logout();
+            });
             session()->destroy();
 
             service('audit')->log('auth.blocked.onboarding', [

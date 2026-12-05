@@ -300,9 +300,11 @@ Events::on('logout', static function (User $user): void {
     // Drop the tracked session row for this login. The trusted-device cookie
     // is intentionally left alone — "forget this device" is a separate action.
     $sessionToken = (string) (session()->get('ekklesia_session_token') ?? '');
+    $sessionTracked = false;
     if ($sessionToken !== '') {
         try {
             model('UserSessionModel')->removeByToken($sessionToken);
+            $sessionTracked = true;
         } catch (\Throwable $e) {
             log_message('warning', 'Failed to remove tracked session on logout: {error}', ['error' => $e->getMessage()]);
         }
@@ -311,9 +313,41 @@ Events::on('logout', static function (User $user): void {
     session()->remove('user_locale');
 
     try {
-        service('audit')->log('auth.logout', [
+        $serverContext = \App\Services\AuditService::consumeLogoutContext();
+        $action = 'auth.logout';
+        $logoutType = 'unclassified';
+        $reason = 'unclassified';
+
+        if ($serverContext !== null && in_array($serverContext['type'], ['forced', 'timeout', 'manual'], true)) {
+            $logoutType = $serverContext['type'];
+            $action = 'auth.logout.' . $logoutType;
+            $reason = ($serverContext['detail'] !== null && $serverContext['detail'] !== '')
+                ? $serverContext['detail']
+                : $logoutType;
+        } else {
+            $request = service('request');
+            if ($request instanceof \CodeIgniter\HTTP\IncomingRequest) {
+                $path = trim((string) $request->getUri()->getPath(), '/');
+                if (preg_match('#(?:^|/)logout$#i', $path) === 1) {
+                    $rawReason = strtolower(trim((string) ($request->getGet('reason') ?? '')));
+                    $logoutType = in_array($rawReason, ['timeout', 'idle'], true) ? 'timeout' : 'manual';
+                    $action = 'auth.logout.' . $logoutType;
+                    $reason = $logoutType;
+                }
+            }
+        }
+
+        service('audit')->log($action, [
+            'user_id' => (int) $user->id,
             'entity_type' => 'user',
             'entity_id' => (int) $user->id,
+            'new_values' => [
+                'reason' => $reason,
+                'logout_type' => $logoutType,
+                'auth_method' => 'session',
+                'session_tracked' => $sessionTracked,
+                'user_groups' => $user->getGroups(),
+            ],
         ]);
     } catch (\Throwable $e) {
         log_message('warning', 'Failed to write logout audit log: {error}', ['error' => $e->getMessage()]);
@@ -323,8 +357,14 @@ Events::on('logout', static function (User $user): void {
 Events::on('login', static function (User $user): void {
     try {
         service('audit')->log('auth.login.success', [
+            'user_id' => (int) $user->id,
             'entity_type' => 'user',
             'entity_id' => (int) $user->id,
+            'new_values' => [
+                'reason' => 'login_success',
+                'auth_method' => 'session',
+                'user_groups' => $user->getGroups(),
+            ],
         ]);
     } catch (\Throwable $e) {
         log_message('warning', 'Failed to write login audit log: {error}', ['error' => $e->getMessage()]);
