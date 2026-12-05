@@ -32,6 +32,21 @@ class AuditService
     }
 
     /**
+     * Execute a logout callback with request-scoped context and guarantee
+     * cleanup even if logout() returns early, throws, or is mocked in tests.
+     */
+    public static function withLogoutContext(string $type, ?string $detail, callable $callback): void
+    {
+        self::setLogoutContext($type, $detail);
+
+        try {
+            $callback();
+        } finally {
+            self::$pendingLogoutContext = null;
+        }
+    }
+
+    /**
      * @return array{type: string, detail: ?string}|null
      */
     public static function consumeLogoutContext(): ?array

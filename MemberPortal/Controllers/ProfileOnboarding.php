@@ -29,8 +29,9 @@ class ProfileOnboarding extends Profile
         $user = auth()->user();
         if ($user !== null && isset($user->active) && $user->active === false) {
             $userId = (int) auth()->id();
-            \App\Services\AuditService::setLogoutContext('forced', 'account_inactive');
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'account_inactive', static function (): void {
+                auth()->logout();
+            });
             session()->destroy();
 
             service('audit')->log('auth.blocked.inactive', [
@@ -54,8 +55,9 @@ class ProfileOnboarding extends Profile
 
         $status = $this->getRegistrationStatus($registrationRequest);
         if ($this->shouldLogoutForRegistrationStatus($registrationRequest)) {
-            \App\Services\AuditService::setLogoutContext('forced', 'registration_blocked');
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'registration_blocked', static function (): void {
+                auth()->logout();
+            });
 
             return redirect()->to('/login');
         }
@@ -100,8 +102,9 @@ class ProfileOnboarding extends Profile
         $user = auth()->user();
         if ($user !== null && isset($user->active) && $user->active === false) {
             $userId = (int) auth()->id();
-            \App\Services\AuditService::setLogoutContext('forced', 'account_inactive');
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'account_inactive', static function (): void {
+                auth()->logout();
+            });
             session()->destroy();
 
             service('audit')->log('auth.blocked.inactive', [
@@ -135,8 +138,9 @@ class ProfileOnboarding extends Profile
 
         $status = $this->getRegistrationStatus($registrationRequest);
         if ($this->shouldLogoutForRegistrationStatus($registrationRequest)) {
-            \App\Services\AuditService::setLogoutContext('forced', 'registration_blocked');
-            auth()->logout();
+            \App\Services\AuditService::withLogoutContext('forced', 'registration_blocked', static function (): void {
+                auth()->logout();
+            });
 
             return redirect()->to('/login');
         }

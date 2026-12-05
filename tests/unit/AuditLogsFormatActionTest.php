@@ -19,12 +19,14 @@ final class AuditLogsFormatActionTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        AuditService::consumeLogoutContext();
         Services::reset(true);
         Services::request()->setLocale('en');
     }
 
     protected function tearDown(): void
     {
+        AuditService::consumeLogoutContext();
         Services::reset(true);
         parent::tearDown();
     }
