@@ -70,4 +70,42 @@ class PublicLegalPagesTest extends CIUnitTestCase
             $this->assertSame(array_keys($english), array_keys($translations), 'Legal translation keys diverged for locale: ' . $locale);
         }
     }
+
+    public function testSecurityTxtServesRfc9116MetadataAndRouteIsWired(): void
+    {
+        $response = (new PublicLegal())->securityTxt();
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('text/plain; charset=UTF-8', $response->getHeaderLine('Content-Type'));
+
+        $body = (string) $response->getBody();
+        $this->assertStringContainsString('Contact: https://github.com/ekklesiaonline/ekklesiaONLINE/security/advisories/new', $body);
+        $this->assertStringContainsString('Contact: mailto:privacy@ekklessia.online', $body);
+        $this->assertStringContainsString('Expires:', $body);
+        $this->assertStringContainsString('Preferred-Languages: en, es, fr', $body);
+        $this->assertStringContainsString('Canonical: https://ekklessia.online/.well-known/security.txt', $body);
+        $this->assertStringContainsString('Policy: https://github.com/ekklesiaonline/ekklesiaONLINE/blob/main/SECURITY.md', $body);
+
+        $memberPortalRoutes = file_get_contents(ROOTPATH . 'MemberPortal/Config/Routes.php');
+        $this->assertNotFalse($memberPortalRoutes);
+        $this->assertStringContainsString("get('.well-known/security.txt'", $memberPortalRoutes);
+        $this->assertStringContainsString("get('security.txt'", $memberPortalRoutes);
+        $this->assertStringContainsString('PublicLegal::securityTxt', $memberPortalRoutes);
+    }
+
+    public function testSecurityPolicyDocumentAlignsWithRuleCrossReferences(): void
+    {
+        $policy = file_get_contents(ROOTPATH . 'SECURITY.md');
+
+        $this->assertNotFalse($policy);
+        $this->assertStringContainsString('## 3.', $policy);
+        $this->assertStringContainsString('## 4.', $policy);
+        $this->assertStringContainsString('## 5.', $policy);
+        $this->assertStringContainsString('Shield 1.5', $policy);
+        $this->assertStringContainsString('privacy@ekklessia.online', $policy);
+        $this->assertStringContainsString('encryption:rotate', $policy);
+        $this->assertStringContainsString('encryption:rehash-indexes', $policy);
+        $this->assertStringContainsString('encryption:audit', $policy);
+        $this->assertStringNotContainsString('ekklesiaonline.org', $policy);
+    }
 }
