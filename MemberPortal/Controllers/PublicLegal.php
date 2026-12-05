@@ -3,9 +3,10 @@
 namespace MemberPortal\Controllers;
 
 use App\Controllers\BaseController;
+use CodeIgniter\HTTP\ResponseInterface;
 
 /**
- * Public legal documents required for OAuth consent-screen review.
+ * Public legal and security disclosure documents.
  */
 class PublicLegal extends BaseController
 {
@@ -17,6 +18,18 @@ class PublicLegal extends BaseController
     public function termsOfService(): string
     {
         return $this->renderDocument('terms');
+    }
+
+    public function securityTxt(): ResponseInterface
+    {
+        $path = ROOTPATH . 'public/.well-known/security.txt';
+        $body = is_file($path) ? (string) file_get_contents($path) : '';
+        $response = $this->response ?? service('response');
+
+        return $response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'text/plain; charset=UTF-8')
+            ->setBody($body);
     }
 
     private function renderDocument(string $document): string
