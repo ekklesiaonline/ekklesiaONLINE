@@ -131,6 +131,7 @@ return [
     'auditActionLogout'   => 'Cierre de sesión',
     'auditActionManual'   => 'Manual',
     'auditActionTimeout'  => 'Tiempo agotado',
+    'auditActionForced'   => 'Forzado',
     'auditActionVerified' => 'Verificado',
     'auditFilterEntityType' => 'Tipo de Entidad',
     'auditFilterActorName' => 'Nombre del Actor',

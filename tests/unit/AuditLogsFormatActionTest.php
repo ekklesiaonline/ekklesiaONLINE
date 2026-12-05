@@ -76,6 +76,13 @@ final class AuditLogsFormatActionTest extends CIUnitTestCase
         $this->assertSame('Timeout', $logoutTimeout['action']);
         $this->assertSame('Auth Logout Timeout', $logoutTimeout['label']);
         $this->assertSame('clock-history', $logoutTimeout['icon']);
+
+        $logoutForced = $this->invokeFormatActionName('auth.logout.forced');
+        $this->assertSame('Auth', $logoutForced['scope']);
+        $this->assertSame('Logout', $logoutForced['entity']);
+        $this->assertSame('Forced', $logoutForced['action']);
+        $this->assertSame('Auth Logout Forced', $logoutForced['label']);
+        $this->assertSame('shield-lock', $logoutForced['icon']);
     }
 
     public function testTwoPartActionsNeverAppendUnknownOrDoubleSpaces(): void
@@ -166,35 +173,56 @@ final class AuditLogsFormatActionTest extends CIUnitTestCase
 
         Events::trigger('logout', $user);
 
-        // 3. Untrusted reason falls back to manual
+        // 3. Untrusted reason on /logout falls back to manual
         $untrustedReq = new IncomingRequest(new AppConfig(), new URI('http://localhost/logout?reason=hacked'), null, new UserAgent());
         $untrustedReq->setGlobal('get', ['reason' => 'hacked']);
         Services::injectMock('request', $untrustedReq);
 
         Events::trigger('logout', $user);
 
-        // 4. Login event
+        // 4. Forced enforcement logout on a protected route (server-side context)
+        $protectedReq = new IncomingRequest(new AppConfig(), new URI('http://localhost/parish/dashboard'), null, new UserAgent());
+        $protectedReq->setGlobal('get', []);
+        Services::injectMock('request', $protectedReq);
+        AuditService::setLogoutContext('forced', 'account_inactive');
+
+        Events::trigger('logout', $user);
+
+        // 5. Programmatic logout outside /logout with no context stays unclassified (never manual)
+        Events::trigger('logout', $user);
+
+        // 6. Login event
         Events::trigger('login', $user);
 
-        $this->assertCount(4, $recorded);
+        $this->assertCount(6, $recorded);
 
         $this->assertSame('auth.logout.manual', $recorded[0]['action']);
         $this->assertSame(42, $recorded[0]['payload']['user_id']);
         $this->assertSame(42, $recorded[0]['payload']['entity_id']);
         $this->assertSame('manual', $recorded[0]['payload']['new_values']['reason']);
+        $this->assertSame('manual', $recorded[0]['payload']['new_values']['logout_type']);
         $this->assertSame('session', $recorded[0]['payload']['new_values']['auth_method']);
         $this->assertSame(['parishadmin'], $recorded[0]['payload']['new_values']['user_groups']);
 
         $this->assertSame('auth.logout.timeout', $recorded[1]['action']);
         $this->assertSame('timeout', $recorded[1]['payload']['new_values']['reason']);
+        $this->assertSame('timeout', $recorded[1]['payload']['new_values']['logout_type']);
 
         $this->assertSame('auth.logout.manual', $recorded[2]['action']);
         $this->assertSame('manual', $recorded[2]['payload']['new_values']['reason']);
 
-        $this->assertSame('auth.login.success', $recorded[3]['action']);
-        $this->assertSame(42, $recorded[3]['payload']['user_id']);
-        $this->assertSame('login_success', $recorded[3]['payload']['new_values']['reason']);
-        $this->assertSame(['parishadmin'], $recorded[3]['payload']['new_values']['user_groups']);
+        $this->assertSame('auth.logout.forced', $recorded[3]['action']);
+        $this->assertSame('account_inactive', $recorded[3]['payload']['new_values']['reason']);
+        $this->assertSame('forced', $recorded[3]['payload']['new_values']['logout_type']);
+
+        $this->assertSame('auth.logout', $recorded[4]['action']);
+        $this->assertSame('unclassified', $recorded[4]['payload']['new_values']['reason']);
+        $this->assertSame('unclassified', $recorded[4]['payload']['new_values']['logout_type']);
+
+        $this->assertSame('auth.login.success', $recorded[5]['action']);
+        $this->assertSame(42, $recorded[5]['payload']['user_id']);
+        $this->assertSame('login_success', $recorded[5]['payload']['new_values']['reason']);
+        $this->assertSame(['parishadmin'], $recorded[5]['payload']['new_values']['user_groups']);
     }
 
     public function testAllModuleLayoutsPassTimeoutReasonOnIdleLogout(): void

@@ -48,6 +48,7 @@ class Login2faSessionFilter implements FilterInterface
         }
 
         self::purgeRememberTokens($userId);
+        \App\Services\AuditService::setLogoutContext('forced', '2fa_required');
         $auth->logout();
 
         return redirect()->route('login')->with('error', lang('Auth.need2FA'));

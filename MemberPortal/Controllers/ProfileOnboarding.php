@@ -29,6 +29,7 @@ class ProfileOnboarding extends Profile
         $user = auth()->user();
         if ($user !== null && isset($user->active) && $user->active === false) {
             $userId = (int) auth()->id();
+            \App\Services\AuditService::setLogoutContext('forced', 'account_inactive');
             auth()->logout();
             session()->destroy();
 
@@ -53,6 +54,7 @@ class ProfileOnboarding extends Profile
 
         $status = $this->getRegistrationStatus($registrationRequest);
         if ($this->shouldLogoutForRegistrationStatus($registrationRequest)) {
+            \App\Services\AuditService::setLogoutContext('forced', 'registration_blocked');
             auth()->logout();
 
             return redirect()->to('/login');
@@ -98,6 +100,7 @@ class ProfileOnboarding extends Profile
         $user = auth()->user();
         if ($user !== null && isset($user->active) && $user->active === false) {
             $userId = (int) auth()->id();
+            \App\Services\AuditService::setLogoutContext('forced', 'account_inactive');
             auth()->logout();
             session()->destroy();
 
@@ -132,6 +135,7 @@ class ProfileOnboarding extends Profile
 
         $status = $this->getRegistrationStatus($registrationRequest);
         if ($this->shouldLogoutForRegistrationStatus($registrationRequest)) {
+            \App\Services\AuditService::setLogoutContext('forced', 'registration_blocked');
             auth()->logout();
 
             return redirect()->to('/login');

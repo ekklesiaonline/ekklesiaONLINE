@@ -10,8 +10,37 @@ class AuditService
     private const AUTHORIZATION_DENIAL_LIMIT = 10;
     private const AUTHORIZATION_DENIAL_TTL = 3600;
 
+    /**
+     * Request-scoped server-side logout context set immediately before
+     * programmatic enforcement logouts (e.g. RegistrationGateFilter).
+     * Shield clears session keys before firing the 'logout' event, so this
+     * lives in memory for the current request and is consumed once.
+     *
+     * @var array{type: string, detail: ?string}|null
+     */
+    private static ?array $pendingLogoutContext = null;
+
     private AuditLogModel $auditLogModel;
     private MonitoringService $monitoring;
+
+    public static function setLogoutContext(string $type, ?string $detail = null): void
+    {
+        self::$pendingLogoutContext = [
+            'type' => $type,
+            'detail' => $detail,
+        ];
+    }
+
+    /**
+     * @return array{type: string, detail: ?string}|null
+     */
+    public static function consumeLogoutContext(): ?array
+    {
+        $context = self::$pendingLogoutContext;
+        self::$pendingLogoutContext = null;
+
+        return $context;
+    }
 
     public function __construct(?AuditLogModel $auditLogModel = null, ?MonitoringService $monitoring = null)
     {

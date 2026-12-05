@@ -564,6 +564,7 @@ class AuditLogs extends BaseController
             'logout' => lang('App.auditActionLogout'),
             'manual' => lang('App.auditActionManual'),
             'timeout' => lang('App.auditActionTimeout'),
+            'forced' => lang('App.auditActionForced'),
             'verified' => lang('App.auditActionVerified'),
         ];
 
@@ -613,6 +614,7 @@ class AuditLogs extends BaseController
             'logout' => 'box-arrow-right',
             'manual' => 'box-arrow-right',
             'timeout' => 'clock-history',
+            'forced' => 'shield-lock',
             'verified' => 'shield-check',
             'resend' => 'envelope',
             'bypassed' => 'shield-exclamation',

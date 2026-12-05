@@ -134,6 +134,7 @@ return [
     'auditActionLogout'   => 'Logout',
     'auditActionManual'   => 'Manual',
     'auditActionTimeout'  => 'Timeout',
+    'auditActionForced'   => 'Forced',
     'auditActionVerified' => 'Verified',
     'auditViewDiff'       => 'View Diff',
     'auditDiffModalTitle' => 'Audit Changes Diff',

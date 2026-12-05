@@ -131,6 +131,7 @@ return [
     'auditActionLogout'   => 'Déconnexion',
     'auditActionManual'   => 'Manuel',
     'auditActionTimeout'  => 'Expiré',
+    'auditActionForced'   => 'Forcé',
     'auditActionVerified' => 'Vérifié',
     'auditFilterEntityType' => 'Type d’Entité',
     'auditFilterActorName' => 'Nom de l’Acteur',
