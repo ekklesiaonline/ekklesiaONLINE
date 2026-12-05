@@ -288,10 +288,12 @@ class AuditLogs extends BaseController
                 ];
             }, $stats['most_active_users']),
             'top_operations' => array_map(function (array $row): array {
-                $actionFormatted = $this->formatActionName((string) ($row['action'] ?? ''));
-                $actionDisplay = !empty($actionFormatted)
-                    ? ($actionFormatted['scope'] ?? '') . ' ' . ($actionFormatted['entity'] ?? '') . ' ' . ($actionFormatted['action'] ?? '')
-                    : (string) ($row['action'] ?? '');
+                $rawAction = (string) ($row['action'] ?? '');
+                $actionFormatted = $this->formatActionName($rawAction);
+                $actionDisplay = (string) ($actionFormatted['label'] ?? '');
+                if ($actionDisplay === '') {
+                    $actionDisplay = $rawAction;
+                }
                 return [
                     'action' => $actionDisplay,
                     'count' => (int) ($row['event_count'] ?? 0),
@@ -494,12 +496,31 @@ class AuditLogs extends BaseController
 
     protected function formatActionName(string $action): array
     {
-        $parts = explode('.', $action);
-        $scope = $parts[0] ?? 'unknown';
-        $entity = $parts[1] ?? 'unknown';
-        $actionType = $parts[2] ?? 'unknown';
+        $trimmed = trim($action);
+        $parts = $trimmed !== '' ? array_values(array_filter(explode('.', $trimmed), static fn(string $part): bool => $part !== '')) : [];
+        $count = count($parts);
+
+        if ($count >= 3) {
+            $scope = $parts[0];
+            $entity = $parts[1];
+            $actionType = implode('_', array_slice($parts, 2));
+        } elseif ($count === 2) {
+            $scope = $parts[0];
+            $entity = '';
+            $actionType = $parts[1];
+        } elseif ($count === 1) {
+            $scope = $parts[0];
+            $entity = '';
+            $actionType = '';
+        } else {
+            $scope = '';
+            $entity = '';
+            $actionType = '';
+        }
 
         $scopeLabels = [
+            'auth' => lang('App.auditScopeAuth'),
+            'security' => lang('App.auditScopeSecurity'),
             'system' => lang('App.auditScopeSystem'),
             'province' => lang('App.auditScopeProvince'),
             'diocese' => lang('App.auditScopeDiocese'),
@@ -539,9 +560,16 @@ class AuditLogs extends BaseController
             'create' => lang('App.auditActionCreated'),
             'update' => lang('App.auditActionUpdated'),
             'delete' => lang('App.auditActionDeleted'),
+            'success' => lang('App.auditActionSuccess'),
+            'logout' => lang('App.auditActionLogout'),
+            'manual' => lang('App.auditActionManual'),
+            'timeout' => lang('App.auditActionTimeout'),
+            'verified' => lang('App.auditActionVerified'),
         ];
 
         $badgeClasses = [
+            'auth' => 'info',
+            'security' => 'warning',
             'system' => 'danger',
             'province' => 'warning',
             'diocese' => 'info',
@@ -581,12 +609,32 @@ class AuditLogs extends BaseController
             'create' => 'plus-circle',
             'update' => 'pencil',
             'delete' => 'trash',
+            'success' => 'box-arrow-in-right',
+            'logout' => 'box-arrow-right',
+            'manual' => 'box-arrow-right',
+            'timeout' => 'clock-history',
+            'verified' => 'shield-check',
+            'resend' => 'envelope',
+            'bypassed' => 'shield-exclamation',
+            'inactive' => 'person-x',
+            'onboarding' => 'person-badge',
+            'landing' => 'house',
         ];
 
+        $scopeLabel = $scope !== '' ? ($scopeLabels[$scope] ?? ucfirst(str_replace('_', ' ', $scope))) : '';
+        $entityLabel = $entity !== '' ? ucfirst(str_replace('_', ' ', $entity)) : '';
+        $actionLabel = $actionType !== '' ? ($actionLabels[$actionType] ?? ucfirst(str_replace('_', ' ', $actionType))) : '';
+
+        $label = implode(' ', array_values(array_filter(
+            [$scopeLabel, $entityLabel, $actionLabel],
+            static fn(string $part): bool => $part !== ''
+        )));
+
         return [
-            'scope' => $scopeLabels[$scope] ?? ucfirst($scope),
-            'entity' => ucfirst(str_replace('_', ' ', $entity)),
-            'action' => $actionLabels[$actionType] ?? ucfirst(str_replace('_', ' ', $actionType)),
+            'scope' => $scopeLabel,
+            'entity' => $entityLabel,
+            'action' => $actionLabel,
+            'label' => $label,
             'badge_class' => $badgeClasses[$scope] ?? 'secondary',
             'icon' => $actionIcons[$actionType] ?? 'activity',
         ];

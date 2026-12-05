@@ -237,10 +237,11 @@ class AuditLogExports extends AuditLogs
             
             $actionFormatted = $row['action_formatted'] ?? [];
             $actionDisplay = '';
-            if (!empty($actionFormatted)) {
+            if (!empty($actionFormatted) && ($actionFormatted['label'] ?? '') !== '') {
                 $badgeClass = $actionFormatted['badge_class'] ?? 'secondary';
-                $actionDisplay = '<span class="badge badge-' . $badgeClass . '">' . esc($actionFormatted['scope'] ?? '') . '</span> ' .
-                    esc($actionFormatted['entity'] ?? '') . ' ' . esc($actionFormatted['action'] ?? '');
+                $actionDetail = trim(($actionFormatted['entity'] ?? '') . ' ' . ($actionFormatted['action'] ?? ''));
+                $actionDisplay = '<span class="badge badge-' . $badgeClass . '">' . esc($actionFormatted['scope'] ?? '') . '</span>'
+                    . ($actionDetail !== '' ? ' ' . esc($actionDetail) : '');
             } else {
                 $actionDisplay = esc((string) ($row['action'] ?? ''));
             }
