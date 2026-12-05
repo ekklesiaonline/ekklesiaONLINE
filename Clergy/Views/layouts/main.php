@@ -1099,7 +1099,7 @@
             var WARN_MS = 25 * 60 * 1000; // 25 minutes → show warning
             var LOGOUT_MS = 30 * 60 * 1000; // 30 minutes → auto-logout
             var KEEPALIVE_URL = '<?= base_url('session/keepalive') ?>';
-            var LOGOUT_URL = '<?= base_url('logout') ?>';
+            var LOGOUT_URL = '<?= base_url('logout') ?>?reason=timeout';
 
             var idleTimer;
             var logoutTimer;

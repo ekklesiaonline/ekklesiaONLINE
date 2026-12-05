@@ -196,4 +196,27 @@ final class AuditLogsFormatActionTest extends CIUnitTestCase
         $this->assertSame('login_success', $recorded[3]['payload']['new_values']['reason']);
         $this->assertSame(['parishadmin'], $recorded[3]['payload']['new_values']['user_groups']);
     }
+
+    public function testAllModuleLayoutsPassTimeoutReasonOnIdleLogout(): void
+    {
+        $layouts = [
+            ROOTPATH . 'app/Views/layouts/main.php',
+            ROOTPATH . 'Diocese/Views/layouts/main.php',
+            ROOTPATH . 'Province/Views/layouts/main.php',
+            ROOTPATH . 'Clergy/Views/layouts/main.php',
+            ROOTPATH . 'Worship/Views/layouts/main.php',
+            ROOTPATH . 'Finance/Views/layouts/main.php',
+            ROOTPATH . 'Volunteer/Views/layouts/main.php',
+        ];
+
+        foreach ($layouts as $layoutPath) {
+            $contents = file_get_contents($layoutPath);
+            $this->assertIsString($contents, 'Failed to read layout: ' . $layoutPath);
+            $this->assertStringContainsString(
+                "var LOGOUT_URL = '<?= base_url('logout') ?>?reason=timeout';",
+                $contents,
+                'Idle logout URL missing ?reason=timeout in ' . $layoutPath
+            );
+        }
+    }
 }
