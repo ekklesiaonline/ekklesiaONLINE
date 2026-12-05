@@ -129,9 +129,9 @@ Sign-off: Ops ___ Security ___ Date ___
 
 ## 5. Sign-off checklist before closing gate #10
 
-- [ ] T1 merged (decrypt failures emit MONITOR events)
-- [ ] T2 command exists and `--email` path tested once manually
-- [ ] T3 cron line installed; first scheduled run confirmed in cron log
-- [ ] T4 ops alias confirmed receiving test alert
-- [ ] One tabletop walkthrough of §3 completed (record in incident template)
-- [ ] This doc + rotation SOP attached to gate evidence; Security + Ops sign-off
+- [x] T1 merged (decrypt failures emit MONITOR events) — PR #130
+- [x] T2 command exists and `--email` path tested once manually — tested on prod 2026-12-04
+- [x] T3 cron line installed; first scheduled run confirmed in cron log — fired 2026-12-05 12:15:01 UTC, `encryption_audit_cron.log`; checkpoint advanced `1796405783 → 1796472902`
+- [x] T4 ops alias confirmed receiving test alert — real alert delivered to `security.alertEmail` on the first scheduled fire (2026-12-05)
+- [x] One tabletop walkthrough of §3 completed (record in incident template) — live-fire: first scheduled alert walked through the full playbook loop, `docs/ENCRYPTION_ALERT_INCIDENT_2026-12-05.md`
+- [ ] This doc + rotation SOP attached to gate evidence; Security + Ops sign-off — **pending sign-off in the incident record**
