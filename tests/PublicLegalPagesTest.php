@@ -7,15 +7,22 @@ use MemberPortal\Controllers\PublicLegal;
 
 class PublicLegalPagesTest extends CIUnitTestCase
 {
-    public function testPrivacyPolicyRendersGoogleOauthDisclosure(): void
+    public function testPrivacyPolicyRendersExpandedDisclosures(): void
     {
         $html = (new PublicLegal())->privacyPolicy();
 
         $this->assertStringContainsString('Privacy Policy', $html);
-        $this->assertStringContainsString('Google OAuth and the Gmail API', $html);
+        $this->assertStringContainsString('Scope, roles, and key definitions', $html);
+        $this->assertStringContainsString('Sensitive personal information includes', $html);
+        $this->assertStringContainsString('Cookies, sessions, and device recognition', $html);
+        $this->assertStringContainsString('ci_session', $html);
+        $this->assertStringContainsString('Google OAuth, the Gmail API, and integrations', $html);
         $this->assertStringContainsString('openid, email, and gmail.send', $html);
         $this->assertStringContainsString('does not read, scan, index, or analyze', $html);
         $this->assertStringContainsString('Only the refresh token is persisted', $html);
+        $this->assertStringContainsString('does not sell personal information, share it for cross-context behavioral advertising', $html);
+        $this->assertStringContainsString('Backup copies are deleted according to backup rotation schedules', $html);
+        $this->assertStringContainsString('Third-party websites and services', $html);
         $this->assertStringContainsString('privacy@ekklessia.online', $html);
     }
 
