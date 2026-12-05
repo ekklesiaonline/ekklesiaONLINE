@@ -134,4 +134,4 @@ Sign-off: Ops ___ Security ___ Date ___
 - [x] T3 cron line installed; first scheduled run confirmed in cron log — fired 2026-12-05 12:15:01 UTC, `encryption_audit_cron.log`; checkpoint advanced `1796405783 → 1796472902`
 - [x] T4 ops alias confirmed receiving test alert — real alert delivered to `security.alertEmail` on the first scheduled fire (2026-12-05)
 - [x] One tabletop walkthrough of §3 completed (record in incident template) — live-fire: first scheduled alert walked through the full playbook loop, `docs/ENCRYPTION_ALERT_INCIDENT_2026-12-05.md`
-- [ ] This doc + rotation SOP attached to gate evidence; Security + Ops sign-off — **pending sign-off in the incident record**
+- [x] This doc + rotation SOP attached to gate evidence; Security + Ops sign-off — signed in `docs/ENCRYPTION_ALERT_INCIDENT_2026-12-05.md` (Ops/Security Guelmy, 06/12/2026)
