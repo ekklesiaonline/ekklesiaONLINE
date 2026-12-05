@@ -46,7 +46,7 @@ Follow-ups / bug tickets:
   - Observation (no action): the digest counts each signal separately, so a
     dual-signaled event reads as 2 findings (12 events → 24 findings).
     Operators should read S1≈S2 parity as dual-signaling, not doubled events.
-Sign-off:  Ops ___   Security ___   Date ___
+Sign-off:  Ops Guelmy   Security Guelmy   Date 06/12/2026
 ```
 
 ## Verification facts (prod, confirmed 2026-12-05)
