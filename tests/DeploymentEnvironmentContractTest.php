@@ -181,7 +181,9 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('<test@example:ekklesia/>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:public_html/>', $rsyncLines[1]);
             $this->assertStringContainsString('--delete', $rsyncLines[1]);
-            $this->assertStringContainsString('.well-known/', $rsyncLines[1]);
+            $this->assertStringContainsString('--include=.well-known/', $rsyncLines[1]);
+            $this->assertStringContainsString('--include=.well-known/security.txt', $rsyncLines[1]);
+            $this->assertStringContainsString('--exclude=.well-known/*', $rsyncLines[1]);
             $this->assertStringContainsString('cgi-bin/', $rsyncLines[1]);
             $this->assertStringContainsString('php.ini', $rsyncLines[1]);
             $this->assertStringContainsString('.maintenance.flag', $rsyncLines[1]);

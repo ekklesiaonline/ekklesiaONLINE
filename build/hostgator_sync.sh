@@ -25,8 +25,10 @@ Run this first from the repository root:
 
 The private sync uses --delete while protecting .env and writable runtime data.
 --delete-public removes files in the docroot that are not part of public/; use it
-only when that docroot is dedicated to this domain. .well-known/, cgi-bin/,
-php.ini, and .maintenance.flag are preserved even when --delete-public is used.
+only when that docroot is dedicated to this domain. .well-known/security.txt is
+synced while other .well-known/* paths (e.g. AutoSSL acme-challenge/ and
+pki-validation/), cgi-bin/, php.ini, and .maintenance.flag are preserved even when
+--delete-public is used.
 EOF
 }
 
@@ -118,7 +120,9 @@ PRIVATE_EXCLUDES=(
 )
 
 PUBLIC_ARGS=(
-    --exclude='.well-known/'
+    --include='.well-known/'
+    --include='.well-known/security.txt'
+    --exclude='.well-known/*'
     --exclude='cgi-bin/'
     --exclude='php.ini'
     --exclude='.maintenance.flag'

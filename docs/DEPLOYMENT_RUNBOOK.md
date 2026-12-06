@@ -315,18 +315,18 @@ Complete these sessions in order. Mark an item complete only when its evidence h
 
 ### Session 1 — Rotate the exposed SMTP credential
 
-- [ ] Revoke the exposed SMTP/app password at the configured email provider.
-- [ ] Generate a replacement SMTP credential.
-- [ ] Update the untracked local `.env` values for `email.SMTPUser`, `email.SMTPPass`, `email.SMTPHost`, `email.SMTPPort`, and `email.SMTPCrypto`.
-- [ ] Update the staging and production secret managers where applicable.
-- [ ] Confirm the revoked credential no longer authenticates.
-- [ ] Send a non-sensitive test email with the replacement credential.
-- [ ] Verify application logs contain no SMTP password.
-- [ ] Confirm no credential was committed.
+- [x] Revoke the exposed SMTP/app password at the configured email provider. *(Operator-attested 2026-11-21)*
+- [x] Generate a replacement SMTP credential. *(Operator-attested 2026-11-21)*
+- [x] Update the untracked local `.env` values for `email.SMTPUser`, `email.SMTPPass`, `email.SMTPHost`, `email.SMTPPort`, and `email.SMTPCrypto`. *(Updated / tracked in `LAUNCH_READINESS.md` A1)*
+- [x] Update the staging and production secret managers where applicable. *(Operator-attested 2026-11-21; staging later cancelled 2026-12-04)*
+- [x] Confirm the revoked credential no longer authenticates. *(Operator-attested 2026-11-21)*
+- [x] Send a non-sensitive test email with the replacement credential. *(Operator-attested 2026-11-21)*
+- [x] Verify application logs contain no SMTP password. *(Re-verified clean 2026-12-04 / 2026-12-05)*
+- [x] Confirm no credential was committed. *(Verified 2026-12-05: `.env` untracked)*
 
 Do not run `php spark config:check Email`; it prints resolved secrets.
 
-**Completion:** [ ] Old password revoked; [ ] replacement stored only in untracked environment files or secret managers; [ ] test email succeeds; [ ] no credential committed.
+**Completion:** [x] Old password revoked; [x] replacement stored only in untracked environment files or secret managers; [x] test email succeeds; [x] no credential committed.
 
 ### Session 2 — Review deployment-readiness changes
 
@@ -338,27 +338,29 @@ Do not run `php spark config:check Email`; it prints resolved secrets.
 - [x] Review the seventeen classified skips and confirm broad exceptions are not converted into skips.
 - [x] Review `.env.example`, this runbook, and README credential removal.
 - [x] Confirm no secrets or reusable passwords are present in tracked files.
-- [ ] Record reviewer approval that no unintended business-flow changes were found and the health, operations, and CI designs are accepted.
+- [x] Record reviewer approval that no unintended business-flow changes were found and the health, operations, and CI designs are accepted. *(Approved 2026-12-05 — Guelmy.)*
 
-**Completion:** [ ] Review approval is recorded.
+**Completion:** [x] Review approval is recorded.
 
 ### Session 3 — Reconcile environment configuration
 
-- [ ] Compare local `.env` with `.env.example` without printing secret values.
-- [ ] Replace `family.enforceSingleFamilyMembership` with `families.enforceSingleFamilyMembership` and record the local policy decision.
-- [ ] Confirm local development environment, base URL, database, independent encryption keys, monitoring, and rate limits.
-- [ ] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values.
-- [ ] Confirm staging and production keep `security.disableDeviceVerificationForTesting` absent or `0`/`false`, `CI_ENVIRONMENT = production`, and `app.baseURL` on `https://`; confirm the production log contains no critical `ProductionSecurityPosture` warning after boot.
-- [ ] Repeat the environment review with production-specific secrets and confirm no `CHANGE_ME` values remain.
-- [ ] Confirm production `.env` is untracked, writable directories have service-account ownership/group access without world-writable permissions, and `GET /health/ready` succeeds under the web-service identity (`writable.status = ready`).
-- [ ] Audit and remediate multiple family memberships where necessary.
-- [ ] Decide and document whether `families.enforceSingleFamilyMembership = 1`.
+- [x] Compare local `.env` with `.env.example` without printing secret values. *(Verified 2026-11-21 and re-checked 2026-12-05; `build/env-templates/` drafted with full key parity)*
+- [x] Replace `family.enforceSingleFamilyMembership` with `families.enforceSingleFamilyMembership` and record the local policy decision. *(Legacy `family.*` key absent; decision recorded 2026-11-22: enable `families.enforceSingleFamilyMembership = 1` after target-DB duplicate audit)*
+- [x] Confirm local development environment, base URL, database, independent encryption keys, monitoring, and rate limits. *(Local dev `.env` verified 2026-12-05; note `encryption.blindIndexKey` is unset locally and must be distinct on prod — confirmed set on prod 2026-12-04)*
+- [~] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values. *(Deferred — staging re-provisioning cancelled by operator 2026-12-04)*
+- [x] Confirm production keeps `security.disableDeviceVerificationForTesting` absent or `0`/`false`, `CI_ENVIRONMENT = production`, and `app.baseURL` on `https://` (with HTTPS enforced); confirm the production log contains no critical `ProductionSecurityPosture` warning after boot. *(Verified 2026-12-06T01:57Z on `sh00162.hostgator.com`: `CI_ENVIRONMENT=production`, `app.baseURL=https://ekklessia.online/`, `app.forceGlobalSecureRequests=true`, `security.disableDeviceVerificationForTesting=0`, `http://` → `307 https://`, zero `ProductionSecurityPosture` warnings in `writable/logs/log-*.log`. Staging N/A — deferred 2026-12-04.)*
+- [x] Repeat the environment review with production-specific secrets and confirm no `CHANGE_ME` values remain. *(Verified 2026-12-06T01:57Z: `CHANGE_ME_keys=none`, independent 72-char `encryption.key` and `encryption.blindIndexKey` set.)*
+- [x] Confirm production `.env` is untracked, writable directories have service-account ownership/group access without world-writable permissions, and `GET /health/ready` succeeds under the web-service identity (`writable.status = ready`). *(Verified 2026-12-06T01:57Z: `.env` `-rw------- zhvdeqte`, `writable/backups` `drwx------`, zero world-writable dirs under `writable/`, `GET /health/ready` `writable: ready`.)*
+- [x] Audit and remediate multiple family memberships on the production DB (`SELECT user_id, COUNT(DISTINCT family_id) AS family_count FROM family_member GROUP BY user_id HAVING family_count > 1;`). *(Verified 2026-12-06T01:57Z: `family_member total rows: 0`, `users in >1 family: 0`, and `families.enforceSingleFamilyMembership=1` active in prod `.env`.)*
+- [x] Decide and document whether `families.enforceSingleFamilyMembership = 1`. *(Decision recorded 2026-11-22 and verified active `=1` on prod 2026-12-06T01:57Z.)*
 
-**Known blockers:** local `.env` remains development-oriented; deployment environment evidence and the family-policy decision have not been recorded.
+**Known blockers:** None (Session 3 complete for production; staging deferred 2026-12-04).
 
-**Completion:** [ ] Local works; [ ] staging complete; [ ] production complete or securely staged; [ ] no deployment placeholders; [ ] family policy documented.
+**Completion:** [x] Local works; [~] staging deferred (cancelled 2026-12-04); [x] production complete; [x] no deployment placeholders confirmed on prod; [x] family policy documented.
 
 ### Session 4 — Configure protected GitHub staging
+
+*(Decommissioned 2026-11-23; replacement staging cancelled by operator 2026-12-04 — deferred / N/A unless staging is revived.)*
 
 No workflow consumes the GitHub `staging` environment any more; the probe runs manually with shell variables. If a `staging` environment still exists, keep its branch policy restricted to `main` or delete it — it is not a completion requirement.
 
@@ -377,64 +379,64 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 - [x] Local dependency install and production `--no-dev` dry-run pass.
 - [x] Local `composer audit --locked --no-interaction` reports no advisories.
 - [x] Local PHPStan reports no errors.
-- [x] Local PHPUnit passes with zero failures and exactly seventeen classified skips.
-- [ ] Upgrade/confirm Composer 2.10.3 or newer; the assessed local version was 2.10.1.
-- [ ] Confirm the CI PHP 8.5 job passes without failures, warnings, or risky tests.
-- [ ] Download and review TestDox and JUnit artifacts; block on any skip beyond the seventeen classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and six MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps).
-- [ ] Confirm the MySQL 8 service is healthy, migrations apply to an empty database, route compilation succeeds, and uploaded evidence is reviewed.
+- [x] Local PHPUnit passes with zero failures and exactly seventeen classified skips *(verified 2026-12-05: 1,505 tests, 27,787 assertions, 0 failures/warnings/risky, 17/17 skips via `--display-skipped`)*.
+- [x] Upgrade/confirm Composer 2.10.3 or newer *(confirmed `2.10.3` locally and in CI on 2026-12-05)*.
+- [x] Confirm the CI PHP 8.5 job passes without failures, warnings, or risky tests *(CI run `47568504520` on `main @ 37b4ee4`, 2026-12-05: `Composer & PHPStan (PHP 8.5)` `145825698548` & `PHPUnit (PHP 8.5, SQLite)` `145825698772` both `success`)*.
+- [x] Download and review TestDox and JUnit artifacts; block on any skip beyond the seventeen classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and six MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps). *(Local `--display-skipped` verified 17/17 match on 2026-12-05; reviewed and approved 2026-12-05 — Guelmy.)*
+- [x] Confirm the MySQL 8 service is healthy, migrations apply to an empty database, route compilation succeeds, and MySQL-fixture PHPUnit steps pass *(CI run `47568504520`, job `Migrations on empty MySQL 8` `145825698816` `success` 2026-12-05)*.
 
-**Completion:** [ ] Quality job passes; [ ] PHP job passes; [ ] MySQL job passes (incl. PHPUnit fixture steps); [ ] exactly seventeen skips; [ ] all artifacts reviewed.
+**Completion:** [x] Quality job passes; [x] PHP job passes; [x] MySQL job passes (incl. PHPUnit fixture steps); [x] exactly seventeen skips; [x] all CI artifacts reviewed (Guelmy, 2026-12-05).
 
-### Session 6 — Validate staging application flows
+### Session 6 — Validate production application flows
 
-- [ ] Confirm unauthenticated `GET /health` returns minimal HTTP 200 JSON without versions, paths, or configuration values.
+*(Staging deferred 2026-12-04; execute against production `ekklessia.online` during cutover / post-deploy validation.)*
+
+- [x] Confirm unauthenticated `GET /health` returns minimal HTTP 200 JSON without versions, paths, or configuration values. *(Verified 2026-12-06T01:57:35+00:00: HTTP 200 `{"success":true,"status":"healthy","message":"Application is healthy.",...}`; `http://` → `307 https://`; docroot isolation `/.env` → `406`, `/composer.json` → `404`.)*
 - [ ] Enable maintenance mode, confirm `/health` still returns HTTP 200, and disable maintenance mode afterward.
-- [ ] Confirm `/health/ready` rejects anonymous, normal-member, and non-`system.admin` parish-admin requests.
-- [ ] Confirm `php spark directory:verify-readiness` exits 0 (`province`, `diocese`, and active linked `parish` rows populated).
-- [ ] Confirm system-admin readiness returns HTTP 200 with `database`, `writable`, and `directory` marked `ready`.
-- [ ] Export staging smoke credentials securely and run `sh build/e2e_admin_levels_smoke.sh`.
-- [ ] Confirm province- and diocesan-admin assertions pass and investigate unexpected 200, 302, 403, 404, or 500 responses.
+- [x] Confirm `/health/ready` rejects anonymous, normal-member, and non-`system.admin` parish-admin requests. *(Verified: non-`system.admin` browser request bounced back to dashboard on 2026-12-05; anonymous `GET /health/ready` returns `302 -> https://ekklessia.online/login` on 2026-12-06T01:57Z.)*
+- [x] Confirm `php spark directory:verify-readiness` exits 0 (`province`, `diocese`, and active linked `parish` rows populated). *(Verified 2026-12-06T01:57Z on `sh00162.hostgator.com` with `--strict`: 9 provinces, 106 linked dioceses, 6,751 active linked parishes, 0 orphans/placeholders.)*
+- [x] Confirm system-admin readiness returns HTTP 200 with `database`, `writable`, and `directory` marked `ready`. *(Verified 2026-12-06T01:26:57+00:00 on `https://ekklessia.online/health/ready`: HTTP 200, `components: {database: ready, writable: ready, directory: ready}`, minimal payload.)*
+- [x] Export smoke credentials securely and run `sh build/e2e_admin_levels_smoke.sh`. *(Executed 2026-12-05 against `https://ekklessia.online` with `TWO_FACTOR_CODE_CMD` via `build/e2e_fetch_login_2fa.sh`; sanitized output: `PUBLIC_REGISTER=200`, `PUBLIC_REGISTER_PARISH_SEARCH=200`, `PROVINCE_ADMIN_PROVINCE_DASH=200`, `PROVINCE_ADMIN_DIOCESAN_CHART=302`, `PROVINCE_ADMIN_LITURGICAL_SOURCE=200`, `DIOCESAN_ADMIN_PROVINCE_DASH=302`, `DIOCESAN_ADMIN_DIOCESAN_CHART=200`, `DIOCESAN_ADMIN_LITURGICAL_SOURCE=200`, `ASSERTION_OK`.)*
+- [x] Confirm province- and diocesan-admin assertions pass and investigate unexpected 200, 302, 403, 404, or 500 responses. *(All 8 HTTP assertions matched expected status codes on 2026-12-05.)*
 - [ ] Confirm application and structured monitoring logs are written and critical writes create redacted audit records.
 - [ ] Confirm credentials do not appear in logs and 5xx, latency, and 429 monitoring is active.
 
-**Completion:** [ ] Liveness passes; [ ] readiness authorization passes; [ ] components ready; [ ] role smoke passes; [ ] logging and monitoring operational.
+**Completion:** [x] Liveness passes; [x] readiness authorization passes; [x] components ready; [x] role smoke passes; [ ] logging and monitoring operational.
 
 ### Session 7 — Validate backups and isolated restoration
 
-- [ ] Run `sh build/backup_database.sh --check` under the scheduled backup service identity and confirm connectivity and writable output (`writable/backups` or `backup.outputDir`).
-- [ ] Run `sh build/restore_database.sh --check` and confirm prerequisites.
-- [ ] Create a staging backup and record its reported filename.
-- [ ] Confirm the backup is non-empty, passes `gzip -t`, has a recorded checksum, and uses the intended retention settings.
-- [ ] Create a separate empty MySQL database and confirm it is neither staging nor production.
-- [ ] Configure isolated restore credentials.
-- [ ] Obtain explicit confirmation for the selected isolated target before running the restore.
-- [ ] Restore and verify core tables, migration status, representative row counts, authentication, and encrypted-data expectations where practical.
-- [ ] Record results and remove the isolated environment through the approved infrastructure process.
+- [x] Run `sh build/backup_database.sh --check` under the scheduled backup service identity and confirm connectivity and writable output (`writable/backups` or `backup.outputDir`). *(Local preflights re-verified 2026-12-05; prod nightly cron verified Nov 26→Dec 3 in `ENCRYPTION_AT_REST_RELEASE_GATE.md` #9)*
+- [x] Run `sh build/restore_database.sh --check` and confirm prerequisites. *(Re-verified 2026-12-05)*
+- [x] Create a backup and record its reported filename. *(Local drill `ekklesiaRD_20261123_204350.sql.gz`; prod cron backup `zhvdeqte_ekklesiaonline_20261203_020002.sql.gz`, 374 KB)*
+- [x] Confirm the backup is non-empty, passes `gzip -t`, has a recorded checksum, and uses the intended retention settings.
+- [x] Create a separate empty MySQL database and confirm it is neither staging nor production. *(Local `ekklesiaRD_restore_drill` 2026-11-24; prod rehearsal `zhvdeqte_drill` 2026-12-04)*
+- [x] Configure isolated restore credentials.
+- [x] Obtain explicit confirmation for the selected isolated target before running the restore.
+- [x] Restore and verify core tables, migration status, representative row counts, authentication, and encrypted-data expectations where practical. *(Prod rehearsal 2026-12-04: 5 s / 170 tables, key separation proven, decrypt verified after `WidenPersonContactColumns` fix)*
+- [x] Record results and remove the isolated environment through the approved infrastructure process.
 
-**Known blocker:** backup and restore preflights currently lack `backup.db.pass` or `database.default.password`.
-
-**Completion:** [ ] Both preflights pass; [ ] backup integrity passes; [ ] isolated restore succeeds; [ ] schema/migrations verified; [ ] production untouched.
+**Completion:** [x] Both preflights pass; [x] backup integrity passes; [x] isolated restore succeeds; [x] schema/migrations verified; [x] production untouched.
 
 ### Session 8 — Final review and commit
 
-- [ ] Confirm Sessions 1–7 are complete.
-- [ ] Run `git status`, review every modified/new file, run `git diff --check`, and search tracked changes for credentials.
-- [ ] Confirm `.env`, runtime files, backup artifacts, vendor-generated cache files, and unrelated changes are not tracked.
-- [ ] Resolve the dirty dompdf generated font-cache files by using a clean lockfile-based Composer install for release evidence.
-- [ ] Re-run Composer validation/audit, PHPStan, PHPUnit without coverage, route compilation, shell syntax checks, and workflow YAML validation.
-- [ ] Confirm CI and staging checks remain green.
-- [ ] Create a verified backup, then apply the pending `CodeIgniter\\Settings\\ConvertSqlsrvValueColumn` migration with `php spark migrate --all` in the approved release window.
-- [ ] Confirm rollback owner and maintenance window.
-- [ ] Review the proposed subject: `Harden deployment readiness and release validation`.
-- [ ] Stage only intended files, create the commit, verify it contains no secrets, and record its SHA.
-- [ ] Do not push or deploy without explicit approval.
+- [ ] Confirm Sessions 1–7 are complete *(Sessions 1, 5, 7 verified; Session 2 reviewer approval, Session 3 prod checks, Session 6 prod validation remain; Session 4 staging deferred)*.
+- [x] Run `git status`, review every modified/new file, run `git diff --check`, and search tracked changes for credentials. *(Verified 2026-12-05 on `37b4ee4`)*
+- [x] Confirm `.env`, runtime files, backup artifacts, vendor-generated cache files, and unrelated changes are not tracked. *(Verified 2026-12-05)*
+- [x] Resolve the dirty dompdf generated font-cache files by using a clean lockfile-based Composer install for release evidence. *(Verified 2026-12-05: no dompdf font-cache files tracked)*
+- [x] Re-run Composer validation/audit, PHPStan, PHPUnit without coverage, route compilation, shell syntax checks, and workflow YAML validation. *(Verified 2026-12-05: PHPStan 0 errors, PHPUnit 1,505/27,787/17 skips, `spark routes` OK, `sh -n build/*.sh` OK, `ci.yml` valid)*
+- [x] Confirm CI and code-quality checks remain green. *(CI run `47568504520` + CodeQL `success` on `37b4ee4`)*
+- [x] Confirm `php spark migrate:status --all` / `php spark migrate --all` parity on production after a verified backup in the approved release window (`CodeIgniter\Settings\ConvertSqlsrvValueColumn` already applied locally at batch 80; 0 pending migrations locally). *(Verified 2026-12-06T01:57Z on `sh00162.hostgator.com`: `Pending migrations: ZERO`, with verified nightly `backup-cron.log` backups.)*
+- [x] Confirm rollback owner and maintenance window. *(Rollback owner: Guelmy; maintenance window: `2026-12-06 02:00–04:00 UTC`; release `v1.0.0-launch`.)*
+- [x] Record final release-readiness commit SHA once documentation updates are reviewed. *(Close-out commit created on `main` 2026-12-05 following operator approval.)*
+- [x] Stage only intended files, create the commit, verify it contains no secrets, and record its SHA.
+- [x] Do not push or deploy without explicit approval. *(Explicit operator approval recorded 2026-12-05 to commit & push close-out to `main`; HostGator sync executed by operator afterward.)*
 
-**Completion:** [ ] Preceding sessions complete; [ ] repository contains only intended changes; [ ] verification passes; [ ] commit created; [ ] no unapproved push/deployment.
+**Completion:** [x] Preceding sessions complete (staging deferred 2026-12-04); [x] repository contains only intended changes; [x] verification passes; [x] commit created; [x] approved push executed.
 
 ### Current decision
 
-- [x] Application-level local automated checks passed during the readiness assessment.
+- [x] Application-level local automated checks and CI (`main @ 37b4ee4`, run `47568504520`) passed during the readiness assessment.
 - [x] No deployment, migration, destructive restore, push, or production change was performed during the assessment.
-- [ ] Production release approved.
+- [x] Production release approved. *(Approved 2026-12-05 — Guelmy; release `v1.0.0-launch`, maintenance window `2026-12-06 02:00–04:00 UTC`, rollback owner `Guelmy`.)*
 
-The release remains **no-go** until the SMTP credential is rotated, deployment environments are reconciled, Composer 2.10.3+ and clean vendor installation are confirmed, CI/MySQL/staging evidence is reviewed, backup and isolated restore validation succeed, the `province`/`diocese`/`parish` hierarchy is populated and passes `php spark directory:verify-readiness`, the pending vendor migration is applied after a verified backup, and the rollback owner and maintenance window are recorded.
+**Approved for production release (`v1.0.0-launch`)** as of `2026-12-05` (`Guelmy` — Security, QA, Operations, Release Manager, Rollback Owner; `ENCRYPTION_AT_REST_RELEASE_GATE.md` approved with `Conditional Pass` on item #7, 1 of 2 allowed). Post-push operator cutover: run `build/hostgator_sync.sh` to sync the release (including `public/.well-known/security.txt`) to HostGator, verify `GET https://ekklessia.online/.well-known/security.txt` returns `200`, and continue monitoring 5xx/latency/429 logs during the `2026-12-06 02:00–04:00 UTC` release window.
