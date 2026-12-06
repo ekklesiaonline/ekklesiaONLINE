@@ -80,6 +80,37 @@ final class SystemAdminCreateAdminUiIntegrationTest extends CIUnitTestCase
         $this->assertStringContainsString('name="new_password_confirm"', $response);
     }
 
+    public function testDioceseAdminEditButtonDerivesProvinceIdFromDioceseWhenProfileProvinceIsMissing(): void
+    {
+        $actorUserId = $this->insertUser('system.admin.actor.diocese.prov', 'system.admin.actor.diocese.prov@example.org');
+        $this->insertProfile($actorUserId, null, null, 'System', 'Admin');
+        $this->injectSystemAdminAuth($actorUserId);
+
+        $provinceId = $this->insertProvince('Derived Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Derived Diocese');
+
+        $targetUserId = $this->insertUser('diocese.admin.noprovid', 'diocese.admin.noprovid@example.org');
+        $this->insertProfile($targetUserId, null, $dioceseId, 'Lay', 'Admin');
+        $this->db->table($this->resolveTableName('auth_groups_users'))->insert([
+            'user_id' => $targetUserId,
+            'group' => 'dioceseadmin',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $rows = (new \App\Services\SystemAdminUserService($this->db))->dioceseAdminRows($this->resolveTableName('profile'));
+        $matched = array_values(array_filter($rows, static fn (array $r): bool => (int) ($r['user_id'] ?? 0) === $targetUserId));
+        $this->assertCount(1, $matched);
+        $this->assertSame($provinceId, (int) ($matched[0]['province_id'] ?? 0));
+
+        $response = $this->makeController('get')->listDioceseAdmins();
+
+        $this->assertIsString($response);
+        $this->assertMatchesRegularExpression(
+            '/data-bs-target="#editDioceseAdminModal"[^>]*data-id="' . $targetUserId . '"[^>]*data-province-id="' . $provinceId . '"[^>]*data-diocese-id="' . $dioceseId . '"/s',
+            $response
+        );
+    }
+
     public function testSystemAdminPageRendersCreatePanelAndResetModal(): void
     {
         $actorUserId = $this->insertUser('system.admin.actor.system.page', 'system.admin.actor.system.page@example.org');
