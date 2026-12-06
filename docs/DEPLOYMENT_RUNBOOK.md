@@ -218,6 +218,50 @@ php spark shield:user activate -e <admin-email>   # users.active defaults to 0; 
 php spark user:check <user_id>                  # verify profile + group membership
 ```
 
+Register that first `systemadmin` as the singleton primary system administrator (`system_admin_primary`) and grant the five primary permissions (`BackfillSystemAdminPrimary` runs during `migrate --all` before any users exist, so `system_admin_primary` starts empty; without it, `isPrimarySystemAdmin()` returns `false` and `SystemAdminUsers` rejects creating/editing province and diocese admins with `provinceOutsideActorScope` / `dioceseOutsideActorScope`):
+
+```bash
+php -r '
+$uid = (int) $argv[1];
+$env = [];
+foreach (file(".env") as $l) {
+    $l = trim($l);
+    if ($l === "" || $l[0] === "#" || !str_contains($l, "=")) continue;
+    [$k, $v] = explode("=", $l, 2);
+    $env[trim($k)] = trim(trim($v), "\"'\''");
+}
+$db = new mysqli(
+    $env["database.default.hostname"] ?? "localhost",
+    $env["database.default.username"] ?? "",
+    $env["database.default.password"] ?? "",
+    $env["database.default.database"] ?? "",
+    (int) ($env["database.default.port"] ?? 3306)
+);
+$db->set_charset("utf8mb4");
+$now = gmdate("Y-m-d H:i:s");
+$chk = $db->prepare("SELECT COUNT(*) AS c FROM users u JOIN auth_groups_users agu ON agu.user_id = u.id WHERE u.id = ? AND u.active = 1 AND agu.`group` = \"systemadmin\"");
+$chk->bind_param("i", $uid);
+$chk->execute();
+if ((int) $chk->get_result()->fetch_assoc()["c"] !== 1) { fwrite(STDERR, "User {$uid} is not an active systemadmin\n"); exit(1); }
+if ((int) $db->query("SELECT COUNT(*) AS c FROM system_admin_primary WHERE id = 1")->fetch_assoc()["c"] === 0) {
+    $ins = $db->prepare("INSERT INTO system_admin_primary (id, user_id, created_at, updated_at) VALUES (1, ?, ?, ?)");
+    $ins->bind_param("iss", $uid, $now, $now);
+    $ins->execute();
+}
+foreach (["system.primary", "system.admin.create", "system.admin.update", "system.admin.delete", "system.admin.reset_password"] as $perm) {
+    $p = $db->prepare("SELECT COUNT(*) AS c FROM auth_permissions_users WHERE user_id = ? AND permission = ?");
+    $p->bind_param("is", $uid, $perm);
+    $p->execute();
+    if ((int) $p->get_result()->fetch_assoc()["c"] === 0) {
+        $g = $db->prepare("INSERT INTO auth_permissions_users (user_id, permission, created_at) VALUES (?, ?, ?)");
+        $g->bind_param("iss", $uid, $perm, $now);
+        $g->execute();
+    }
+}
+print_r($db->query("SELECT * FROM system_admin_primary")->fetch_assoc());
+' -- <user_id>
+```
+
 Then sign in at `/login` and confirm the system dashboard loads.
 
 `App\Services\AdminCreationService::createAdmin()` is **not** a bootstrap path — it generates a random password and is used by existing admins creating further admin accounts through the UI (credential-email flow). Do not use it for the first account.
