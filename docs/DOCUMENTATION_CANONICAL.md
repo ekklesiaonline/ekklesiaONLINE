@@ -57,6 +57,8 @@ This file is the single source of truth for which documentation should be retain
   Canonical role-to-menu permission policy enforced by `PermissionRoleSyncSeeder`.
 - `docs/ORDINARY_AUTHORIZATION.md`
   Canonical ordinary/episcopal authorization policy: shared schema boundaries, office approval, delegation, `canon_to_ordinary`, and the migration/activation runbook.
+- `docs/TUTORIAL_INSTALL_FIRST_ORDINARY.md`
+  Illustrated step-by-step System Admin tutorial for bootstrapping a diocese's first Ordinary (including Diocesan Admin prerequisites, the two-reviewer gate, screenshots, and troubleshooting).
 - `docs/DEANERY_AUTHORIZATION.md`
   Canonical deanery scoping policy: deanery creation/membership, regional-dean office scope, and deanery routes.
 - `docs/CONTENT_SECURITY_POLICY.md`
