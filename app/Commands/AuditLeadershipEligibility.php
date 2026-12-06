@@ -35,7 +35,7 @@ class AuditLeadershipEligibility extends BaseCommand
         }
 
         $builder = $db->table('leadership_position lp')
-            ->select('lp.id, lp.user_id, lp.person_id, lp.scope_type, lp.parish_id, lp.diocese_id, lp.province_id, lp.title, lp.role_category, lp.active')
+            ->select('lp.id, lp.user_id, lp.person_id, lp.scope_type, lp.parish_id, lp.deanery_id, lp.diocese_id, lp.province_id, lp.title, lp.role_code, lp.role_category, lp.clergy_order, lp.active')
             ->orderBy('lp.parish_id', 'ASC')
             ->orderBy('lp.id', 'ASC');
 
