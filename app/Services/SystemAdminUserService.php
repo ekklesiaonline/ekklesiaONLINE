@@ -548,7 +548,10 @@ class SystemAdminUserService
     public function dioceseAdminRows(string $profileTable): array
     {
         return $this->db->table('auth_groups_users agu')
-            ->select('agu.user_id, ai.secret AS email, p.first_name, p.last_name, p.phone, p.diocese_id, p.province_id, d.name AS diocese_name, pr.name AS province_name, pr.province_number')
+            ->select(
+                'agu.user_id, ai.secret AS email, p.first_name, p.last_name, p.phone, p.diocese_id, COALESCE(NULLIF(d.province_id, 0), NULLIF(p.province_id, 0)) AS province_id, d.name AS diocese_name, pr.name AS province_name, pr.province_number',
+                false
+            )
             ->join($profileTable . ' p', 'p.user_id = agu.user_id', 'left')
             ->join('diocese d', 'd.id = p.diocese_id', 'left')
             ->join('province pr', 'pr.id = d.province_id', 'left')

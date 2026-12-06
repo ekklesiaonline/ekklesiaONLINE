@@ -306,19 +306,29 @@ $admins = $admins ?? [];
 
     document.getElementById('editDioceseAdminModal').addEventListener('show.bs.modal', function(e) {
         const btn = e.relatedTarget;
-        document.getElementById('editDioceseAdminForm').action = '<?= base_url('system/admins/update/') ?>' + btn.dataset.id;
-        document.getElementById('editDiaAFirstName').value = btn.dataset.firstName;
-        document.getElementById('editDiaALastName').value = btn.dataset.lastName;
-        document.getElementById('editDiaAEmail').value = btn.dataset.email;
+        document.getElementById('editDioceseAdminForm').action = '<?= base_url('system/admins/update/') ?>' + (btn.dataset.id || '');
+        document.getElementById('editDiaAFirstName').value = btn.dataset.firstName || '';
+        document.getElementById('editDiaALastName').value = btn.dataset.lastName || '';
+        document.getElementById('editDiaAEmail').value = btn.dataset.email || '';
         document.getElementById('editDiaAPhone').value = btn.dataset.phone || '';
         const provSel = document.getElementById('editDiaAProvinceId');
-        if (provSel) {
-            provSel.value = btn.dataset.provinceId;
-            filterDioceseOptions('editDiaADioceseId', parseInt(btn.dataset.provinceId, 10) || 0);
-        }
         const diocSel = document.getElementById('editDiaADioceseId');
+        const dioceseId = btn.dataset.dioceseId || '';
+        let provinceId = btn.dataset.provinceId || '';
+        if (!provinceId && dioceseId && diocSel && diocSel._dioceseOptions) {
+            const match = diocSel._dioceseOptions.find(function(opt) {
+                return opt.value === dioceseId;
+            });
+            if (match && match.province > 0) {
+                provinceId = String(match.province);
+            }
+        }
+        if (provSel) {
+            provSel.value = provinceId;
+            filterDioceseOptions('editDiaADioceseId', parseInt(provinceId, 10) || 0);
+        }
         if (diocSel) {
-            diocSel.value = btn.dataset.dioceseId;
+            diocSel.value = dioceseId;
         }
     });
 </script>
