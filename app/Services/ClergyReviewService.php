@@ -582,6 +582,70 @@ final class ClergyReviewService
             && strtotime($ordainedOn) > strtotime($priorOrdainedOn);
     }
 
+    /**
+     * Complete a legacy verified ordination whose date is missing without
+     * replacing its original evidence or verification provenance.
+     */
+    public function completeOrdinationDate(int $personId, int $dioceseId, string $order,
+        string $ordainedOn, string $evidenceReference, int $reviewerId): ?int
+    {
+        if (! in_array($order, ['deacon', 'priest', 'bishop'], true)
+            || ! $this->validDate($ordainedOn)
+            || ! $this->completedOrdinationDatePreservesSequence($personId, $order, $ordainedOn)
+            || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
+            || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
+            || $this->db->table('person')->where('id', $personId)->countAllResults() === 0) {
+            return null;
+        }
+
+        $row = $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'verified')
+            ->groupStart()->where('ordained_on', null)->orWhere('ordained_on', '')->groupEnd()
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+        if ($row === null) {
+            return null;
+        }
+
+        $id = (int) $row['id'];
+        $this->db->table('clergy_ordination')
+            ->where('id', $id)
+            ->groupStart()->where('ordained_on', null)->orWhere('ordained_on', '')->groupEnd()
+            ->update([
+                'ordained_on' => $ordainedOn,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+        return $this->db->affectedRows() === 1 ? $id : null;
+    }
+
+    private function completedOrdinationDatePreservesSequence(int $personId, string $order, string $ordainedOn): bool
+    {
+        $time = strtotime($ordainedOn);
+        if ($time === false) {
+            return false;
+        }
+
+        if ($order !== 'deacon') {
+            $priorOrder = $order === 'priest' ? 'deacon' : 'priest';
+            $priorDate = $this->verifiedOrdinationDate($personId, $priorOrder);
+            if ($priorDate === null || $time <= strtotime($priorDate)) {
+                return false;
+            }
+        }
+        if ($order !== 'bishop') {
+            $nextOrder = $order === 'deacon' ? 'priest' : 'bishop';
+            $nextDate = $this->verifiedOrdinationDate($personId, $nextOrder);
+            if ($nextDate !== null && $time >= strtotime($nextDate)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public function verifyOrdination(int $personId, int $dioceseId, string $order, ?string $track,
         ?string $ordainedOn, string $evidenceReference, int $reviewerId): ?int
     {

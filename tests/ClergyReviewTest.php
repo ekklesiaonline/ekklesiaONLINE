@@ -489,6 +489,70 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertNotNull($row['verified_at']);
     }
 
+    public function testCompleteOrdinationDateFillsMissingDateWithoutReplacingEvidence(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $ordinationId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'deacon_track' => 'transitional',
+            'verification_status' => 'verified',
+            'evidence_reference' => 'original-diaconal-evidence',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+        $ordainedOn = date('Y-m-d', strtotime('-3 years'));
+
+        self::assertSame($ordinationId, $review->completeOrdinationDate(
+            $person, $diocese, 'deacon', $ordainedOn, 'date-completion-evidence', $reviewer
+        ));
+
+        $row = $this->db->table('clergy_ordination')->where('id', $ordinationId)->get()->getRowArray();
+        self::assertSame($ordainedOn, $row['ordained_on']);
+        self::assertSame('original-diaconal-evidence', $row['evidence_reference']);
+        self::assertSame(999, (int) $row['verified_by_user_id']);
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'deacon', $ordainedOn, 'second-completion-attempt', $reviewer
+        ));
+    }
+
+    public function testCompletePriestOrdinationDatePreservesChronology(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $deaconOrdainedOn = date('Y-m-d', strtotime('-4 years'));
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => $deaconOrdainedOn,
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $priestId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'priest', $deaconOrdainedOn, 'same-day-is-invalid', $reviewer
+        ));
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'priest', date('Y-m-d', strtotime($deaconOrdainedOn . ' -1 day')), 'too-early', $reviewer
+        ));
+        self::assertSame($priestId, $review->completeOrdinationDate(
+            $person, $diocese, 'priest', date('Y-m-d', strtotime('-2 years')), 'date-completion-evidence', $reviewer
+        ));
+    }
+
     private function authorization(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);
