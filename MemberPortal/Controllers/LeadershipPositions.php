@@ -314,7 +314,7 @@ class LeadershipPositions extends BaseController
 
         // Revoked offices are retained as history; reactivating them through the
         // ordinary edit flow would leave them permanently outside review.
-        if (! empty($position['revoked_at']) && $this->request->getPost('active')) {
+        if (! empty($position['revoked_at']) && (int) ($position['active'] ?? 0) !== 1 && $this->request->getPost('active')) {
             return redirect()->back()->withInput()->with('error', lang('Leadership.revokedOfficeCannotReactivate'));
         }
 
