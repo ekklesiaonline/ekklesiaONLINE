@@ -467,4 +467,13 @@ return [
     'chartLabelExpenses'       => 'Dépenses',
     'sacramentDiscrepancyHeading' => 'Incohérence des données sacramentelles',
     'sacramentDiscrepancyIntro' => 'Vos registres sacramentels ne concordent pas avec les indicateurs d\'adhésion ci-dessous :',
+
+    // Diocesan clergy attention
+    'dioceseClergyAttentionTitle'      => 'Clergé en Attente d\'Action',
+    'dioceseClergyAttentionDesc'       => 'Des comptes du clergé ou des actes canoniques diocésains nécessitent une action.',
+    'clergyAwaitingAppointmentLabel'   => 'En attente de nomination paroissiale',
+    'clergyPendingRequestsLabel'       => 'Demandes de nomination en attente',
+    'clergyPendingOfficesLabel'        => 'Charges en attente d\'approbation',
+    'clergyUnverifiedOrdinationsLabel' => 'Ordinations non vérifiées',
+    'manageClergyBtn'                  => 'Gérer le Clergé',
 ];

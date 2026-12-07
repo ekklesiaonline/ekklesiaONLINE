@@ -69,4 +69,5 @@ return [
     'employmentSelectPrompt' => '— Type d’emploi —',
     'roleCategorySelectPrompt' => '— Catégorie —',
     'clergyOrderSelectPrompt' => '— Ordre (clergé uniquement) —',
+    'selectParish' => 'Sélectionner une paroisse',
 ];

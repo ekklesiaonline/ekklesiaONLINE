@@ -35,12 +35,16 @@ class ClergyInvitationService
         helper('text');
         $token = random_string('crypto', 20);
 
-        $identityModel->insert([
+        $invitationLifetime = max((int) setting('Auth.magicLinkLifetime'), 48 * 3600);
+        $inserted = $identityModel->insert([
             'user_id' => $user->id,
             'type'    => Session::ID_TYPE_MAGIC_LINK,
             'secret'  => $token,
-            'expires' => Time::now()->addSeconds(setting('Auth.magicLinkLifetime')),
+            'expires' => Time::now()->addSeconds($invitationLifetime),
         ]);
+        if ($inserted === false) {
+            throw new \RuntimeException('CLERGY_INVITATION_TOKEN_FAILED');
+        }
 
         if (defined('ENVIRONMENT') && ENVIRONMENT === 'testing') {
             $this->recordSent($userId);
@@ -49,7 +53,7 @@ class ClergyInvitationService
 
         $scopeService = new EmailScopeService();
         $scope        = $scopeService->resolveScopeForUser($userId);
-        $email        = $scopeService->credentialMailer($scope, ['overrides' => ['mailType' => 'html']]);
+        $email        = $scopeService->credentialMailer($scope, ['overrides' => ['mailType' => 'html', 'wordWrap' => false]]);
 
         $email->setTo($recipientEmail);
         $email->setSubject(lang('Clergy.invitationSubject'));

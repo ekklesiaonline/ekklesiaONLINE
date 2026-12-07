@@ -6,6 +6,8 @@
 <?php
 $locale = service('request')->getLocale() ?: config('App')->defaultLocale;
 $isElevatedAdmin = $isElevatedAdmin ?? false;
+$isClergy = $isClergy ?? false;
+$isClergyAwaitingAppointment = $isClergy && empty($profile['parish_id']);
 $adminScope = $adminScope ?? null;
 // Elevated admins (system/province/diocese) are not tied to a single parish by
 // design, so their real affiliation status should be shown as-is rather than
@@ -97,9 +99,15 @@ $adminParishNames = $hasAdminScope
                 <div class="flex-grow-1 text-center text-md-start">
                     <h3 class="mb-1"><?= esc($displayName) ?></h3>
                     <p class="text-muted mb-2"><?= esc($user->email) ?></p>
-                    <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal">
-                        <?= lang('Profile.status' . ucfirst($membershipStatus)) ?>
-                    </span>
+                    <?php if ($isClergyAwaitingAppointment): ?>
+                        <span class="badge border border-info text-info fw-normal">
+                            <?= esc(lang('ClergyPortal.awaitingAppointmentTitle')) ?>
+                        </span>
+                    <?php else: ?>
+                        <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal">
+                            <?= lang('Profile.status' . ucfirst($membershipStatus)) ?>
+                        </span>
+                    <?php endif; ?>
                 </div>
                 <div class="flex-shrink-0 text-center" style="min-width: 160px;">
                     <div class="completion-pct text-<?= $completionColor ?>"><?= $completionPct ?>%</div>
@@ -121,7 +129,7 @@ $adminParishNames = $hasAdminScope
             </ol>
         </nav>
         <div class="d-flex gap-2">
-            <?php if (empty($profile['parish_id']) && !$isElevatedAdmin): ?>
+            <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                     <button type="button" class="btn btn-warning" disabled>
                         <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= lang('Profile.joinParishPendingApproval') ?>

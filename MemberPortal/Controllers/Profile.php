@@ -65,6 +65,7 @@ class Profile extends BaseController
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
+        $data['isClergy'] = $user->inGroup('clergy');
         $data['adminScope'] = $isElevatedAdmin ? $this->resolveElevatedAdminScopeLabel($user) : null;
         $data['parishAffiliation'] = $this->resolveParishAffiliation($profile);
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));
@@ -109,6 +110,7 @@ class Profile extends BaseController
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
+        $data['isClergy'] = $user->inGroup('clergy');
         $data['adminScope'] = $isElevatedAdmin ? $this->resolveElevatedAdminScopeLabel($user) : null;
         $data['parishAffiliation'] = $this->resolveParishAffiliation($profile);
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));

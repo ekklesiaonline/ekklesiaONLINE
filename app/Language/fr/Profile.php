@@ -158,4 +158,5 @@ return [
     'canonicalPersonId'         => 'ID canonique de la personne',
     'canonicalPersonIdHint'     => 'Ce numéro d’identité reste le même dans toutes les paroisses.',
     'canonicalIdentityEditHint' => 'La mise à jour de ces champs d’identité met également à jour votre fiche de personne canonique.',
+    'clergyJoinParishManagedByDiocese' => 'Les affectations paroissiales du clergé sont gérées par le bureau diocésain une fois la nomination approuvée.',
 ];

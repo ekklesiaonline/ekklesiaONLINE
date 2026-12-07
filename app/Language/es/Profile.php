@@ -158,4 +158,5 @@ return [
     'canonicalPersonId'         => 'ID canónico de persona',
     'canonicalPersonIdHint'     => 'Este número de identidad permanece igual en todas las parroquias.',
     'canonicalIdentityEditHint' => 'Las actualizaciones de estos campos de identidad también actualizan su registro de persona canónica.',
+    'clergyJoinParishManagedByDiocese' => 'Las asignaciones parroquiales del clero son gestionadas por la oficina diocesana una vez aprobado el nombramiento.',
 ];

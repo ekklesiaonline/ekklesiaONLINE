@@ -500,4 +500,13 @@ return [
     'trend12Months'            => '12-Month Trend',
     'chartLabelIncome'         => 'Income',
     'chartLabelExpenses'       => 'Expenses',
+
+    // Diocesan clergy attention
+    'dioceseClergyAttentionTitle'      => 'Clergy Awaiting Action',
+    'dioceseClergyAttentionDesc'       => 'Diocesan clergy accounts or canonical actions currently require attention.',
+    'clergyAwaitingAppointmentLabel'   => 'Awaiting parish appointment',
+    'clergyPendingRequestsLabel'       => 'Pending appointment requests',
+    'clergyPendingOfficesLabel'        => 'Offices awaiting approval',
+    'clergyUnverifiedOrdinationsLabel' => 'Unverified ordinations',
+    'manageClergyBtn'                  => 'Manage Clergy',
 ];

@@ -52,14 +52,24 @@ if ($requireSpecial) {
 
                     <div class="mb-3">
                         <label for="new_password" class="form-label"><?= lang('Auth.resetNewPassword') ?></label>
-                        <input
-                            type="password"
-                            id="new_password"
-                            name="new_password"
-                            class="form-control"
-                            autocomplete="new-password"
-                            required
-                            minlength="<?= (int) $minLength ?>">
+                        <div class="input-group">
+                            <input
+                                type="password"
+                                id="new_password"
+                                name="new_password"
+                                class="form-control"
+                                autocomplete="new-password"
+                                required
+                                minlength="<?= (int) $minLength ?>">
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary password-toggle-btn"
+                                data-target="new_password"
+                                aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
+                                aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
                         <div class="form-text">
                             <ul class="list-unstyled small mb-0" id="passwordRequirements">
                                 <li id="req-length" class="text-danger"><?= lang('System.passwordTooShort', [$minLength]) ?></li>
@@ -73,16 +83,26 @@ if ($requireSpecial) {
 
                     <div class="mb-4">
                         <label for="new_password_confirm" class="form-label"><?= lang('Auth.resetConfirmPass') ?></label>
-                        <input
-                            type="password"
-                            id="new_password_confirm"
-                            name="new_password_confirm"
-                            class="form-control"
-                            autocomplete="new-password"
-                            required
-                            minlength="<?= (int) $minLength ?>">
-                        <div class="invalid-feedback" id="confirmMismatch">
-                            <?= lang('System.passwordsDoNotMatch') ?>
+                        <div class="input-group has-validation">
+                            <input
+                                type="password"
+                                id="new_password_confirm"
+                                name="new_password_confirm"
+                                class="form-control"
+                                autocomplete="new-password"
+                                required
+                                minlength="<?= (int) $minLength ?>">
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary password-toggle-btn"
+                                data-target="new_password_confirm"
+                                aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
+                                aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                            <div class="invalid-feedback" id="confirmMismatch">
+                                <?= lang('System.passwordsDoNotMatch') ?>
+                            </div>
                         </div>
                     </div>
 
@@ -149,6 +169,24 @@ if ($requireSpecial) {
         if (submitBtn.disabled) {
             e.preventDefault();
         }
+    });
+
+    const showLabel = <?= json_encode((string) lang('Auth.showPassword'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const hideLabel = <?= json_encode((string) lang('Auth.hidePassword'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    document.querySelectorAll('.password-toggle-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const target = document.getElementById(btn.dataset.target);
+            if (!target) return;
+            const showing = target.type === 'text';
+            target.type = showing ? 'password' : 'text';
+            const icon = btn.querySelector('i');
+            if (icon) {
+                icon.className = showing ? 'bi bi-eye' : 'bi bi-eye-slash';
+            }
+            btn.setAttribute('aria-label', showing ? showLabel : hideLabel);
+            btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+            target.focus();
+        });
     });
 </script>
 <?php $this->endSection() ?>

@@ -483,8 +483,43 @@ abstract class BaseController extends Controller
             return $this->operationalParishId = null;
         }
 
+        $homeParishId = $this->getHomeparishId();
+        if ($homeParishId === null && auth()->loggedIn() && auth()->user()?->inGroup('clergy')) {
+            $userId = (int) (auth()->id() ?? 0);
+            if ($userId > 0) {
+                try {
+                    $db = db_connect();
+                    if ($db->tableExists('leadership_position')) {
+                        $today = date('Y-m-d');
+                        $position = $db->table('leadership_position')
+                            ->select('parish_id')
+                            ->where('user_id', $userId)
+                            ->where('scope_type', 'parish')
+                            ->where('parish_id IS NOT NULL', null, false)
+                            ->where('parish_id >', 0)
+                            ->where('active', 1)
+                            ->where('approved_at IS NOT NULL', null, false)
+                            ->where('revoked_at IS NULL', null, false)
+                            ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+                            ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd()
+                            ->orderBy('pastoral_in_charge', 'DESC')
+                            ->orderBy('id', 'ASC')
+                            ->get()
+                            ->getRowArray();
+                        $appointedParishId = (int) ($position['parish_id'] ?? 0);
+                        if ($appointedParishId > 0) {
+                            $this->operationalParishResolved = true;
+                            return $this->operationalParishId = $appointedParishId;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Fall through to null operational parish.
+                }
+            }
+        }
+
         $this->operationalParishResolved = true;
-        return $this->operationalParishId = $this->getHomeparishId();
+        return $this->operationalParishId = $homeParishId;
     }
 
     /**

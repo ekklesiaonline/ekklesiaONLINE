@@ -188,6 +188,49 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
     </div>
 <?php endif; ?>
 
+<?php
+$clergyAttention = $clergy_attention ?? [
+    'awaiting_appointment' => 0,
+    'pending_requests' => 0,
+    'pending_offices' => 0,
+    'unverified_ordinations' => 0,
+    'total_attention' => 0,
+];
+?>
+<?php if ((int) ($clergyAttention['total_attention'] ?? 0) > 0): ?>
+<div class="card border-warning mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h6 class="mb-0"><i class="bi bi-person-badge text-warning" aria-hidden="true"></i> <?= lang('Dashboard.dioceseClergyAttentionTitle') ?></h6>
+        <a href="<?= base_url('diocese/clergy') ?>" class="btn btn-sm btn-outline-primary"><?= lang('Dashboard.manageClergyBtn') ?></a>
+    </div>
+    <div class="card-body">
+        <p class="text-muted small mb-2"><?= lang('Dashboard.dioceseClergyAttentionDesc') ?></p>
+        <div class="d-flex flex-wrap gap-2">
+            <?php if ((int) ($clergyAttention['awaiting_appointment'] ?? 0) > 0): ?>
+                <span class="badge border border-warning text-warning fw-normal">
+                    <?= lang('Dashboard.clergyAwaitingAppointmentLabel') ?>: <?= (int) $clergyAttention['awaiting_appointment'] ?>
+                </span>
+            <?php endif; ?>
+            <?php if ((int) ($clergyAttention['pending_requests'] ?? 0) > 0): ?>
+                <span class="badge border border-primary text-primary fw-normal">
+                    <?= lang('Dashboard.clergyPendingRequestsLabel') ?>: <?= (int) $clergyAttention['pending_requests'] ?>
+                </span>
+            <?php endif; ?>
+            <?php if ((int) ($clergyAttention['pending_offices'] ?? 0) > 0): ?>
+                <span class="badge border border-info text-info fw-normal">
+                    <?= lang('Dashboard.clergyPendingOfficesLabel') ?>: <?= (int) $clergyAttention['pending_offices'] ?>
+                </span>
+            <?php endif; ?>
+            <?php if ((int) ($clergyAttention['unverified_ordinations'] ?? 0) > 0): ?>
+                <span class="badge border border-secondary text-secondary fw-normal">
+                    <?= lang('Dashboard.clergyUnverifiedOrdinationsLabel') ?>: <?= (int) $clergyAttention['unverified_ordinations'] ?>
+                </span>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php if ((int) ($pending_admin_reviews_count ?? 0) > 0): ?>
 <!-- Pending registration approvals (diocese oversight only — parish admins moderate) -->
 <div class="card border-warning mb-4">

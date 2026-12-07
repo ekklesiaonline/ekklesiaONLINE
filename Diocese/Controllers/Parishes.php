@@ -855,11 +855,12 @@ class Parishes extends BaseController
     protected function allowedAssignableRoles(): array
     {
         // Only diocesan/system administrators may create or remove parish admin accounts.
+        // Clergy are diocese-owned and managed through /diocese/clergy and /parish/clergy.
         if ($this->isParishAdminOnly()) {
-            return ['clergy', 'treasurer', 'volunteer_coordinator'];
+            return ['treasurer', 'volunteer_coordinator'];
         }
 
-        return ['parishadmin', 'clergy', 'treasurer', 'volunteer_coordinator'];
+        return ['parishadmin', 'treasurer', 'volunteer_coordinator'];
     }
 
     protected function getProvinceOptions(): array

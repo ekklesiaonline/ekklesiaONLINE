@@ -176,4 +176,7 @@ return [
     'bannerPreviewLabel' => 'Banner Preview',
 
     'btn_backToParish' => 'Back to Parish',
+
+    'textNoMembersAvailableToPromote' => 'No hay miembros parroquiales activos disponibles para promover.',
+    'textClergyManagedAtDiocese' => 'Las cuentas de clero son creadas y gestionadas por la oficina diocesana (/diocese/clergy). Las parroquias solicitan nombramientos de clero desde /parish/clergy.',
 ];

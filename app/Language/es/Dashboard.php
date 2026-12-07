@@ -470,4 +470,13 @@ return [
     'chartLabelExpenses'       => 'Gastos',
     'sacramentDiscrepancyHeading' => 'Discrepancia en datos sacramentales',
     'sacramentDiscrepancyIntro' => 'Sus registros sacramentales no coinciden con las marcas de membresía que se muestran a continuación:',
+
+    // Diocesan clergy attention
+    'dioceseClergyAttentionTitle'      => 'Clero Pendiente de Atención',
+    'dioceseClergyAttentionDesc'       => 'Hay cuentas de clero o acciones canónicas diocesanas que requieren revisión o nombramiento.',
+    'clergyAwaitingAppointmentLabel'   => 'En espera de nombramiento parroquial',
+    'clergyPendingRequestsLabel'       => 'Solicitudes de nombramiento pendientes',
+    'clergyPendingOfficesLabel'        => 'Cargos pendientes de aprobación',
+    'clergyUnverifiedOrdinationsLabel' => 'Ordenaciones sin verificar',
+    'manageClergyBtn'                  => 'Gestionar Clero',
 ];

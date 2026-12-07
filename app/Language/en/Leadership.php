@@ -69,4 +69,5 @@ return [
     'reqGoodStanding' => 'communicant-in-good-standing status (or a good-standing override)',
     'reqVerifiedOrder' => 'a verified ordination, matching office and current standing in the appointment diocese',
     'noPortalAccess' => 'no portal access',
+    'selectParish' => 'Select parish',
 ];
