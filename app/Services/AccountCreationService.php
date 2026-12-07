@@ -179,6 +179,11 @@ class AccountCreationService
                 throw new \RuntimeException('Failed to attach the account to its parish.');
             }
 
+            $expectedOrder = strtolower(trim((string) ($data['expected_order'] ?? '')));
+            if ($role === 'clergy' && $personId !== null && in_array($expectedOrder, ['deacon', 'priest', 'bishop'], true)) {
+                $this->createPendingOrdinationExpectation($personId, $expectedOrder);
+            }
+
             $this->db->transComplete();
 
             if ($this->db->transStatus() === false) {
@@ -197,6 +202,39 @@ class AccountCreationService
                 'message' => $e->getMessage(),
             ]);
             throw ($e instanceof \RuntimeException) ? $e : new \RuntimeException($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Stage the invited cleric's expected order as unverified review work.
+     * The row is evidence-less and pending, so it never proves ordination;
+     * verification later updates it in place rather than duplicating it.
+     */
+    private function createPendingOrdinationExpectation(int $personId, string $order): void
+    {
+        if (! $this->db->tableExists('clergy_ordination')) {
+            return;
+        }
+
+        $exists = $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->whereIn('verification_status', ['pending', 'verified'])
+            ->countAllResults() > 0;
+        if ($exists) {
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $inserted = $this->db->table('clergy_ordination')->insert([
+            'person_id' => $personId,
+            'order_code' => $order,
+            'verification_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if (! $inserted) {
+            throw new \RuntimeException('Failed to stage the expected ordination for review.');
         }
     }
 

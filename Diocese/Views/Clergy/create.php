@@ -43,6 +43,19 @@
             </div>
 
             <div class="mb-3">
+                <label class="form-label d-block"><?= lang('Clergy.expectedOrder') ?> <span class="text-danger">*</span></label>
+                <div class="d-flex flex-wrap gap-3" role="radiogroup" aria-label="<?= esc(lang('Clergy.expectedOrder'), 'attr') ?>">
+                    <?php foreach (['deacon', 'priest', 'bishop'] as $orderOption): ?>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="expected_order" id="expected_order_<?= esc($orderOption, 'attr') ?>" value="<?= esc($orderOption, 'attr') ?>" <?= old('expected_order') === $orderOption ? 'checked' : '' ?> required>
+                            <label class="form-check-label" for="expected_order_<?= esc($orderOption, 'attr') ?>"><?= lang('Clergy.order.' . $orderOption) ?></label>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <small class="text-muted d-block mt-1"><?= lang('Clergy.expectedOrderHelp') ?></small>
+            </div>
+
+            <div class="mb-3">
                 <label for="person_search" class="form-label"><?= lang('Clergy.linkExistingPerson') ?></label>
                 <input type="text" class="form-control" id="person_search" autocomplete="off" placeholder="<?= esc(lang('Clergy.linkExistingPersonHelp')) ?>">
                 <input type="hidden" id="person_id" name="person_id" value="<?= esc(old('person_id')) ?>">

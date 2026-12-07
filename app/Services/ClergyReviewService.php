@@ -528,26 +528,97 @@ final class ClergyReviewService
             ->get()->getRowArray() ?: null;
     }
 
+    public function hasVerifiedOrdination(int $personId, string $order): bool
+    {
+        return $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'verified')
+            ->countAllResults() > 0;
+    }
+
+    /** Return the verified order required before $order, or null when satisfied. */
+    public function missingOrdinationPrerequisite(int $personId, string $order): ?string
+    {
+        if ($order === 'priest' && ! $this->hasVerifiedOrdination($personId, 'deacon')) {
+            return 'deacon';
+        }
+        if ($order === 'bishop' && ! $this->hasVerifiedOrdination($personId, 'priest')) {
+            return 'priest';
+        }
+
+        return null;
+    }
+
+    public function verifiedOrdinationDate(int $personId, string $order): ?string
+    {
+        $row = $this->db->table('clergy_ordination')
+            ->select('ordained_on')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'verified')
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+
+        $date = trim((string) ($row['ordained_on'] ?? ''));
+        return $date !== '' && $this->validDate($date) ? $date : null;
+    }
+
+    public function ordinationDateIsAfterRequiredPriorOrder(int $personId, string $order, string $ordainedOn): bool
+    {
+        $priorOrder = match ($order) {
+            'priest' => 'deacon',
+            'bishop' => 'priest',
+            default => null,
+        };
+        if ($priorOrder === null) {
+            return true;
+        }
+
+        $priorOrdainedOn = $this->verifiedOrdinationDate($personId, $priorOrder);
+
+        return $priorOrdainedOn !== null
+            && strtotime($ordainedOn) !== false
+            && strtotime($ordainedOn) > strtotime($priorOrdainedOn);
+    }
+
     public function verifyOrdination(int $personId, int $dioceseId, string $order, ?string $track,
         ?string $ordainedOn, string $evidenceReference, int $reviewerId): ?int
     {
+        $track = $track === '' ? null : $track;
+        $ordainedOn = $ordainedOn === '' ? null : $ordainedOn;
         if (! in_array($order, ['deacon', 'priest', 'bishop'], true)
-            || ($track !== null && ! in_array($track, ['vocational', 'transitional'], true))
-            || ($track !== null && $order !== 'deacon')
+            || $ordainedOn === null || ! $this->validDate($ordainedOn)
+            || ($order === 'deacon' && ! in_array($track, ['vocational', 'transitional'], true))
+            || ($order !== 'deacon' && $track !== null)
+            || $this->missingOrdinationPrerequisite($personId, $order) !== null
+            || ! $this->ordinationDateIsAfterRequiredPriorOrder($personId, $order, $ordainedOn)
             || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
             || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
             || $this->db->table('person')->where('id', $personId)->countAllResults() === 0
-            || $this->db->table('clergy_ordination')->where('person_id', $personId)
-                ->where('order_code', $order)->where('verification_status', 'verified')->countAllResults() > 0) {
+            || $this->hasVerifiedOrdination($personId, $order)) {
             return null;
         }
-        $model = model(ClergyOrdinationModel::class);
-        $id = $model->insert([
+
+        $payload = [
             'person_id' => $personId, 'order_code' => $order, 'deacon_track' => $track,
             'ordained_on' => $ordainedOn, 'evidence_reference' => trim($evidenceReference),
             'verification_status' => 'verified', 'verified_by_user_id' => $reviewerId,
             'verified_at' => date('Y-m-d H:i:s'),
-        ]);
+        ];
+        $model = model(ClergyOrdinationModel::class);
+        $pending = $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'pending')
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+        if ($pending !== null) {
+            $pendingId = (int) $pending['id'];
+            return $model->update($pendingId, $payload) ? $pendingId : null;
+        }
+
+        $id = $model->insert($payload);
         return $id !== false ? (int) $id : null;
     }
 
