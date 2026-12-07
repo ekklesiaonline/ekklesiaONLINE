@@ -49,7 +49,8 @@ class MemberSearch extends BaseController
         $requestedParishId = (int) ($this->request->getGet('parish_id') ?? 0);
         if ($requestedParishId > 0 && $this->isDioceseAdmin()) {
             $dioceseId = $this->resolveDiocesanPickerScopeId();
-            if ($dioceseId <= 0 || ! (new \App\Services\HierarchyService())->parishInDiocese($requestedParishId, $dioceseId)) {
+            $parish = model('ParishModel')->find($requestedParishId);
+            if ($dioceseId <= 0 || ! is_array($parish) || (int) ($parish['diocese_id'] ?? 0) !== $dioceseId) {
                 return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'SCOPE_FORBIDDEN'), 403);
             }
             $parishId = $requestedParishId;
