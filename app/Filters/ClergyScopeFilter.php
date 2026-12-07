@@ -125,6 +125,13 @@ class ClergyScopeFilter implements FilterInterface
 
         $homeParishId = $this->resolveHomeParishId($userId);
         if (! $isElevated) {
+            if ($homeParishId <= 0 && $user !== null && $user->inGroup('clergy')) {
+                $appointedParishId = (new ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
+                    return $appointedParishId;
+                }
+            }
+
             return $homeParishId;
         }
         if ($homeParishId > 0) {

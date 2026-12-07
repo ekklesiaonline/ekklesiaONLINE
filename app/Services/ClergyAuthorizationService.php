@@ -65,6 +65,49 @@ final class ClergyAuthorizationService
         return $this->matchingGrant($actorId, $permission, $targetType, $targetId) !== null;
     }
 
+    /**
+     * Resolve the primary parish ID for a cleric who holds an active, verified,
+     * approved, and authorized parish clergy office (four-axis verification).
+     */
+    public function resolveAppointedParishId(int $userId): ?int
+    {
+        if ($userId <= 0 || ! $this->db->tableExists('leadership_position') || ! $this->activeAccount($userId)) {
+            return null;
+        }
+
+        $today = date('Y-m-d');
+        $positions = $this->db->table('leadership_position')
+            ->select('id, parish_id')
+            ->where('user_id', $userId)
+            ->where('scope_type', 'parish')
+            ->where('role_category', 'clergy')
+            ->whereIn('role_code', ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'])
+            ->where('parish_id IS NOT NULL', null, false)
+            ->where('parish_id >', 0)
+            ->where('active', 1)
+            ->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at IS NULL', null, false)
+            ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+            ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd()
+            ->orderBy('pastoral_in_charge', 'DESC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($positions as $row) {
+            $positionId = (int) ($row['id'] ?? 0);
+            $parishId = (int) ($row['parish_id'] ?? 0);
+            $dioceseId = $this->dioceseFor('parish', $parishId);
+            if ($parishId > 0 && $dioceseId > 0
+                && $this->verifiedOffice($userId, $positionId, 'parish', $parishId, $dioceseId, self::POLICY['pastoral.parish.view'], 'pastoral.parish.view')
+                && $this->allows($userId, 'pastoral.parish.view', 'parish', $parishId)) {
+                return $parishId;
+            }
+        }
+
+        return null;
+    }
+
     /** Return the effective office or delegation grant used for this decision. */
     public function matchingGrant(int $actorId, string $permission, string $targetType, int $targetId): ?array
     {

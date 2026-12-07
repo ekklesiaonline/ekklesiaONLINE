@@ -46,7 +46,17 @@ class MemberSearch extends BaseController
             ]);
         }
 
-        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $requestedParishId = (int) ($this->request->getGet('parish_id') ?? 0);
+        if ($requestedParishId > 0 && $this->isDioceseAdmin()) {
+            $dioceseId = $this->resolveDiocesanPickerScopeId();
+            $parish = model('ParishModel')->find($requestedParishId);
+            if ($dioceseId <= 0 || ! is_array($parish) || (int) ($parish['diocese_id'] ?? 0) !== $dioceseId) {
+                return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'SCOPE_FORBIDDEN'), 403);
+            }
+            $parishId = $requestedParishId;
+        } else {
+            $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        }
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'PARISH_SCOPE_REQUIRED'), 403);
         }

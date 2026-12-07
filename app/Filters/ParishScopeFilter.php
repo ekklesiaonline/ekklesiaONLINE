@@ -48,6 +48,13 @@ class ParishScopeFilter implements FilterInterface
             return null;
         }
 
+        if ($user->inGroup(AuthGroups::CLERGY)) {
+            $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId((int) auth()->id());
+            if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
+                return null;
+            }
+        }
+
         service('audit')->logAuthorizationDenial(
             'scope.denied',
             'PARISH_SCOPE_REQUIRED',

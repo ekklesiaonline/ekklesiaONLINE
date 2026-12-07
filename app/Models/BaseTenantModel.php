@@ -106,6 +106,17 @@ class BaseTenantModel extends Model
 
         $parishId = ! empty($profile['parish_id']) ? (int) $profile['parish_id'] : 0;
 
+        if ($parishId <= 0 && auth()->user()?->inGroup('clergy')) {
+            try {
+                $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                if ($appointedParishId !== null && $appointedParishId > 0) {
+                    $parishId = $appointedParishId;
+                }
+            } catch (\Throwable $e) {
+                // Fall through to 0.
+            }
+        }
+
         return $this->isActiveParish($parishId) ? $parishId : 0;
     }
 

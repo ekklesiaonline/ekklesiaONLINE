@@ -169,6 +169,7 @@ class LeadershipPositionModel extends Model
             ->where('lp.scope_type', 'parish')
             ->where('lp.parish_id', $parishId)
             ->where('lp.active', 1)
+            ->where('lp.revoked_at IS NULL', null, false)
             ->groupStart()
                 ->where('lp.started_at IS NULL', null, false)
                 ->orWhere('lp.started_at <=', $today)
