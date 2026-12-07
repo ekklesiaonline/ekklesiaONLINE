@@ -376,6 +376,119 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertFalse($auth->allows($canonUser, 'clergy.appointment.manage', 'diocese', $diocese));
     }
 
+    public function testVerifyOrdinationRequiresDateAndOrderSpecificFields(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            null, 'priestly-ordination-register', $reviewer));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'deacon', null,
+            date('Y-m-d', strtotime('-2 years')), 'diaconal-ordination-register', $reviewer));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', 'transitional',
+            date('Y-m-d', strtotime('-1 year')), 'priestly-ordination-register', $reviewer));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            'not-a-date', 'priestly-ordination-register', $reviewer));
+
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => date('Y-m-d', strtotime('-2 years')),
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'priestly-ordination-register', $reviewer));
+    }
+
+    public function testPriestVerificationRequiresVerifiedDeaconOrdination(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertSame('deacon', $review->missingOrdinationPrerequisite($person, 'priest'));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'priestly-ordination-register', $reviewer));
+
+        $deaconOrdainedOn = date('Y-m-d', strtotime('-2 years'));
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'deacon', 'transitional',
+            $deaconOrdainedOn, 'diaconal-ordination-register', $reviewer));
+        self::assertNull($review->missingOrdinationPrerequisite($person, 'priest'));
+        self::assertFalse($review->ordinationDateIsAfterRequiredPriorOrder($person, 'priest', $deaconOrdainedOn));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            $deaconOrdainedOn, 'priestly-ordination-register', $reviewer));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime($deaconOrdainedOn . ' -1 day')), 'priestly-ordination-register', $reviewer));
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'priestly-ordination-register', $reviewer));
+    }
+
+    public function testBishopVerificationRequiresVerifiedPriestOrdination(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertSame('priest', $review->missingOrdinationPrerequisite($person, 'bishop'));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'bishop', null,
+            date('Y-m-d'), 'episcopal-ordination-register', $reviewer));
+
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'deacon', 'transitional',
+            date('Y-m-d', strtotime('-3 years')), 'diaconal-ordination-register', $reviewer));
+        $priestOrdainedOn = date('Y-m-d', strtotime('-2 years'));
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            $priestOrdainedOn, 'priestly-ordination-register', $reviewer));
+        self::assertNull($review->missingOrdinationPrerequisite($person, 'bishop'));
+        self::assertFalse($review->ordinationDateIsAfterRequiredPriorOrder($person, 'bishop', $priestOrdainedOn));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'bishop', null,
+            $priestOrdainedOn, 'episcopal-ordination-register', $reviewer));
+        self::assertNull($review->verifyOrdination($person, $diocese, 'bishop', null,
+            date('Y-m-d', strtotime($priestOrdainedOn . ' -1 day')), 'episcopal-ordination-register', $reviewer));
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'bishop', null,
+            date('Y-m-d', strtotime('-1 year')), 'episcopal-ordination-register', $reviewer));
+    }
+
+    public function testVerifyOrdinationUpdatesPendingExpectationInsteadOfDuplicatingIt(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => date('Y-m-d', strtotime('-5 years')),
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $pendingId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+        $ordainedOn = date('Y-m-d', strtotime('-4 years'));
+
+        $verifiedId = $review->verifyOrdination($person, $diocese, 'priest', null,
+            $ordainedOn, 'diocesan-register-vol-2-p-41', $reviewer);
+
+        self::assertSame($pendingId, $verifiedId);
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'priest')->countAllResults());
+        $row = $this->db->table('clergy_ordination')->where('id', $pendingId)->get()->getRowArray();
+        self::assertSame('verified', $row['verification_status']);
+        self::assertSame($ordainedOn, $row['ordained_on']);
+        self::assertSame('diocesan-register-vol-2-p-41', $row['evidence_reference']);
+        self::assertSame($reviewer, (int) $row['verified_by_user_id']);
+        self::assertNotNull($row['verified_at']);
+    }
+
     private function authorization(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);

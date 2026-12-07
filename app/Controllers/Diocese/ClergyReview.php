@@ -124,17 +124,52 @@ class ClergyReview extends BaseController
         if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {
             return $this->jsonResponse($this->apiErrorPayload('Forbidden', 403, 'SCOPE_FORBIDDEN'), 403);
         }
+        $order = (string) $this->request->getPost('order_code');
         if (! $this->validate([
             'person_id' => 'required|is_natural_no_zero|is_not_unique[person.id]',
             'order_code' => 'required|in_list[deacon,priest,bishop]',
-            'deacon_track' => 'permit_empty|in_list[vocational,transitional]',
-            'ordained_on' => 'permit_empty|valid_date',
+            'deacon_track' => $order === 'deacon' ? 'required|in_list[vocational,transitional]' : 'permit_empty|in_list[vocational,transitional]',
+            'ordained_on' => 'required|valid_date',
             'evidence_reference' => 'required|max_length[255]',
         ])) {
             return $this->jsonResponse($this->apiErrorPayload('Invalid ordination evidence.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
         }
+        if ($order !== 'deacon' && trim((string) $this->request->getPost('deacon_track')) !== '') {
+            return $this->jsonResponse($this->apiErrorPayload('Invalid ordination evidence.', 422, 'VALIDATION_FAILED', [
+                'deacon_track' => 'Deacon track applies only to deacon ordinations.',
+            ]), 422);
+        }
         $personId = (int) $this->request->getPost('person_id');
-        $id = (new ClergyReviewService())->verifyOrdination(
+        $review = new ClergyReviewService();
+        $missingOrder = $review->missingOrdinationPrerequisite($personId, $order);
+        if ($missingOrder !== null) {
+            $message = $missingOrder === 'deacon'
+                ? 'Priest ordination requires a verified deacon ordination first.'
+                : 'Bishop ordination requires a verified priest ordination first.';
+            return $this->jsonResponse($this->apiErrorPayload(
+                $message,
+                409,
+                'ORDINATION_PREREQUISITE_MISSING',
+                ['required_order' => $missingOrder]
+            ), 409);
+        }
+        if (in_array($order, ['priest', 'bishop'], true) && ! $review->ordinationDateIsAfterRequiredPriorOrder(
+            $personId,
+            $order,
+            (string) $this->request->getPost('ordained_on')
+        )) {
+            $requiredOrder = $order === 'priest' ? 'deacon' : 'priest';
+            $message = $order === 'priest'
+                ? 'Priest ordination date must be later than the verified deacon ordination date.'
+                : 'Bishop ordination date must be later than the verified priest ordination date.';
+            return $this->jsonResponse($this->apiErrorPayload(
+                $message,
+                409,
+                'ORDINATION_DATE_SEQUENCE',
+                ['required_order' => $requiredOrder]
+            ), 409);
+        }
+        $id = $review->verifyOrdination(
             $personId, $dioceseId, (string) $this->request->getPost('order_code'),
             $this->request->getPost('deacon_track') ?: null,
             $this->request->getPost('ordained_on') ?: null,

@@ -186,7 +186,7 @@ class ClergyAccounts extends BaseController
             $positions[(int) $pos['user_id']][] = $pos;
         }
 
-        $standings = $ordination = $appointments = [];
+        $standings = $ordinations = $appointments = [];
         $personIdList = array_values($personIds);
         if ($personIdList !== [] && $db->tableExists('clergy_canonical_status')) {
             $today = date('Y-m-d');
@@ -205,7 +205,7 @@ class ClergyAccounts extends BaseController
                 ->whereIn('person_id', $personIdList)
                 ->orderBy('ordained_on', 'DESC')
                 ->get()->getResultArray() as $row) {
-                $ordination[(int) $row['person_id']] ??= $row;
+                $ordinations[(int) $row['person_id']][] = $row;
             }
         }
         if ($personIdList !== [] && $db->tableExists('clergy_appointment')) {
@@ -228,12 +228,46 @@ class ClergyAccounts extends BaseController
             $row['person_id']    = $pid;
             $row['positions']    = $positions[$uid] ?? [];
             $row['standing']     = $pid > 0 ? ($standings[$pid] ?? null) : null;
-            $row['ordination']   = $pid > 0 ? ($ordination[$pid] ?? null) : null;
+            $row['ordination']   = $pid > 0 ? $this->selectRosterOrdination($ordinations[$pid] ?? []) : null;
             $row['appointment']  = $pid > 0 ? ($appointments[$pid] ?? null) : null;
         }
         unset($row);
 
         return $clergy;
+    }
+
+    /**
+     * Pick the ordination row that should represent a cleric on the roster.
+     * Any unverified row takes precedence so the work queue cannot be hidden
+     * by an earlier verified lower order; within each group the highest order
+     * is shown first.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     */
+    private function selectRosterOrdination(array $rows): ?array
+    {
+        if ($rows === []) {
+            return null;
+        }
+
+        $unverified = array_values(array_filter(
+            $rows,
+            static fn (array $row): bool => (string) ($row['verification_status'] ?? '') !== 'verified'
+        ));
+        $pool = $unverified !== [] ? $unverified : $rows;
+        $rank = static fn (?array $row): int => [
+            'deacon' => 1,
+            'priest' => 2,
+            'bishop' => 3,
+        ][(string) ($row['order_code'] ?? '')] ?? 0;
+
+        usort($pool, static function (array $a, array $b) use ($rank): int {
+            return $rank($b) <=> $rank($a)
+                ?: strcmp((string) ($b['ordained_on'] ?? ''), (string) ($a['ordained_on'] ?? ''))
+                ?: ((int) ($b['id'] ?? 0) <=> (int) ($a['id'] ?? 0));
+        });
+
+        return $pool[0];
     }
 
     /**
@@ -474,6 +508,7 @@ class ClergyAccounts extends BaseController
             'first_name' => 'required|min_length[2]|max_length[255]',
             'last_name' => 'required|min_length[2]|max_length[255]',
             'person_id' => 'permit_empty|is_natural_no_zero|is_not_unique[person.id]',
+            'expected_order' => 'required|in_list[deacon,priest,bishop]',
         ];
         if (! $this->validate($rules)) {
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
@@ -502,6 +537,7 @@ class ClergyAccounts extends BaseController
                 'person_id' => $personId > 0 ? $personId : null,
                 'create_person' => true,
                 'portal_access' => 'invited',
+                'expected_order' => (string) $this->request->getPost('expected_order'),
                 'profile' => [
                     'first_name' => $this->request->getPost('first_name'),
                     'middle_name' => $this->request->getPost('middle_name'),
@@ -527,6 +563,7 @@ class ClergyAccounts extends BaseController
                 'role' => 'clergy',
                 'portal_access' => 'invited',
                 'linked_person_id' => $personId > 0 ? $personId : ($created['person_id'] ?? null),
+                'expected_order' => (string) $this->request->getPost('expected_order'),
                 'invitation_sent' => $sent,
             ],
         ]);
@@ -920,10 +957,18 @@ class ClergyAccounts extends BaseController
         $authz = new ClergyAuthorizationService();
         $actorId = (int) auth()->id();
         $hasVerifiedOrdination = false;
+        $preferredOrdinationOrder = null;
+        $preferredRank = 0;
+        $orderRanks = ['deacon' => 1, 'priest' => 2, 'bishop' => 3];
         foreach ($ordinations as $ord) {
             if (($ord['verification_status'] ?? '') === 'verified') {
                 $hasVerifiedOrdination = true;
-                break;
+                continue;
+            }
+            $rank = $orderRanks[(string) ($ord['order_code'] ?? '')] ?? 0;
+            if ($rank > $preferredRank) {
+                $preferredRank = $rank;
+                $preferredOrdinationOrder = (string) $ord['order_code'];
             }
         }
 
@@ -935,6 +980,7 @@ class ClergyAccounts extends BaseController
             'appointments'            => $appointments,
             'grants'                  => $grants,
             'has_verified_ordination' => $hasVerifiedOrdination,
+            'preferred_ordination_order' => $preferredOrdinationOrder,
             'positive_standing_count' => $personId > 0
                 ? (new ClergyReviewService())->activePositiveStandingCount($personId, $dioceseId) : 0,
             'can_lift'                => auth()->user()->can('clergy.ordination.verify')

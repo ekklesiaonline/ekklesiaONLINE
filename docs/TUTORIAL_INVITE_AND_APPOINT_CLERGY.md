@@ -66,10 +66,11 @@ Before an office approval provisions parish/deanery/diocesan capabilities (`Cler
 1. Sign in as a **Diocesan Admin** (or the installed Ordinary).
 2. Open **Clergy** (`/diocese/clergy`) and click **Invite Clergy** (`/diocese/clergy/create`).
 3. Enter **First Name**, **Middle Name** (optional), **Last Name**, and **Email**.
+4. Choose the **Expected Order** (`deacon`, `priest`, or `bishop`) that the Ordinary is expected to verify. This only stages review work and pre-fills the verification form; it is not proof of ordination.
    - If the cleric already exists in this diocese's canonical registry without a portal login, optionally pick them in **Link to existing person**.
-4. Submit the form.
+5. Submit the form.
 
-ekklesiaONLINE creates the user in the `clergy` group with `profile.diocese_id` set to your diocese, `portal_access = 'invited'`, `force_reset = 1`, and sends a single-use magic-link invitation valid for at least **48 hours**.
+ekklesiaONLINE creates the user in the `clergy` group with `profile.diocese_id` set to your diocese, `portal_access = 'invited'`, `force_reset = 1`, and sends a single-use magic-link invitation valid for at least **48 hours**. It also creates an evidence-less `pending` ordination-review row for the selected expected order, causing the cleric to appear in the **Ordinations to Verify** work queue.
 
 ---
 
@@ -87,8 +88,12 @@ ekklesiaONLINE creates the user in the `clergy` group with `profile.diocese_id` 
 
 1. Open **Clergy** (`/diocese/clergy`) and click **Actions → View** for the cleric (`/diocese/clergy/{id}`), or click **Verify** in the **Unverified Ordinations** work queue.
 2. In the **Ordination Summary** card, click **Verify**.
-3. Choose the **Order** (`deacon`, `priest`, or `bishop`), optional **Deacon Track** (for deacons), **Ordained On** date, and enter an **Evidence Reference** (e.g., Letters of Ordination or Diocesan Register citation).
-4. Submit. The ordination is stored in `clergy_ordination` with `verification_status = 'verified'`.
+3. Choose the **Order** being verified (`deacon`, `priest`, or `bishop`). When the row came from the invitation workflow, the expected order is already selected.
+   - **Strict sequence rules:** a `priest` ordination cannot be verified until the person already has a `verified` deacon ordination, and the priest ordination date must be later than the deacon ordination date. A `bishop` ordination cannot be verified until the person already has a `verified` priest ordination, and the bishop ordination date must be later than the priest ordination date. For a new priest, first select **Deacon** and verify the diaconate, then reopen verification and verify the priesthood.
+   - **Deacon Track** appears and is required only for `deacon`; it is cleared and disabled for `priest` and `bishop`.
+   - **Ordained On** and **Evidence Reference** are required. Use a retrievable citation such as a diocesan register volume/page, certificate, or file reference.
+   - The **Verify** button remains disabled until the required fields for the selected order are complete.
+4. Submit. The pending expectation is updated in place to `verification_status = 'verified'`; if no expectation exists, a verified row is inserted.
 
 ---
 

@@ -299,9 +299,10 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
 </div>
 
 <?php if (!empty($canonical['can_verify_ordination']) && (int) ($clergy['person_id'] ?? 0) > 0): ?>
+<?php $preferredOrdinationOrder = (string) ($canonical['preferred_ordination_order'] ?? ''); ?>
 <div class="modal fade" id="verifyOrdinationDetailModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
-        <form class="modal-content detail-ajax-form" method="post" action="<?= base_url('diocese/clergy-review/ordination/' . (int) ($dioceseId ?? 0)) ?>"
+        <form class="modal-content detail-ajax-form ordination-verification-form" method="post" action="<?= base_url('diocese/clergy-review/ordination/' . (int) ($dioceseId ?? 0)) ?>"
               data-success-msg="<?= esc(lang('Clergy.ordinationVerified'), 'attr') ?>"
               data-fail-msg="<?= esc(lang('Clergy.ordinationVerifyFailed'), 'attr') ?>">
             <div class="modal-header">
@@ -311,30 +312,7 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
             <div class="modal-body">
                 <input type="hidden" name="person_id" value="<?= (int) ($clergy['person_id'] ?? 0) ?>">
                 <div class="row g-2">
-                    <div class="col-6">
-                        <label class="form-label"><?= lang('Clergy.fieldOrderCode') ?> <span class="text-danger">*</span></label>
-                        <select class="form-select form-select-sm" name="order_code" required>
-                            <option value="deacon"><?= lang('Clergy.order.deacon') ?></option>
-                            <option value="priest" selected><?= lang('Clergy.order.priest') ?></option>
-                            <option value="bishop"><?= lang('Clergy.order.bishop') ?></option>
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label"><?= lang('Clergy.fieldDeaconTrack') ?></label>
-                        <select class="form-select form-select-sm" name="deacon_track">
-                            <option value=""></option>
-                            <option value="vocational"><?= lang('Clergy.track.vocational') ?></option>
-                            <option value="transitional"><?= lang('Clergy.track.transitional') ?></option>
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label"><?= lang('Clergy.fieldOrdainedOn') ?></label>
-                        <input type="date" class="form-control form-control-sm" name="ordained_on">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required>
-                    </div>
+                    <?= $this->include('Diocese\Views\Clergy\_verify_ordination_fields') ?>
                 </div>
             </div>
             <div class="modal-footer">
@@ -509,8 +487,14 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
+<?= $this->include('Diocese\\Views\\Clergy\\_verify_ordination_script') ?>
+
 <script {csp-script-nonce}>
 (function () {
+    document.querySelectorAll('form.ordination-verification-form').forEach(function (form) {
+        window.ekklesiaInitOrdinationVerificationForm(form);
+    });
+
     var positiveCount = <?= (int) ($canonical['positive_standing_count'] ?? 0) ?>;
     var modalEl = document.getElementById('liftStandingModal');
     var modal = new bootstrap.Modal(modalEl);
@@ -574,13 +558,22 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
         form.dataset.allowRepeatSubmit = 'true';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
+            if (typeof form.ekklesiaSyncOrdinationVerification === 'function') {
+                form.ekklesiaSyncOrdinationVerification();
+                var verificationSubmit = form.querySelector('button[type="submit"], input[type="submit"]');
+                if (verificationSubmit && verificationSubmit.disabled) { return; }
+            }
             if (form.dataset.inFlight === 'true') { return; }
             form.dataset.inFlight = 'true';
             var submitBtns = form.querySelectorAll('button[type="submit"]');
             submitBtns.forEach(function (b) { b.disabled = true; });
             var unlock = function () {
                 form.dataset.inFlight = 'false';
-                submitBtns.forEach(function (b) { b.disabled = false; });
+                if (typeof form.ekklesiaSyncOrdinationVerification === 'function') {
+                    form.ekklesiaSyncOrdinationVerification();
+                } else {
+                    submitBtns.forEach(function (b) { b.disabled = false; });
+                }
             };
             var csrfMeta = document.querySelector('meta[name="csrf-token"]');
             var csrfHeader = document.querySelector('meta[name="csrf-header"]')?.content ?? 'X-CSRF-TOKEN';

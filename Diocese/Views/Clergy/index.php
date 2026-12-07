@@ -185,7 +185,8 @@ $queueName = static function (array $row): string {
                         <?php foreach (($queues['unverified_ordinations'] ?? []) as $ord): ?>
                             <tr>
                                 <td><?= esc($ord['name']) ?></td>
-                                <td><?= esc($ord['order_code'] ?? '—') ?></td>
+                                <?php $queueOrderCode = (string) ($ord['order_code'] ?? ''); ?>
+                                <td><?= esc($queueOrderCode !== '' ? lang('Clergy.order.' . $queueOrderCode) : '—') ?></td>
                                 <td class="text-nowrap">
                                     <button type="button" class="btn btn-outline-primary btn-sm queue-action"
                                         data-url="<?= base_url('diocese/clergy-review/ordination/' . $dioceseId) ?>"
@@ -472,36 +473,13 @@ $queueName = static function (array $row): string {
 
 <!-- Verify ordination -->
 <div class="modal fade" id="verifyOrdinationModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog"><form class="modal-content queue-form" method="post" data-allow-repeat-submit="true">
+    <div class="modal-dialog"><form class="modal-content queue-form ordination-verification-form" method="post" data-allow-repeat-submit="true">
         <div class="modal-header"><h5 class="modal-title"><?= lang('Clergy.modalVerifyOrdinationTitle') ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
         <div class="modal-body">
             <p class="queue-subject small text-muted mb-2"></p>
             <input type="hidden" name="person_id" value="">
             <div class="row g-2">
-                <div class="col-6">
-                    <label class="form-label"><?= lang('Clergy.fieldOrderCode') ?> <span class="text-danger">*</span></label>
-                    <select class="form-select form-select-sm" name="order_code" required>
-                        <option value="deacon"><?= lang('Clergy.order.deacon') ?></option>
-                        <option value="priest"><?= lang('Clergy.order.priest') ?></option>
-                        <option value="bishop"><?= lang('Clergy.order.bishop') ?></option>
-                    </select>
-                </div>
-                <div class="col-6">
-                    <label class="form-label"><?= lang('Clergy.fieldDeaconTrack') ?></label>
-                    <select class="form-select form-select-sm" name="deacon_track">
-                        <option value=""></option>
-                        <option value="vocational"><?= lang('Clergy.track.vocational') ?></option>
-                        <option value="transitional"><?= lang('Clergy.track.transitional') ?></option>
-                    </select>
-                </div>
-                <div class="col-6">
-                    <label class="form-label"><?= lang('Clergy.fieldOrdainedOn') ?></label>
-                    <input type="date" class="form-control form-control-sm" name="ordained_on">
-                </div>
-                <div class="col-12">
-                    <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required>
-                </div>
+                <?= $this->include('Diocese\Views\Clergy\_verify_ordination_fields') ?>
             </div>
         </div>
         <div class="modal-footer">
@@ -566,6 +544,8 @@ $queueName = static function (array $row): string {
     </form></div>
 </div>
 
+<?= $this->include('Diocese\\Views\\Clergy\\_verify_ordination_script') ?>
+
 <script {csp-script-nonce}>
 (function () {
     const csrfMeta = document.querySelector('meta[name="csrf-token"]');
@@ -575,6 +555,10 @@ $queueName = static function (array $row): string {
     const approveTitle = <?= json_encode(lang('Clergy.modalApproveTitle')) ?>;
     const rejectTitle = <?= json_encode(lang('Clergy.modalRejectTitle')) ?>;
     const processingLabel = <?= json_encode(lang('Clergy.processing')) ?>;
+
+    document.querySelectorAll('form.ordination-verification-form').forEach(function (form) {
+        window.ekklesiaInitOrdinationVerificationForm(form);
+    });
 
     document.querySelectorAll('.queue-action[data-modal]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -599,7 +583,19 @@ $queueName = static function (array $row): string {
                 if (order) order.hidden = decision !== 'approved';
             }
             if (btn.dataset.personId) form.querySelector('input[name="person_id"]').value = btn.dataset.personId;
-            if (btn.dataset.orderCode) form.querySelector('select[name="order_code"]').value = btn.dataset.orderCode;
+            if (form.classList.contains('ordination-verification-form')) {
+                form.querySelectorAll('input[name="order_code"]').forEach(function (input) {
+                    input.checked = input.value === (btn.dataset.orderCode || '');
+                });
+                form.querySelectorAll('input[name="ordained_on"], input[name="evidence_reference"]').forEach(function (input) {
+                    input.value = '';
+                });
+                const track = form.querySelector('select[name="deacon_track"]');
+                if (track) track.value = '';
+                if (typeof form.ekklesiaSyncOrdinationVerification === 'function') {
+                    form.ekklesiaSyncOrdinationVerification();
+                }
+            }
             bootstrap.Modal.getOrCreateInstance(modalEl).show();
         });
     });
@@ -616,7 +612,11 @@ $queueName = static function (array $row): string {
             }
             const restore = function () {
                 if (submit) {
-                    submit.disabled = false;
+                    if (typeof form.ekklesiaSyncOrdinationVerification === 'function') {
+                        form.ekklesiaSyncOrdinationVerification();
+                    } else {
+                        submit.disabled = false;
+                    }
                     if (originalLabel !== null) {
                         if (submit.tagName === 'BUTTON') submit.innerHTML = originalLabel; else submit.value = originalLabel;
                     }
