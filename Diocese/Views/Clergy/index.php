@@ -248,9 +248,16 @@ $queueName = static function (array $row): string {
 
 </div>
 <?php else: ?>
-<div class="alert alert-info mb-3" role="alert">
-    <i class="bi bi-info-circle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryRequiredNotice') ?>
+<?php if (isset($queues['ordinary_installed']) && $queues['ordinary_installed'] === false): ?>
+<div class="alert alert-danger mb-3" role="alert">
+    <strong><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryVacantTitle') ?></strong><br>
+    <?= lang('Clergy.ordinaryVacantBody') ?>
 </div>
+<?php else: ?>
+<div class="alert alert-info mb-3" role="alert">
+    <i class="bi bi-info-circle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryRequiredNotice') ?> <?= lang('Clergy.ordinaryDelegationHint') ?>
+</div>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php $clergyFiltersActive = trim((string) ($q ?? '')) !== ''; ?>
@@ -355,7 +362,7 @@ $queueName = static function (array $row): string {
                                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                                             <li><a class="dropdown-item" href="<?= base_url('diocese/clergy/' . (int) $row['id']) ?>"><?= lang('Clergy.actionView') ?></a></li>
                                             <li><a class="dropdown-item" href="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/edit') ?>"><?= lang('App.edit') ?></a></li>
-                                            <?php if ($portalAccess !== 'enabled'): ?>
+                                            <?php if ($portalAccess !== 'enabled' && (int) ($row['active'] ?? 0) === 1): ?>
                                                 <li>
                                                     <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/resend-invitation') ?>" method="post" class="m-0"><?= csrf_field() ?>
                                                         <button type="submit" class="dropdown-item"><?= lang('Clergy.actionResendInvitation') ?></button>
@@ -365,8 +372,15 @@ $queueName = static function (array $row): string {
                                             <?php if ((int) ($row['active'] ?? 0) === 1): ?>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li>
-                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang(!empty($row['positions']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
                                                         <button type="submit" class="dropdown-item text-danger"><?= lang('Clergy.actionDisablePortalAccess') ?></button>
+                                                    </form>
+                                                </li>
+                                            <?php else: ?>
+                                                <li><hr class="dropdown-divider"></li>
+                                                <li>
+                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/reactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                                                        <button type="submit" class="dropdown-item"><?= lang('Clergy.actionEnablePortalAccess') ?></button>
                                                     </form>
                                                 </li>
                                             <?php endif; ?>

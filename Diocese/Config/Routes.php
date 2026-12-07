@@ -38,6 +38,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('(:num)/edit', '\\Diocese\\Controllers\\ClergyAccounts::edit/$1');
         $routes->post('(:num)/edit', '\\Diocese\\Controllers\\ClergyAccounts::update/$1');
         $routes->post('(:num)/deactivate', '\\Diocese\\Controllers\\ClergyAccounts::deactivate/$1');
+        $routes->post('(:num)/reactivate', '\\Diocese\\Controllers\\ClergyAccounts::reactivate/$1');
         $routes->post('(:num)/resend-invitation', '\\Diocese\\Controllers\\ClergyAccounts::resendInvitation/$1');
     });
 

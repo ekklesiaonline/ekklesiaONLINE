@@ -203,6 +203,14 @@ return [
 
     // Canonical review & appointments on detail/index
     'ordinaryRequiredNotice' => 'Verifying ordinations, recording canonical standing, and approving parish appointments require the installed Diocesan Ordinary or an Ordinary-issued delegation.',
+    'ordinaryDelegationHint' => 'Ask the Ordinary to issue you a delegation if you need to act on their behalf.',
+    'ordinaryVacantTitle' => 'No Diocesan Ordinary is installed',
+    'ordinaryVacantBody' => 'Verifying ordinations, recording canonical standing, and approving or appointing parish clergy are blocked until a System Administrator installs the Diocesan Ordinary (and the Ordinary can issue delegations). You can still invite clergy accounts in the meantime.',
+    'actionEnablePortalAccess' => 'Enable Portal Access',
+    'confirmEnablePortalAccess' => 'Enable portal access for this account again? Canonical standing is unaffected.',
+    'confirmDisablePortalAccessWithOffices' => 'This cleric holds an office. Disabling portal access immediately suspends their access and any permissions from that office until re-enabled. Canonical standing is unaffected. Continue?',
+    'portalAccessEnabled' => 'Portal access enabled.',
+    'invitationResendCooldown' => 'An invitation was sent less than a minute ago. Please wait before resending.',
     'actionRecordStanding' => 'Record Standing',
     'modalRecordStandingTitle' => 'Record Canonical Standing',
     'fieldStatusCode' => 'Standing Status',

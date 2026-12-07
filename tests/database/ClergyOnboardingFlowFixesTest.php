@@ -687,6 +687,193 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
         self::assertGreaterThanOrEqual(2, $summary['total_attention']);
     }
 
+    public function testHasInstalledOrdinaryReflectsVerifiedApprovedOffice(): void
+    {
+        $provinceId = $this->insertProvince('Vacancy Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Vacancy Diocese');
+        $otherDioceseId = $this->insertDiocese($provinceId, 'Other Vacancy Diocese');
+        $service = new \App\Services\ClergyAuthorizationService();
+
+        self::assertFalse($service->hasInstalledOrdinary($dioceseId));
+        self::assertFalse($service->hasInstalledOrdinary(0));
+
+        $this->insertOrdinary($dioceseId, 'vacancy.ordinary');
+
+        self::assertTrue($service->hasInstalledOrdinary($dioceseId));
+        self::assertFalse($service->hasInstalledOrdinary($otherDioceseId));
+
+        $this->db->table('leadership_position')
+            ->where('diocese_id', $dioceseId)->where('role_code', 'diocesan_bishop')
+            ->update(['revoked_at' => date('Y-m-d H:i:s')]);
+        self::assertFalse($service->hasInstalledOrdinary($dioceseId));
+    }
+
+    public function testClergyIndexShowsVacancyBannerAndNoWorkQueuesWhenNoOrdinary(): void
+    {
+        $provinceId = $this->insertProvince('Banner Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Banner Diocese');
+        $this->insertParish($dioceseId, 'Banner Parish');
+        $adminId = $this->insertDioceseAdmin($dioceseId, 'banner.admin');
+        $clericId = $this->insertClergyAccount($dioceseId, 'banner.cleric');
+
+        $this->injectAuth($adminId, ['clergy.manage', 'diocese.admin'], ['dioceseadmin']);
+        $resp = $this->get('diocese/clergy');
+        $resp->assertOK();
+        $resp->assertSee(lang('Clergy.ordinaryVacantTitle'));
+        $resp->assertDontSee(lang('Clergy.queueWorkQueues'));
+
+        $detail = $this->get('diocese/clergy/' . $clericId);
+        $detail->assertOK();
+        $detail->assertSee(lang('Clergy.ordinaryVacantTitle'));
+
+        $dash = $this->get('diocese/dashboard');
+        $dash->assertOK();
+        $dash->assertSee(lang('Dashboard.dioceseOrdinaryVacantWarning'));
+
+        // Once an Ordinary is installed, the vacancy banners disappear.
+        $this->insertOrdinary($dioceseId, 'banner.ordinary');
+        $respInstalled = $this->get('diocese/clergy');
+        $respInstalled->assertOK();
+        $respInstalled->assertDontSee(lang('Clergy.ordinaryVacantTitle'));
+
+        $dashInstalled = $this->get('diocese/dashboard');
+        $dashInstalled->assertOK();
+        $dashInstalled->assertDontSee(lang('Dashboard.dioceseOrdinaryVacantWarning'));
+    }
+
+    public function testDisableAndEnablePortalAccessAreScopedAndRevokeMagicLink(): void
+    {
+        $provinceId = $this->insertProvince('Portal Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Portal Diocese');
+        $otherDioceseId = $this->insertDiocese($provinceId, 'Portal Other Diocese');
+        $adminId = $this->insertDioceseAdmin($dioceseId, 'portal.admin');
+        $clericId = $this->insertClergyAccount($dioceseId, 'portal.cleric');
+        $foreignId = $this->insertClergyAccount($otherDioceseId, 'portal.foreign');
+
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $clericId,
+            'type' => 'magic-link',
+            'secret' => 'tok-' . $clericId,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->injectAuth($adminId, ['clergy.manage'], ['dioceseadmin']);
+
+        $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $clericId . '/deactivate');
+        self::assertSame(0, (int) $this->db->table('users')->where('id', $clericId)->get()->getRow('active'));
+        self::assertSame(0, $this->db->table('auth_identities')
+            ->where('user_id', $clericId)->where('type', 'magic-link')->countAllResults());
+
+        $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $clericId . '/reactivate');
+        self::assertSame(1, (int) $this->db->table('users')->where('id', $clericId)->get()->getRow('active'));
+
+        // A cleric of another diocese can be neither disabled nor re-enabled.
+        $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $foreignId . '/deactivate');
+        self::assertSame(1, (int) $this->db->table('users')->where('id', $foreignId)->get()->getRow('active'));
+        $this->db->table('users')->where('id', $foreignId)->update(['active' => 0]);
+        $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $foreignId . '/reactivate');
+        self::assertSame(0, (int) $this->db->table('users')->where('id', $foreignId)->get()->getRow('active'));
+    }
+
+    public function testResendInvitationHasCooldownAndRejectsDisabledAccounts(): void
+    {
+        $provinceId = $this->insertProvince('Resend Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Resend Diocese');
+        $adminId = $this->insertDioceseAdmin($dioceseId, 'resend.admin');
+        $clericId = $this->insertClergyAccount($dioceseId, 'resend.cleric');
+
+        $this->injectAuth($adminId, ['clergy.manage'], ['dioceseadmin']);
+
+        $this->db->table('auth_identities')->where('user_id', $clericId)->where('type', 'email_password')
+            ->update(['invitation_sent_at' => date('Y-m-d H:i:s')]);
+        $cool = $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $clericId . '/resend-invitation');
+        $cool->assertRedirect();
+        $cool->assertSessionHas('error', lang('Clergy.invitationResendCooldown'));
+
+        $this->db->table('auth_identities')->where('user_id', $clericId)->where('type', 'email_password')
+            ->update(['invitation_sent_at' => date('Y-m-d H:i:s', strtotime('-10 minutes'))]);
+        $this->db->table('users')->where('id', $clericId)->update(['active' => 0]);
+        $disabled = $this->withHeaders([csrf_header() => csrf_hash()])->withBodyFormat('form')
+            ->post('diocese/clergy/' . $clericId . '/resend-invitation');
+        $disabled->assertRedirect();
+        $disabled->assertSessionHas('error');
+    }
+
+    private function insertDioceseAdmin(int $dioceseId, string $username): int
+    {
+        $adminId = $this->insertUser($username);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $adminId, 'group' => 'dioceseadmin']);
+        $this->db->table('profile')->insert([
+            'user_id' => $adminId,
+            'diocese_id' => $dioceseId,
+            'portal_access' => 'enabled',
+        ]);
+
+        return $adminId;
+    }
+
+    private function insertClergyAccount(int $dioceseId, string $username): int
+    {
+        $userId = $this->insertUser($username);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $userId, 'group' => 'clergy']);
+        $this->db->table('person')->insert(['first_name' => 'Clergy', 'last_name' => ucfirst($username)]);
+        $personId = (int) $this->db->insertID();
+        $this->db->table('user_person')->insert(['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
+        $this->db->table('profile')->insert([
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'first_name' => 'Clergy',
+            'last_name' => ucfirst($username),
+            'portal_access' => 'invited',
+        ]);
+
+        return $userId;
+    }
+
+    private function insertOrdinary(int $dioceseId, string $username): int
+    {
+        $userId = $this->insertClergyAccount($dioceseId, $username);
+        $this->db->table('profile')->where('user_id', $userId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $userId)->get()->getRow('person_id');
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $personId,
+            'order_code' => 'bishop',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'licensed',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Diocesan Bishop',
+            'role_code' => 'diocesan_bishop',
+            'role_category' => 'clergy',
+            'clergy_order' => 'bishop',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 year')),
+            'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'ordinary-install-ref',
+        ]);
+
+        return $userId;
+    }
+
     private function insertAppointedCleric(
         int $dioceseId,
         int $parishId,

@@ -116,8 +116,13 @@ class ClergyAccounts extends BaseController
                 ->groupEnd();
         }
 
-        $clergy = $builder->get()->getResultArray();
-        $roster = $this->enrichRoster($clergy, $dioceseId);
+        // Without a search term the filtered roster equals the full roster:
+        // reuse it instead of re-querying and re-enriching.
+        if ($q === '') {
+            $roster = $statsRoster;
+        } else {
+            $roster = $this->enrichRoster($builder->get()->getResultArray(), $dioceseId);
+        }
 
         return view('Diocese\Views\Clergy/index', array_merge(
             $this->getCommonViewData(lang('Clergy.manageTitle')),
@@ -245,10 +250,19 @@ class ClergyAccounts extends BaseController
         $db   = db_connect();
         $now  = date('Y-m-d');
 
+        // A queue is actionable only when the viewer holds the coarse
+        // permission AND a live office/delegation grant for this diocese
+        // (the same check the ClergyReview endpoints enforce).
+        $authz    = new ClergyAuthorizationService();
+        $actorId  = (int) auth()->id();
+        $actionable = static fn (string $permission): bool => $user->can($permission)
+            && $authz->allows($actorId, $permission, 'diocese', $dioceseId);
+
         $queues = [
-            'can_appointments' => $user->can('clergy.appointment.manage'),
-            'can_ordination'   => $user->can('clergy.ordination.verify'),
-            'can_governance'   => $user->can('governance.diocese.approve'),
+            'ordinary_installed' => $authz->hasInstalledOrdinary($dioceseId),
+            'can_appointments'   => $actionable('clergy.appointment.manage'),
+            'can_ordination'     => $actionable('clergy.ordination.verify'),
+            'can_governance'     => $actionable('governance.diocese.approve'),
         ];
 
         if ($queues['can_appointments'] && $db->tableExists('clergy_appointment_request')) {
@@ -696,6 +710,14 @@ class ClergyAccounts extends BaseController
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
 
+        // Defense in depth: a pending invitation / magic-link must not outlive
+        // the disable action.
+        $target = auth()->getProvider()->findById($id);
+        if ($target !== null) {
+            model(\CodeIgniter\Shield\Models\UserIdentityModel::class)
+                ->deleteIdentitiesByType($target, \CodeIgniter\Shield\Authentication\Authenticators\Session::ID_TYPE_MAGIC_LINK);
+        }
+
         $this->audit()->log('clergy.account.portal_disabled', [
             'diocese_id' => $dioceseId,
             'entity_type' => 'user',
@@ -703,6 +725,49 @@ class ClergyAccounts extends BaseController
         ]);
 
         return redirect()->to('/diocese/clergy/' . $id)->with('success', lang('Clergy.portalAccessDisabled'));
+    }
+
+    /**
+     * Re-enable portal access (users.active=1) for a clergy account that was
+     * disabled here. Grants are not re-issued: offices stay as recorded and
+     * only work again while still approved, unrevoked and in date.
+     */
+    public function reactivate(int $id)
+    {
+        $dioceseId = $this->authorizedDiocese();
+        if ($dioceseId <= 0) {
+            return $this->denyOrRedirect();
+        }
+
+        $clergy = $this->clergyInScope($id, $dioceseId);
+        if ($clergy === null) {
+            return redirect()->to('/diocese/clergy')->with('error', lang('Clergy.notFound'));
+        }
+
+        if ($guardCode = $this->guardTargetUserMutation($id)) {
+            return redirect()->to('/diocese/clergy/' . $id)->with('error', $this->hierarchyGuardMessage($guardCode));
+        }
+
+        if ($this->getUserRolePriority($id) > 0) {
+            return redirect()->to('/diocese/clergy/' . $id)->with('error', lang('Clergy.cannotDeactivateAdmin'));
+        }
+
+        if ((int) ($clergy['active'] ?? 0) === 1) {
+            return redirect()->to('/diocese/clergy/' . $id);
+        }
+
+        db_connect()->table('users')->where('id', $id)->update([
+            'active' => 1,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->audit()->log('clergy.account.portal_enabled', [
+            'diocese_id' => $dioceseId,
+            'entity_type' => 'user',
+            'entity_id' => $id,
+        ]);
+
+        return redirect()->to('/diocese/clergy/' . $id)->with('success', lang('Clergy.portalAccessEnabled'));
     }
 
     public function resendInvitation(int $id)
@@ -721,9 +786,19 @@ class ClergyAccounts extends BaseController
             return redirect()->to('/diocese/clergy/' . $id)->with('error', $this->hierarchyGuardMessage($guardCode));
         }
 
+        if ((int) ($clergy['active'] ?? 0) !== 1) {
+            return redirect()->to('/diocese/clergy/' . $id)->with('error', lang('Clergy.invitationSendFailed'));
+        }
+
         $identity = db_connect()->table('auth_identities')
             ->where('user_id', $id)->where('type', 'email_password')->get()->getRowArray();
         $email = (string) ($identity['secret'] ?? '');
+
+        // Cooldown: prevents using resend as an email-bombing vector.
+        $lastSent = (string) ($identity['invitation_sent_at'] ?? '');
+        if ($lastSent !== '' && strtotime($lastSent) !== false && strtotime($lastSent) > time() - 60) {
+            return redirect()->to('/diocese/clergy/' . $id)->with('error', lang('Clergy.invitationResendCooldown'));
+        }
 
         try {
             (new ClergyInvitationService())->send($id, $email);
@@ -827,6 +902,7 @@ class ClergyAccounts extends BaseController
                 ->orderBy('ca.started_on', 'DESC')
                 ->get()->getResultArray() : [];
 
+        $parishTable = $db->prefixTable('parish');
         $grants = $userId > 0 && $db->tableExists('clergy_access_grant')
             ? $db->table('clergy_access_grant g')
                 ->select('g.*, gpr.first_name AS grantor_first_name, gpr.last_name AS grantor_last_name')
@@ -835,7 +911,7 @@ class ClergyAccounts extends BaseController
                 ->groupStart()
                     ->groupStart()->where('g.scope_type', 'diocese')->where('g.scope_id', $dioceseId)->groupEnd()
                     ->orGroupStart()->where('g.scope_type', 'parish')
-                        ->where('g.scope_id IN (SELECT id FROM parish WHERE diocese_id = ' . (int) $dioceseId . ')', null, false)
+                        ->where('g.scope_id IN (SELECT id FROM ' . $parishTable . ' WHERE diocese_id = ' . (int) $dioceseId . ')', null, false)
                     ->groupEnd()
                 ->groupEnd()
                 ->orderBy('g.created_at', 'DESC')
@@ -852,6 +928,7 @@ class ClergyAccounts extends BaseController
         }
 
         return [
+            'ordinary_installed'      => $authz->hasInstalledOrdinary($dioceseId),
             'ordinations'             => $ordinations,
             'standings'               => $standings,
             'offices'                 => $offices,

@@ -471,6 +471,7 @@ return [
     // Diocesan clergy attention
     'dioceseClergyAttentionTitle'      => 'Clergé en Attente d\'Action',
     'dioceseClergyAttentionDesc'       => 'Des comptes du clergé ou des actes canoniques diocésains nécessitent une action.',
+    'dioceseOrdinaryVacantWarning'     => 'Aucun Ordinaire diocésain n’est installé. La vérification des ordinations, l’enregistrement du statut canonique et l’approbation des nominations paroissiales sont bloqués jusqu’à l’installation d’un Ordinaire par un administrateur système.',
     'clergyAwaitingAppointmentLabel'   => 'En attente de nomination paroissiale',
     'clergyPendingRequestsLabel'       => 'Demandes de nomination en attente',
     'clergyPendingOfficesLabel'        => 'Charges en attente d\'approbation',

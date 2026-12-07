@@ -59,6 +59,8 @@ This file is the single source of truth for which documentation should be retain
   Canonical ordinary/episcopal authorization policy: shared schema boundaries, office approval, delegation, `canon_to_ordinary`, and the migration/activation runbook.
 - `docs/TUTORIAL_INSTALL_FIRST_ORDINARY.md`
   Illustrated step-by-step System Admin tutorial for bootstrapping a diocese's first Ordinary (including Diocesan Admin prerequisites, the two-reviewer gate, screenshots, and troubleshooting).
+- `docs/TUTORIAL_INVITE_AND_APPOINT_CLERGY.md`
+  Step-by-step Diocesan Admin and Ordinary tutorial for inviting clergy, verifying ordinations and canonical standing, appointing and approving parish/deanery/diocesan offices, handling Ordinary vacancy, and managing portal access.
 - `docs/DEANERY_AUTHORIZATION.md`
   Canonical deanery scoping policy: deanery creation/membership, regional-dean office scope, and deanery routes.
 - `docs/CONTENT_SECURITY_POLICY.md`
