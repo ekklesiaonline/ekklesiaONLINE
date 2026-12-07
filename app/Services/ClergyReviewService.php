@@ -582,6 +582,148 @@ final class ClergyReviewService
             && strtotime($ordainedOn) > strtotime($priorOrdainedOn);
     }
 
+    /**
+     * Complete a legacy verified ordination whose date is missing without
+     * replacing its original evidence or verification provenance.
+     */
+    public function completeOrdinationDate(int $personId, int $dioceseId, string $order,
+        string $ordainedOn, string $evidenceReference, int $reviewerId): ?int
+    {
+        if (! in_array($order, ['deacon', 'priest', 'bishop'], true)
+            || ! $this->validDate($ordainedOn)
+            || ! $this->completedOrdinationDatePreservesSequence($personId, $order, $ordainedOn)
+            || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
+            || ! $this->personInDioceseScope($personId, $dioceseId)
+            || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
+            || $this->db->table('person')->where('id', $personId)->countAllResults() === 0) {
+            return null;
+        }
+
+        $row = $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'verified')
+            ->where('ordained_on', null)
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+        if ($row === null) {
+            return null;
+        }
+
+        $id = (int) $row['id'];
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_ordination')
+            ->where('id', $id)
+            ->where('ordained_on', null)
+            ->update([
+                'ordained_on' => $ordainedOn,
+                'date_completion_evidence_reference' => trim($evidenceReference),
+                'date_completed_by_user_id' => $reviewerId,
+                'date_completed_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+        return $this->db->affectedRows() === 1 ? $id : null;
+    }
+
+    private function completedOrdinationDatePreservesSequence(int $personId, string $order, string $ordainedOn): bool
+    {
+        $time = strtotime($ordainedOn);
+        if ($time === false) {
+            return false;
+        }
+
+        if ($order !== 'deacon') {
+            $priorOrder = $order === 'priest' ? 'deacon' : 'priest';
+            $priorDate = $this->verifiedOrdinationDate($personId, $priorOrder);
+            if ($priorDate === null || $time <= strtotime($priorDate)) {
+                return false;
+            }
+        }
+        $higherOrders = match ($order) {
+            'deacon' => ['priest', 'bishop'],
+            'priest' => ['bishop'],
+            default => [],
+        };
+        foreach ($higherOrders as $higherOrder) {
+            $higherDate = $this->earliestVerifiedOrdinationDate($personId, $higherOrder);
+            if ($higherDate !== null && $time >= strtotime($higherDate)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function earliestVerifiedOrdinationDate(int $personId, string $order): ?string
+    {
+        $row = $this->db->table('clergy_ordination')
+            ->select('ordained_on')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->where('verification_status', 'verified')
+            ->where('ordained_on IS NOT NULL', null, false)
+            ->orderBy('ordained_on', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+
+        $date = trim((string) ($row['ordained_on'] ?? ''));
+        return $date !== '' && $this->validDate($date) ? $date : null;
+    }
+
+    /**
+     * A reviewer may complete dates only for clergy with a concrete canonical,
+     * account, membership, or office association to the reviewer's diocese.
+     * Ordination rows themselves are global sacramental evidence and therefore
+     * cannot be used as the diocese-scope proof.
+     */
+    private function personInDioceseScope(int $personId, int $dioceseId): bool
+    {
+        if ($personId <= 0 || $dioceseId <= 0) {
+            return false;
+        }
+        if ($this->activePositiveStandingCount($personId, $dioceseId) > 0) {
+            return true;
+        }
+        if ($this->db->table('profile')->where('person_id', $personId)
+            ->where('diocese_id', $dioceseId)->countAllResults() > 0) {
+            return true;
+        }
+        if ($this->db->table('profile p')
+            ->join('user_person up', 'up.user_id = p.user_id', 'inner')
+            ->where('up.person_id', $personId)->where('p.diocese_id', $dioceseId)
+            ->countAllResults() > 0) {
+            return true;
+        }
+        $today = date('Y-m-d');
+        if ($this->db->table('parish_affiliation pa')
+            ->join('parish c', 'c.id = pa.parish_id', 'inner')
+            ->where('pa.person_id', $personId)->where('c.diocese_id', $dioceseId)
+            ->groupStart()->where('pa.end_date', null)->orWhere('pa.end_date >=', $today)->groupEnd()
+            ->countAllResults() > 0) {
+            return true;
+        }
+        $currentOffice = static function ($builder) use ($today) {
+            return $builder->where('lp.active', 1)->where('lp.revoked_at', null)
+                ->groupStart()->where('lp.ended_at', null)->orWhere('lp.ended_at >=', $today)->groupEnd();
+        };
+        if ($currentOffice($this->db->table('leadership_position lp'))
+            ->where('lp.person_id', $personId)->where('lp.scope_type', 'diocese')
+            ->where('lp.diocese_id', $dioceseId)->countAllResults() > 0) {
+            return true;
+        }
+        if ($currentOffice($this->db->table('leadership_position lp'))
+            ->join('parish c', 'c.id = lp.parish_id', 'inner')
+            ->where('lp.person_id', $personId)->where('lp.scope_type', 'parish')
+            ->where('c.diocese_id', $dioceseId)->countAllResults() > 0) {
+            return true;
+        }
+        return $currentOffice($this->db->table('leadership_position lp'))
+            ->join('deanery d', 'd.id = lp.deanery_id', 'inner')
+            ->where('lp.person_id', $personId)->where('lp.scope_type', 'deanery')
+            ->where('d.diocese_id', $dioceseId)->countAllResults() > 0;
+    }
+
     public function verifyOrdination(int $personId, int $dioceseId, string $order, ?string $track,
         ?string $ordainedOn, string $evidenceReference, int $reviewerId): ?int
     {

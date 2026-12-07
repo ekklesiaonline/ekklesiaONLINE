@@ -184,6 +184,46 @@ class ClergyReview extends BaseController
         return $this->jsonResponse(['success' => true, 'message' => 'Ordination verified.', 'data' => ['id' => $id]], 201);
     }
 
+    public function completeOrdinationDate(int $dioceseId): ResponseInterface
+    {
+        if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {
+            return $this->jsonResponse($this->apiErrorPayload('Forbidden', 403, 'SCOPE_FORBIDDEN'), 403);
+        }
+        if (! $this->validate([
+            'person_id' => 'required|is_natural_no_zero|is_not_unique[person.id]',
+            'order_code' => 'required|in_list[deacon,priest,bishop]',
+            'ordained_on' => 'required|valid_date',
+            'evidence_reference' => 'required|max_length[255]',
+        ])) {
+            return $this->jsonResponse($this->apiErrorPayload('Invalid ordination date evidence.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
+        }
+
+        $order = (string) $this->request->getPost('order_code');
+        $id = (new ClergyReviewService())->completeOrdinationDate(
+            (int) $this->request->getPost('person_id'),
+            $dioceseId,
+            $order,
+            (string) $this->request->getPost('ordained_on'),
+            (string) $this->request->getPost('evidence_reference'),
+            (int) auth()->id()
+        );
+        if ($id === null) {
+            return $this->jsonResponse($this->apiErrorPayload('No undated verified ordination can accept this date.', 409, 'ORDINATION_DATE_COMPLETION_CONFLICT'), 409);
+        }
+        $this->audit()->log('clergy.ordination.complete_date', [
+            'entity_type' => 'clergy_ordination',
+            'entity_id' => $id,
+            'old_values' => ['ordained_on' => null],
+            'new_values' => ['ordained_on' => (string) $this->request->getPost('ordained_on')],
+            'meta' => [
+                'diocese_id' => $dioceseId,
+                'order_code' => $order,
+            ],
+        ]);
+
+        return $this->jsonResponse(['success' => true, 'message' => 'Ordination date completed.', 'data' => ['id' => $id]]);
+    }
+
     public function standing(int $dioceseId): ResponseInterface
     {
         if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {

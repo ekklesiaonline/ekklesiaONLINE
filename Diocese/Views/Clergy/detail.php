@@ -85,16 +85,35 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                 <?php if (!empty($canonical['ordinations'])): ?>
                     <ul class="list-group list-group-flush">
                         <?php foreach ($canonical['ordinations'] as $ordination): ?>
-                            <?php $ordColor = ($ordination['verification_status'] ?? '') === 'verified' ? 'primary' : 'secondary'; ?>
+                            <?php
+                            $ordColor = ($ordination['verification_status'] ?? '') === 'verified' ? 'primary' : 'secondary';
+                            $ordNeedsDate = ($ordination['verification_status'] ?? '') === 'verified'
+                                && trim((string) ($ordination['ordained_on'] ?? '')) === '';
+                            ?>
                             <li class="list-group-item px-0">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <span><?= esc($ordination['order_code'] ?? '-') ?><?= trim((string) ($ordination['deacon_track'] ?? '')) !== '' ? ' · ' . esc($ordination['deacon_track']) : '' ?></span>
-                                    <span class="badge border border-<?= $ordColor ?> text-<?= $ordColor ?> fw-normal"><?= esc($ordination['verification_status'] ?? '') ?></span>
+                                    <span class="d-flex align-items-center gap-2">
+                                        <span class="badge border border-<?= $ordColor ?> text-<?= $ordColor ?> fw-normal"><?= esc($ordination['verification_status'] ?? '') ?></span>
+                                        <?php if ($ordNeedsDate && !empty($canonical['can_verify_ordination'])): ?>
+                                            <button type="button" class="btn btn-sm btn-outline-warning complete-ordination-date-btn"
+                                                data-order-code="<?= esc((string) ($ordination['order_code'] ?? ''), 'attr') ?>"
+                                                data-order-label="<?= esc(lang('Clergy.order.' . (string) ($ordination['order_code'] ?? '')), 'attr') ?>"
+                                                data-bs-toggle="modal" data-bs-target="#completeOrdinationDateModal">
+                                                <?= lang('Clergy.actionCompleteOrdinationDate') ?>
+                                            </button>
+                                        <?php endif; ?>
+                                    </span>
                                 </div>
                                 <small class="text-muted d-block">
                                     <?= esc($ordination['ordained_on'] ?? '—') ?>
                                     <?php if (trim((string) ($ordination['evidence_reference'] ?? '')) !== ''): ?> · <?= esc(lang('Clergy.fieldEvidenceReference')) ?>: <?= esc($ordination['evidence_reference']) ?><?php endif; ?>
                                 </small>
+                                <?php if (trim((string) ($ordination['date_completion_evidence_reference'] ?? '')) !== ''): ?>
+                                    <small class="text-muted d-block">
+                                        <?= esc(lang('Clergy.fieldDateCompletionEvidenceReference')) ?>: <?= esc($ordination['date_completion_evidence_reference']) ?><?= trim((string) ($ordination['date_completed_at'] ?? '')) !== '' ? ' · ' . esc($ordination['date_completed_at']) : '' ?>
+                                    </small>
+                                <?php endif; ?>
                             </li>
                         <?php endforeach; ?>
                     </ul>
@@ -323,6 +342,43 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
     </div>
 </div>
 
+<div class="modal fade" id="completeOrdinationDateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content detail-ajax-form" method="post" action="<?= base_url('diocese/clergy-review/ordination/' . (int) ($dioceseId ?? 0) . '/complete-date') ?>"
+              data-success-msg="<?= esc(lang('Clergy.ordinationDateCompleted'), 'attr') ?>"
+              data-fail-msg="<?= esc(lang('Clergy.ordinationDateCompletionFailed'), 'attr') ?>">
+            <div class="modal-header">
+                <h5 class="modal-title"><?= lang('Clergy.modalCompleteOrdinationDateTitle') ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="person_id" value="<?= (int) ($clergy['person_id'] ?? 0) ?>">
+                <input type="hidden" name="order_code" value="">
+                <p class="small text-muted"><?= lang('Clergy.completeOrdinationDateHelp') ?></p>
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label"><?= lang('Clergy.fieldOrderCode') ?></label>
+                        <input type="text" class="form-control form-control-sm" data-complete-order-label readonly>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldOrdainedOn') ?> <span class="text-danger">*</span></label>
+                        <input type="date" class="form-control form-control-sm" name="ordained_on" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required aria-describedby="completeOrdinationEvidenceHelp">
+                        <div class="form-text" id="completeOrdinationEvidenceHelp"><?= lang('Clergy.evidenceReferenceHelp') ?></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                <button type="submit" class="btn btn-outline-primary"><?= lang('App.save') ?></button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="modal fade" id="recordStandingModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <form class="modal-content detail-ajax-form" method="post" action="<?= base_url('diocese/clergy-review/standing/' . (int) ($dioceseId ?? 0)) ?>"
@@ -493,6 +549,19 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
 (function () {
     document.querySelectorAll('form.ordination-verification-form').forEach(function (form) {
         window.ekklesiaInitOrdinationVerificationForm(form);
+    });
+
+    document.querySelectorAll('.complete-ordination-date-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var modal = document.getElementById('completeOrdinationDateModal');
+            if (!modal) { return; }
+            var order = btn.dataset.orderCode || '';
+            modal.querySelector('input[name="order_code"]').value = order;
+            modal.querySelector('input[name="ordained_on"]').value = '';
+            modal.querySelector('input[name="evidence_reference"]').value = '';
+            var label = modal.querySelector('[data-complete-order-label]');
+            if (label) { label.value = btn.dataset.orderLabel || order; }
+        });
     });
 
     var positiveCount = <?= (int) ($canonical['positive_standing_count'] ?? 0) ?>;
