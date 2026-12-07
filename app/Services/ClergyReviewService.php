@@ -862,7 +862,9 @@ final class ClergyReviewService
     {
         $this->lastRevokedDelegationIds = [];
         $position = $this->positions->find($positionId);
-        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0) {
+        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0
+            || ($position['role_category'] ?? '') !== 'clergy'
+            || ! isset(self::OFFICE_PERMISSIONS[(string) ($position['role_code'] ?? '')])) {
             return false;
         }
         $scope = (string) $position['scope_type'];

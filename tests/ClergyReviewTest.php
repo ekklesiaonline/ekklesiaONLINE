@@ -68,6 +68,24 @@ final class ClergyReviewTest extends CIUnitTestCase
             ->where('permission', 'governance.report.finalize_clergy')->countAllResults());
     }
 
+    public function testRevokeOfficeRefusesLayOffices(): void
+    {
+        [$diocese, $parish] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [$layUser, $layPerson] = $this->account();
+        $review = new ClergyReviewService($this->db, $this->authorization());
+        foreach (['warden', 'rector'] as $roleCode) {
+            $layOffice = $this->row('leadership_position', [
+                'user_id' => $layUser, 'person_id' => $layPerson, 'scope_type' => 'parish',
+                'parish_id' => $parish, 'title' => $roleCode, 'role_code' => $roleCode,
+                'role_category' => 'lay_staff', 'active' => 1,
+                'started_at' => date('Y-m-d', strtotime('-1 month')),
+            ]);
+            self::assertFalse($review->revokeOffice($layOffice, $reviewer));
+            self::assertSame(1, $this->db->table('leadership_position')->where('id', $layOffice)->countAllResults());
+        }
+    }
+
     public function testOrdinaryCannotVerifySelfOrApproveAnotherConcurrentOrdinary(): void
     {
         [$diocese] = $this->places();

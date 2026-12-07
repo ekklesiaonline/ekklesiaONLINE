@@ -175,7 +175,7 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                                     <span><?= esc($office['title'] ?? '') ?><small class="text-muted"> — <?= esc($office['parish_name'] ?? $office['deanery_name'] ?? lang('Clergy.scope.' . ($office['scope_type'] ?? 'diocese'))) ?></small></span>
                                     <span class="d-flex align-items-center gap-2">
                                         <span class="badge border border-<?= $officeColor ?> text-<?= $officeColor ?> fw-normal"><?= lang('Clergy.officeStatus.' . $officeStatus) ?></span>
-                                        <?php if ($officeStatus === 'pending' && !empty($canonical['can_manage_appointments'])): ?>
+                                        <?php if ($officeStatus === 'pending' && ($office['role_category'] ?? '') === 'clergy' && !empty($canonical['can_manage_appointments'])): ?>
                                             <button type="button" class="btn btn-outline-success btn-sm detail-office-approve-btn"
                                                 data-url="<?= base_url('diocese/clergy-review/office/' . (int) $office['id'] . '/approve') ?>"
                                                 data-name="<?= esc(($office['title'] ?? '') . ' — ' . ($office['parish_name'] ?? $office['deanery_name'] ?? lang('Clergy.scope.' . ($office['scope_type'] ?? 'diocese'))), 'attr') ?>">
