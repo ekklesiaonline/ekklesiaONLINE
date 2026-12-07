@@ -415,8 +415,8 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
                         </select>
                     </div>
                     <div class="col-6" id="detailAppointParishWrap">
-                        <label class="form-label"><?= lang('Clergy.colParish') ?></label>
-                        <select class="form-select form-select-sm" name="parish_id" id="detailAppointParish">
+                        <label class="form-label"><?= lang('Clergy.colParish') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="parish_id" id="detailAppointParish" required>
                             <option value=""><?= lang('Leadership.selectParish') ?></option>
                             <?php foreach (($parishes ?? []) as $parish): ?>
                                 <option value="<?= (int) $parish['id'] ?>"><?= esc($parish['name']) ?></option>
@@ -425,7 +425,7 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
                     </div>
                     <?php if (!empty($deaneries)): ?>
                     <div class="col-6 d-none" id="detailAppointDeaneryWrap">
-                        <label class="form-label"><?= lang('Leadership.scopeDeanery') ?></label>
+                        <label class="form-label"><?= lang('Leadership.scopeDeanery') ?> <span class="text-danger">*</span></label>
                         <select class="form-select form-select-sm" name="deanery_id" id="detailAppointDeanery">
                             <option value=""><?= lang('Leadership.selectDeanery') ?></option>
                             <?php foreach ($deaneries as $deanery): ?>
@@ -437,16 +437,16 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
                     <div class="col-6">
                         <label class="form-label"><?= lang('Leadership.roleCode') ?> <span class="text-danger">*</span></label>
                         <select class="form-select form-select-sm" name="role_code" id="detailAppointRoleCode" required>
-                            <option value="rector" data-order="priest">rector</option>
-                            <option value="priest_in_charge" data-order="priest">priest_in_charge</option>
-                            <option value="interim_rector" data-order="priest">interim_rector</option>
-                            <option value="vicar" data-order="priest">vicar</option>
-                            <option value="cathedral_dean" data-order="priest">cathedral_dean</option>
-                            <option value="regional_dean" data-order="priest">regional_dean</option>
-                            <option value="deanery_dean" data-order="priest">deanery_dean</option>
-                            <option value="coadjutor_bishop" data-order="bishop">coadjutor_bishop</option>
-                            <option value="suffragan_bishop" data-order="bishop">suffragan_bishop</option>
-                            <option value="assisting_bishop" data-order="bishop">assisting_bishop</option>
+                            <option value="rector" data-scope="parish" data-order="priest">rector</option>
+                            <option value="priest_in_charge" data-scope="parish" data-order="priest">priest_in_charge</option>
+                            <option value="interim_rector" data-scope="parish" data-order="priest">interim_rector</option>
+                            <option value="vicar" data-scope="parish" data-order="priest">vicar</option>
+                            <option value="cathedral_dean" data-scope="parish" data-order="priest">cathedral_dean</option>
+                            <option value="regional_dean" data-scope="deanery" data-order="priest">regional_dean</option>
+                            <option value="deanery_dean" data-scope="deanery" data-order="priest">deanery_dean</option>
+                            <option value="coadjutor_bishop" data-scope="diocese" data-order="bishop">coadjutor_bishop</option>
+                            <option value="suffragan_bishop" data-scope="diocese" data-order="bishop">suffragan_bishop</option>
+                            <option value="assisting_bishop" data-scope="diocese" data-order="bishop">assisting_bishop</option>
                         </select>
                     </div>
                     <div class="col-6">
@@ -653,32 +653,58 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
     var appointScopeEl = document.getElementById('detailAppointScope');
     var appointParishWrap = document.getElementById('detailAppointParishWrap');
     var appointDeaneryWrap = document.getElementById('detailAppointDeaneryWrap');
+    var appointParishEl = document.getElementById('detailAppointParish');
+    var appointDeaneryEl = document.getElementById('detailAppointDeanery');
+    var roleCodeEl = document.getElementById('detailAppointRoleCode');
+    var orderEl = document.getElementById('detailAppointOrder');
+    var titleEl = document.getElementById('detailAppointTitle');
+    function syncDetailAppointRoleMeta() {
+        if (!roleCodeEl || !orderEl) return;
+        var opt = roleCodeEl.options[roleCodeEl.selectedIndex];
+        if (opt && opt.dataset.order) {
+            orderEl.value = opt.dataset.order;
+        }
+        if (titleEl && roleCodeEl.value) {
+            titleEl.value = roleCodeEl.value.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+        }
+    }
     function syncDetailAppointScope() {
         if (!appointScopeEl) return;
         var val = appointScopeEl.value;
         if (appointParishWrap) { appointParishWrap.classList.toggle('d-none', val !== 'parish'); }
-        var appointParishEl = document.getElementById('detailAppointParish');
-        if (appointParishEl) { appointParishEl.required = val === 'parish'; }
+        if (appointParishEl) {
+            appointParishEl.required = val === 'parish';
+            if (val !== 'parish') { appointParishEl.value = ''; }
+        }
         if (appointDeaneryWrap) { appointDeaneryWrap.classList.toggle('d-none', val !== 'deanery'); }
+        if (appointDeaneryEl) {
+            appointDeaneryEl.required = val === 'deanery';
+            if (val !== 'deanery') { appointDeaneryEl.value = ''; }
+        }
+        if (roleCodeEl) {
+            var firstEnabledIndex = -1;
+            Array.prototype.forEach.call(roleCodeEl.options, function (opt, idx) {
+                var matches = !opt.dataset.scope || opt.dataset.scope === val;
+                opt.hidden = !matches;
+                opt.disabled = !matches;
+                if (matches && firstEnabledIndex === -1) {
+                    firstEnabledIndex = idx;
+                }
+            });
+            var cur = roleCodeEl.options[roleCodeEl.selectedIndex];
+            if ((!cur || cur.disabled) && firstEnabledIndex !== -1) {
+                roleCodeEl.selectedIndex = firstEnabledIndex;
+            }
+            syncDetailAppointRoleMeta();
+        }
     }
     if (appointScopeEl) {
         appointScopeEl.addEventListener('change', syncDetailAppointScope);
         syncDetailAppointScope();
     }
 
-    var roleCodeEl = document.getElementById('detailAppointRoleCode');
-    var orderEl = document.getElementById('detailAppointOrder');
-    var titleEl = document.getElementById('detailAppointTitle');
     if (roleCodeEl && orderEl) {
-        roleCodeEl.addEventListener('change', function () {
-            var opt = roleCodeEl.options[roleCodeEl.selectedIndex];
-            if (opt && opt.dataset.order) {
-                orderEl.value = opt.dataset.order;
-            }
-            if (titleEl) {
-                titleEl.value = roleCodeEl.value.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-            }
-        });
+        roleCodeEl.addEventListener('change', syncDetailAppointRoleMeta);
     }
 })();
 </script>

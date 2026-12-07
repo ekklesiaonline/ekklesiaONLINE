@@ -49,8 +49,9 @@
                     'required'        => true,
                     'mark_no_portal'  => true,
                     'placeholder'     => lang('Leadership.selectMember'),
-                    'scope_select_id' => !empty($is_diocese_admin) ? 'leadershipScopeType' : '',
-                    'default_scope'   => (string) ($selected_scope ?? 'parish'),
+                    'scope_select_id'  => !empty($is_diocese_admin) ? 'leadershipScopeType' : '',
+                    'default_scope'    => (string) ($selected_scope ?? 'parish'),
+                    'parish_select_id' => !empty($is_diocese_admin) ? 'leadershipParish' : '',
                 ]) ?>
             </div>
             <div class="col-md-2">

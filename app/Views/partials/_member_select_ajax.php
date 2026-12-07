@@ -21,6 +21,7 @@
  *   - required      bool    add the required attribute (default false)
  *   - scope_select_id string optional DOM id of a scope <select> sent as ?scope=
  *   - default_scope string  fallback scope value (default 'parish')
+ *   - parish_select_id string optional DOM id of a parish <select> sent as ?parish_id= when scope='parish'
  */
 
 $selectId        = (string) ($select_id ?? '');
@@ -34,6 +35,7 @@ $searchUrl       = (string) ($search_url ?? base_url('member-search'));
 $markNoPortal    = (bool) ($mark_no_portal ?? false);
 $scopeSelectId   = (string) ($scope_select_id ?? '');
 $defaultScope    = (string) ($default_scope ?? 'parish');
+$parishSelectId  = (string) ($parish_select_id ?? '');
 ?>
 <select id="<?= esc($selectId, 'attr') ?>"
         name="<?= esc($fieldName, 'attr') ?>"
@@ -88,7 +90,9 @@ $defaultScope    = (string) ($default_scope ?? 'parish');
         }
         var scopeSelectId = <?= json_encode($scopeSelectId) ?>;
         var defaultScope = <?= json_encode($defaultScope) ?>;
+        var parishSelectId = <?= json_encode($parishSelectId) ?>;
         var scopeEl = scopeSelectId ? document.getElementById(scopeSelectId) : null;
+        var parishEl = parishSelectId ? document.getElementById(parishSelectId) : null;
         withSelect2(function() {
             jQuery(el).select2({
                 width: '100%',
@@ -98,12 +102,16 @@ $defaultScope    = (string) ($default_scope ?? 'parish');
                     url: <?= json_encode($searchUrl) ?>,
                     delay: 250,
                     data: function(params) {
-                        return {
+                        var payload = {
                             q: params.term || '',
                             limit: <?= $searchLimit ?>,
                             members_only: <?= $membersOnly ? '1' : '0' ?>,
                             scope: scopeEl ? scopeEl.value : defaultScope
                         };
+                        if (payload.scope === 'parish' && parishEl && parishEl.value) {
+                            payload.parish_id = parishEl.value;
+                        }
+                        return payload;
                     },
                     processResults: function(data) {
                         var members = (data && data.members) || [];
@@ -126,6 +134,11 @@ $defaultScope    = (string) ($default_scope ?? 'parish');
             });
             if (scopeEl) {
                 scopeEl.addEventListener('change', function() {
+                    jQuery(el).val(null).trigger('change');
+                });
+            }
+            if (parishEl) {
+                parishEl.addEventListener('change', function() {
                     jQuery(el).val(null).trigger('change');
                 });
             }

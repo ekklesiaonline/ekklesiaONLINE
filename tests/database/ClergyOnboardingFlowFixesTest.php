@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Filters\ParishScopeFilter;
+use App\Models\LeadershipPositionModel;
 use App\Models\ParishModel;
+use App\Services\ClergyReviewService;
 use App\Services\DioceseDashboardDataService;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Authentication\AuthenticatorInterface;
@@ -39,6 +42,29 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        foreach ([
+            'permission_role_sync_managed',
+            'auth_permissions_users',
+            'clergy_access_grant',
+            'clergy_canonical_status',
+            'clergy_ordination',
+            'leadership_position',
+            'parish_affiliation',
+            'user_person',
+            'profile',
+            'auth_groups_users',
+            'auth_identities',
+            'users',
+            'person',
+            'parish',
+            'diocese',
+            'province',
+        ] as $table) {
+            if ($this->db->tableExists($table)) {
+                $this->db->table($table)->emptyTable();
+            }
+        }
+
         Services::reset(true);
 
         parent::tearDown();
@@ -270,15 +296,14 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
         self::assertIsArray($pos);
         self::assertSame($parishId, (int) $pos['parish_id']);
 
-        // Simulate diocesan approval of the office
-        $this->db->table('leadership_position')->where('id', (int) $pos['id'])->update([
-            'approved_by_user_id' => $ordinaryId,
-            'approved_at' => date('Y-m-d H:i:s'),
-            'approval_evidence_reference' => 'letter-of-institution-1',
-        ]);
+        // Approve the office via ClergyReviewService so canonical grants are provisioned
+        $approved = (new ClergyReviewService())->approveOffice((int) $pos['id'], $ordinaryId, 'letter-of-institution-1');
+        self::assertTrue($approved);
 
         // Appointed cleric without parish_affiliation now resolves their operational parish
-        $this->injectAuth($priestId, ['dashboard.view'], ['clergy']);
+        // and passes ParishScopeFilter without caching selected_parish_id in session.
+        $this->injectAuth($priestId, ['dashboard.view', 'pastoral.parish.view'], ['clergy']);
+        session()->remove('selected_parish_id');
         $controller = new class extends \App\Controllers\BaseController {
             public function resolvedParish(): ?int
             {
@@ -287,6 +312,262 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
         };
         $controller->initController(service('request'), service('response'), service('logger'));
         self::assertSame($parishId, $controller->resolvedParish());
+        self::assertNull((new ParishScopeFilter())->before(service('request')));
+        self::assertNull(session('selected_parish_id'));
+    }
+
+    public function testLayOfficeDoesNotUnlockOperationalParishOrPassParishScopeFilter(): void
+    {
+        $provinceId = $this->insertProvince('LayBlock Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'LayBlock Diocese');
+        $parishId = $this->insertParish($dioceseId, 'LayBlock Parish');
+
+        $clergyId = $this->insertUser('clergy.with.lay.office');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $clergyId, 'group' => 'clergy']);
+        $this->db->table('person')->insert(['first_name' => 'Lay', 'last_name' => 'Holder']);
+        $personId = (int) $this->db->insertID();
+        $this->db->table('user_person')->insert(['user_id' => $clergyId, 'person_id' => $personId, 'is_primary' => 1]);
+        $this->db->table('profile')->insert([
+            'user_id' => $clergyId,
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => null,
+            'portal_access' => 'enabled',
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clergyId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Warden',
+            'role_code' => 'warden',
+            'role_category' => 'lay_staff',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'vestry-minutes-1',
+        ]);
+
+        $this->injectAuth($clergyId, ['dashboard.view', 'pastoral.parish.view'], ['clergy']);
+        session()->remove('selected_parish_id');
+        $controller = new class extends \App\Controllers\BaseController {
+            public function resolvedParish(): ?int
+            {
+                return $this->getOperationalParishId();
+            }
+        };
+        $controller->initController(service('request'), service('response'), service('logger'));
+        self::assertNull($controller->resolvedParish());
+        self::assertNotNull((new ParishScopeFilter())->before(service('request')));
+    }
+
+    public function testRevokedParishTermCannotRegainFollowupEligibilityViaDateExtension(): void
+    {
+        $provinceId = $this->insertProvince('RevokedTerm Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'RevokedTerm Diocese');
+        $parishId = $this->insertParish($dioceseId, 'RevokedTerm Parish');
+
+        $adminId = $this->insertUser('revoked.term.admin');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $adminId, 'group' => 'parishadmin']);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $adminId, 'group' => 'clergy']);
+        $this->db->table('person')->insert(['first_name' => 'Rector', 'last_name' => 'Admin']);
+        $adminPersonId = (int) $this->db->insertID();
+        $this->db->table('user_person')->insert(['user_id' => $adminId, 'person_id' => $adminPersonId, 'is_primary' => 1]);
+        $this->db->table('profile')->insert([
+            'user_id' => $adminId,
+            'person_id' => $adminPersonId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishId,
+            'portal_access' => 'enabled',
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $adminPersonId,
+            'order_code' => 'priest',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $adminPersonId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'licensed',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $adminId,
+            'person_id' => $adminPersonId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Rector',
+            'role_code' => 'rector',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'diocesan-appointment-register',
+        ]);
+        $adminPosId = (int) $this->db->insertID();
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $adminId,
+            'permission' => 'pastoral.parish.manage',
+            'scope_type' => 'parish',
+            'scope_id' => $parishId,
+            'source_position_id' => $adminPosId,
+            'grant_type' => 'office',
+            'granted_by_user_id' => 999,
+            'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+
+        $holderId = $this->insertUser('revoked.term.holder');
+        $this->db->table('person')->insert(['first_name' => 'Revoked', 'last_name' => 'Holder']);
+        $holderPersonId = (int) $this->db->insertID();
+        $this->db->table('user_person')->insert(['user_id' => $holderId, 'person_id' => $holderPersonId, 'is_primary' => 1]);
+        $this->db->table('profile')->insert([
+            'user_id' => $holderId,
+            'person_id' => $holderPersonId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishId,
+            'first_name' => 'Revoked',
+            'last_name' => 'Holder',
+            'portal_access' => 'enabled',
+        ]);
+
+        $expiredEndedAt = date('Y-m-d', strtotime('-3 days'));
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $holderId,
+            'person_id' => $holderPersonId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Senior Warden',
+            'role_code' => 'warden',
+            'role_category' => 'lay_staff',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-30 days')),
+            'ended_at' => $expiredEndedAt,
+            'revoked_at' => date('Y-m-d H:i:s', strtotime('-2 days')),
+            'notes' => 'Original note',
+        ]);
+        $expiredRevokedId = (int) $this->db->insertID();
+
+        // Another revoked row whose dates cover today must still be excluded from assignable leaders.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $holderId,
+            'person_id' => $holderPersonId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Vestry Clerk',
+            'role_code' => 'vestry_clerk',
+            'role_category' => 'lay_staff',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-10 days')),
+            'ended_at' => date('Y-m-d', strtotime('+10 days')),
+            'revoked_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+
+        $lpModel = new LeadershipPositionModel();
+        self::assertFalse($lpModel->isActiveParishLeader($holderId, $parishId));
+        self::assertNotContains(
+            $holderId,
+            array_map('intval', array_column($lpModel->getAssignableParishLeaders($parishId), 'user_id'))
+        );
+
+        $this->injectAuth($adminId, ['leadership_position.manage', 'pastoral.parish.manage'], ['parishadmin', 'clergy']);
+
+        // Extending ended_at with Active left checked must be rejected on a revoked term.
+        $extendResp = $this->withSession(['selected_parish_id' => $parishId])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('leadership/update/' . $expiredRevokedId, [
+                'title' => 'Senior Warden',
+                'role_code' => 'warden',
+                'role_category' => 'lay_staff',
+                'active' => '1',
+                'started_at' => date('Y-m-d', strtotime('-30 days')),
+                'ended_at' => date('Y-m-d', strtotime('+7 days')),
+                'notes' => 'Attempted extension',
+            ]);
+        $extendResp->assertRedirect();
+        $extendResp->assertSessionHas('error', lang('Leadership.revokedOfficeCannotReactivate'));
+
+        $afterFailed = $this->db->table('leadership_position')->where('id', $expiredRevokedId)->get()->getRowArray();
+        self::assertSame($expiredEndedAt, $afterFailed['ended_at'] ?? null);
+
+        // Editing non-restoring fields while preserving the elapsed term remains allowed.
+        $noteResp = $this->withSession(['selected_parish_id' => $parishId])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('leadership/update/' . $expiredRevokedId, [
+                'title' => 'Senior Warden',
+                'role_code' => 'warden',
+                'role_category' => 'lay_staff',
+                'active' => '1',
+                'started_at' => date('Y-m-d', strtotime('-30 days')),
+                'ended_at' => $expiredEndedAt,
+                'notes' => 'Archival correction',
+            ]);
+        $noteResp->assertRedirect();
+        self::assertNull(session('error'), (string) (session('error') ?? ''));
+
+        $afterNote = $this->db->table('leadership_position')->where('id', $expiredRevokedId)->get()->getRowArray();
+        self::assertSame('Archival correction', $afterNote['notes'] ?? null);
+    }
+
+    public function testMemberSearchRespectsInDioceseParishIdAndBlocksForeignParishId(): void
+    {
+        $provinceId = $this->insertProvince('ParishFilter Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'ParishFilter Diocese');
+        $otherDioceseId = $this->insertDiocese($provinceId, 'Foreign ParishFilter Diocese');
+        $parishA = $this->insertParish($dioceseId, 'Parish Alpha');
+        $parishB = $this->insertParish($dioceseId, 'Parish Beta');
+        $foreignParish = $this->insertParish($otherDioceseId, 'Parish Foreign');
+
+        $adminId = $this->insertUser('parishfilter.admin');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $adminId, 'group' => 'dioceseadmin']);
+        $this->db->table('profile')->insert([
+            'user_id' => $adminId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishA,
+            'portal_access' => 'enabled',
+        ]);
+
+        $betaMemberId = $this->insertUser('beta.member');
+        $this->db->table('person')->insert(['first_name' => 'Beta', 'last_name' => 'Parishioner']);
+        $betaPersonId = (int) $this->db->insertID();
+        $this->db->table('user_person')->insert(['user_id' => $betaMemberId, 'person_id' => $betaPersonId, 'is_primary' => 1]);
+        $this->db->table('profile')->insert([
+            'user_id' => $betaMemberId,
+            'person_id' => $betaPersonId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishB,
+            'first_name' => 'Beta',
+            'last_name' => 'Parishioner',
+            'portal_access' => 'enabled',
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $betaPersonId,
+            'linked_user_id' => $betaMemberId,
+            'parish_id' => $parishB,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+        ]);
+
+        $this->injectAuth($adminId, ['member.view'], ['dioceseadmin']);
+
+        $inDioceseResp = $this->withSession(['selected_parish_id' => $parishA])
+            ->get('member-search?scope=parish&parish_id=' . $parishB . '&q=Beta');
+        $inDioceseResp->assertOK();
+        $json = json_decode((string) $inDioceseResp->getJSON(), true);
+        self::assertTrue($json['success'] ?? false);
+        self::assertContains($betaMemberId, array_column($json['members'] ?? [], 'id'));
+
+        $foreignResp = $this->withSession(['selected_parish_id' => $parishA])
+            ->get('member-search?scope=parish&parish_id=' . $foreignParish . '&q=Beta');
+        $foreignResp->assertStatus(403);
+        $foreignJson = json_decode((string) $foreignResp->getJSON(), true);
+        self::assertSame('SCOPE_FORBIDDEN', $foreignJson['error']['code'] ?? null);
     }
 
     public function testDioceseDashboardSummaryCountsClergyAwaitingAppointment(): void

@@ -312,12 +312,6 @@ class LeadershipPositions extends BaseController
             return redirect()->back()->withInput()->with('error', $this->hierarchyGuardMessage($code));
         }
 
-        // Revoked offices are retained as history; reactivating them through the
-        // ordinary edit flow would leave them permanently outside review.
-        if (! empty($position['revoked_at']) && (int) ($position['active'] ?? 0) !== 1 && $this->request->getPost('active')) {
-            return redirect()->back()->withInput()->with('error', lang('Leadership.revokedOfficeCannotReactivate'));
-        }
-
         if (!$this->validate($this->leadershipPositionService->validationRules(false))) {
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
@@ -334,6 +328,28 @@ class LeadershipPositions extends BaseController
             'ended_at' => $this->request->getPost('ended_at') ?: null,
             'notes' => trim((string) ($this->request->getPost('notes') ?? '')),
         ];
+
+        // Revoked offices are retained as history; neither toggling Active back on
+        // nor extending an elapsed/future term back into effect may reactivate them.
+        if (! empty($position['revoked_at'])) {
+            $today = date('Y-m-d');
+            $wasActive = (int) ($position['active'] ?? 0) === 1;
+            $wasEffective = $this->isEffectivelyActiveTerm(
+                $wasActive ? 1 : 0,
+                $position['started_at'] ?? null,
+                $position['ended_at'] ?? null,
+                $today
+            );
+            $willBeEffective = $this->isEffectivelyActiveTerm(
+                $payload['active'],
+                $payload['started_at'],
+                $payload['ended_at'],
+                $today
+            );
+            if ((! $wasActive && $payload['active'] === 1) || (! $wasEffective && $willBeEffective)) {
+                return redirect()->back()->withInput()->with('error', lang('Leadership.revokedOfficeCannotReactivate'));
+            }
+        }
 
         // Reactivating a position (active 0→1) must clear the same
         // eligibility gate as a new appointment.
@@ -503,6 +519,21 @@ class LeadershipPositions extends BaseController
             // A non-primary admin may instead have a verified profile scope.
         }
         return max(0, (int) ($this->getProfile()['diocese_id'] ?? 0));
+    }
+
+    private function isEffectivelyActiveTerm(int $active, ?string $startedAt, ?string $endedAt, string $today): bool
+    {
+        if ($active !== 1) {
+            return false;
+        }
+        if ($startedAt !== null && $startedAt !== '' && $startedAt > $today) {
+            return false;
+        }
+        if ($endedAt !== null && $endedAt !== '' && $endedAt < $today) {
+            return false;
+        }
+
+        return true;
     }
 
     private function resolveExistingProfileTable($db): ?string
