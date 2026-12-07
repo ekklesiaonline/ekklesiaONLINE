@@ -175,7 +175,11 @@ class LeadershipPositions extends BaseController
         }
         $targetParishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($this->isDioceseAdmin() && $scopeType === 'parish') {
-            $postedParishId = (int) ($this->request->getPost('parish_id') ?? 0);
+            $rawParishId = $this->request->getPost('parish_id');
+            $postedParishId = (int) ($rawParishId ?? 0);
+            if ($rawParishId !== null && $postedParishId <= 0) {
+                return redirect()->back()->withInput()->with('error', lang('Leadership.selectParish'));
+            }
             if ($postedParishId > 0) {
                 if (! (new HierarchyService())->parishInDiocese($postedParishId, (int) $dioceseId)) {
                     return redirect()->back()->withInput()->with('error', lang('App.errorUnauthorized'));
@@ -285,12 +289,22 @@ class LeadershipPositions extends BaseController
             return redirect()->to('/leadership')->with('error', lang('App.errorUnauthorized'));
         }
 
-        if ($this->lacksEcclesialAuthority(
-            (string) ($position['scope_type'] ?? ''),
-            (int) ($position['parish_id'] ?? 0),
-            (int) ($dioceseId ?? 0),
-            (string) ($this->request->getPost('role_category') ?? $position['role_category'] ?? '')
-        )) {
+        $storedCategory = (string) ($position['role_category'] ?? '');
+        $proposedCategory = (string) ($this->request->getPost('role_category') ?? $storedCategory);
+        $categoriesToCheck = array_unique([$storedCategory, $proposedCategory]);
+        $lacksAuthority = false;
+        foreach ($categoriesToCheck as $category) {
+            if ($this->lacksEcclesialAuthority(
+                (string) ($position['scope_type'] ?? ''),
+                (int) ($position['parish_id'] ?? 0),
+                (int) ($dioceseId ?? 0),
+                $category
+            )) {
+                $lacksAuthority = true;
+                break;
+            }
+        }
+        if ($lacksAuthority) {
             return redirect()->to('/leadership')->with('error', lang('App.errorUnauthorized'));
         }
 

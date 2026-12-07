@@ -121,7 +121,7 @@ class MemberSearch extends BaseController
                 )
             ->groupEnd()
             ->orderBy('p.last_name', 'ASC')
-            ->orderBy('p.first_name', 'ASC')
+            ->orderBy('first_name', 'ASC')
             ->limit($limit);
 
         if ($hasDeletedAt) {

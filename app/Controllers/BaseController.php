@@ -495,6 +495,7 @@ abstract class BaseController extends Controller
                             ->select('parish_id')
                             ->where('user_id', $userId)
                             ->where('scope_type', 'parish')
+                            ->where('role_category', 'clergy')
                             ->where('parish_id IS NOT NULL', null, false)
                             ->where('parish_id >', 0)
                             ->where('active', 1)

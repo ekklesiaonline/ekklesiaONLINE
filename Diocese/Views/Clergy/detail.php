@@ -176,11 +176,13 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                                     <span class="d-flex align-items-center gap-2">
                                         <span class="badge border border-<?= $officeColor ?> text-<?= $officeColor ?> fw-normal"><?= lang('Clergy.officeStatus.' . $officeStatus) ?></span>
                                         <?php if ($officeStatus === 'pending' && ($office['role_category'] ?? '') === 'clergy' && !empty($canonical['can_manage_appointments'])): ?>
+                                            <?php if (isset(\App\Services\ClergyReviewService::OFFICE_PERMISSIONS[(string) ($office['role_code'] ?? '')])): ?>
                                             <button type="button" class="btn btn-outline-success btn-sm detail-office-approve-btn"
                                                 data-url="<?= base_url('diocese/clergy-review/office/' . (int) $office['id'] . '/approve') ?>"
                                                 data-name="<?= esc(($office['title'] ?? '') . ' — ' . ($office['parish_name'] ?? $office['deanery_name'] ?? lang('Clergy.scope.' . ($office['scope_type'] ?? 'diocese'))), 'attr') ?>">
                                                 <?= lang('Clergy.actionApprove') ?>
                                             </button>
+                                            <?php endif; ?>
                                             <button type="button" class="btn btn-outline-danger btn-sm detail-office-revoke-btn"
                                                 data-url="<?= base_url('diocese/clergy-review/office/' . (int) $office['id'] . '/revoke') ?>">
                                                 <?= lang('Clergy.actionRevoke') ?>
@@ -440,13 +442,8 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
                             <option value="interim_rector" data-order="priest">interim_rector</option>
                             <option value="vicar" data-order="priest">vicar</option>
                             <option value="cathedral_dean" data-order="priest">cathedral_dean</option>
-                            <option value="curate" data-order="priest">curate</option>
-                            <option value="associate_priest" data-order="priest">associate_priest</option>
-                            <option value="parish_deacon" data-order="deacon">parish_deacon</option>
                             <option value="regional_dean" data-order="priest">regional_dean</option>
                             <option value="deanery_dean" data-order="priest">deanery_dean</option>
-                            <option value="archdeacon" data-order="deacon">archdeacon</option>
-                            <option value="canon_to_ordinary" data-order="priest">canon_to_ordinary</option>
                             <option value="coadjutor_bishop" data-order="bishop">coadjutor_bishop</option>
                             <option value="suffragan_bishop" data-order="bishop">suffragan_bishop</option>
                             <option value="assisting_bishop" data-order="bishop">assisting_bishop</option>
@@ -565,8 +562,17 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
     });
 
     document.querySelectorAll('form.detail-ajax-form').forEach(function (form) {
+        form.dataset.allowRepeatSubmit = 'true';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
+            if (form.dataset.inFlight === 'true') { return; }
+            form.dataset.inFlight = 'true';
+            var submitBtns = form.querySelectorAll('button[type="submit"]');
+            submitBtns.forEach(function (b) { b.disabled = true; });
+            var unlock = function () {
+                form.dataset.inFlight = 'false';
+                submitBtns.forEach(function (b) { b.disabled = false; });
+            };
             var csrfMeta = document.querySelector('meta[name="csrf-token"]');
             var csrfHeader = document.querySelector('meta[name="csrf-header"]')?.content ?? 'X-CSRF-TOKEN';
             var headers = {
@@ -590,10 +596,12 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
                     }
                     window.location.reload();
                 } else {
+                    unlock();
                     var msg = (res.data && res.data.message) || form.dataset.failMsg || '<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>';
                     if (typeof showAppToast === 'function') { showAppToast(msg, 'danger'); } else { alert(msg); }
                 }
             }).catch(function () {
+                unlock();
                 var msg = form.dataset.failMsg || '<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>';
                 if (typeof showAppToast === 'function') { showAppToast(msg, 'danger'); } else { alert(msg); }
             });
@@ -649,6 +657,8 @@ $appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($can
         if (!appointScopeEl) return;
         var val = appointScopeEl.value;
         if (appointParishWrap) { appointParishWrap.classList.toggle('d-none', val !== 'parish'); }
+        var appointParishEl = document.getElementById('detailAppointParish');
+        if (appointParishEl) { appointParishEl.required = val === 'parish'; }
         if (appointDeaneryWrap) { appointDeaneryWrap.classList.toggle('d-none', val !== 'deanery'); }
     }
     if (appointScopeEl) {
