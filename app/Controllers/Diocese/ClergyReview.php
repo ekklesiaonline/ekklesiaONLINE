@@ -214,14 +214,10 @@ class ClergyReview extends BaseController
             'entity_type' => 'clergy_ordination',
             'entity_id' => $id,
             'old_values' => ['ordained_on' => null],
-            'new_values' => [
-                'ordained_on' => (string) $this->request->getPost('ordained_on'),
-                'completion_evidence_reference' => (string) $this->request->getPost('evidence_reference'),
-            ],
+            'new_values' => ['ordained_on' => (string) $this->request->getPost('ordained_on')],
             'meta' => [
                 'diocese_id' => $dioceseId,
                 'order_code' => $order,
-                'completion_evidence_reference' => (string) $this->request->getPost('evidence_reference'),
             ],
         ]);
 

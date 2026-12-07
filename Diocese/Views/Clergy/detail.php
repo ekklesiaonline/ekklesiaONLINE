@@ -109,6 +109,11 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                                     <?= esc($ordination['ordained_on'] ?? '—') ?>
                                     <?php if (trim((string) ($ordination['evidence_reference'] ?? '')) !== ''): ?> · <?= esc(lang('Clergy.fieldEvidenceReference')) ?>: <?= esc($ordination['evidence_reference']) ?><?php endif; ?>
                                 </small>
+                                <?php if (trim((string) ($ordination['date_completion_evidence_reference'] ?? '')) !== ''): ?>
+                                    <small class="text-muted d-block">
+                                        <?= esc(lang('Clergy.fieldDateCompletionEvidenceReference')) ?>: <?= esc($ordination['date_completion_evidence_reference']) ?><?= trim((string) ($ordination['date_completed_at'] ?? '')) !== '' ? ' · ' . esc($ordination['date_completed_at']) : '' ?>
+                                    </small>
+                                <?php endif; ?>
                             </li>
                         <?php endforeach; ?>
                     </ul>

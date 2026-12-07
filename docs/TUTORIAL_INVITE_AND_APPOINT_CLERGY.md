@@ -95,7 +95,7 @@ ekklesiaONLINE creates the user in the `clergy` group with `profile.diocese_id` 
    - The **Verify** button remains disabled until the required fields for the selected order are complete.
 4. Submit. The pending expectation is updated in place to `verification_status = 'verified'`; if no expectation exists, a verified row is inserted.
 
-**Completing a legacy missing date:** If an older verified ordination has no `ordained_on` date and therefore blocks the next order, open the cleric's dossier and use **Add missing date** beside that ordination. This authorized action requires a date and evidence reference, preserves the original verification evidence/verifier, checks the strict chronological sequence, and records the completion evidence in the audit trail.
+**Completing a legacy missing date:** If an older verified ordination has no `ordained_on` date and therefore blocks the next order, open the cleric's dossier and use **Add missing date** beside that ordination. This authorized action requires a date and evidence reference, preserves the original verification evidence/verifier, checks the strict chronological sequence, stores the completion citation separately on the ordination record, and writes an audit event referencing that record.
 
 ---
 

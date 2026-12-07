@@ -494,6 +494,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $ordinationId = $this->row('clergy_ordination', [
             'person_id' => $person,
             'order_code' => 'deacon',
@@ -514,6 +515,9 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertSame($ordainedOn, $row['ordained_on']);
         self::assertSame('original-diaconal-evidence', $row['evidence_reference']);
         self::assertSame(999, (int) $row['verified_by_user_id']);
+        self::assertSame('date-completion-evidence', $row['date_completion_evidence_reference']);
+        self::assertSame($reviewer, (int) $row['date_completed_by_user_id']);
+        self::assertNotNull($row['date_completed_at']);
         self::assertNull($review->completeOrdinationDate(
             $person, $diocese, 'deacon', $ordainedOn, 'second-completion-attempt', $reviewer
         ));
@@ -524,6 +528,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $deaconOrdainedOn = date('Y-m-d', strtotime('-4 years'));
         $this->row('clergy_ordination', [
             'person_id' => $person,
@@ -551,6 +556,67 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertSame($priestId, $review->completeOrdinationDate(
             $person, $diocese, 'priest', date('Y-m-d', strtotime('-2 years')), 'date-completion-evidence', $reviewer
         ));
+    }
+
+    public function testCompleteDeaconOrdinationDateCannotOvertakeDatedBishop(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $diocese);
+        $deaconId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'bishop',
+            'ordained_on' => '2020-06-01',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'deacon', '2021-06-01', 'too-late', $reviewer
+        ));
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'deacon', '2020-06-01', 'same-day-is-invalid', $reviewer
+        ));
+        self::assertSame($deaconId, $review->completeOrdinationDate(
+            $person, $diocese, 'deacon', '2019-05-31', 'date-completion-evidence', $reviewer
+        ));
+    }
+
+    public function testCompleteOrdinationDateRejectsPersonOutsideReviewerDiocese(): void
+    {
+        [$diocese] = $this->places();
+        $otherDiocese = $this->row('diocese', [
+            'province_id' => $this->created['province'][0],
+            'name' => 'Other Diocese',
+        ]);
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $otherDiocese);
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->completeOrdinationDate(
+            $person, $diocese, 'deacon', '2019-05-31', 'cross-diocese-attempt', $reviewer
+        ));
+        self::assertNull($this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'deacon')
+            ->get()->getRow('ordained_on'));
     }
 
     private function authorization(): ClergyAuthorizationService
@@ -591,6 +657,14 @@ final class ClergyReviewTest extends CIUnitTestCase
             ]);
         }
         return [$user, $person];
+    }
+
+    private function licensed(int $person, int $diocese): void
+    {
+        $this->row('clergy_canonical_status', [
+            'person_id' => $person, 'diocese_id' => $diocese, 'status_code' => 'licensed',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
     }
 
     private function verified(int $person, int $diocese, string $order): void
