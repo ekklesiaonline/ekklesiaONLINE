@@ -70,4 +70,5 @@ return [
     'reqVerifiedOrder' => 'a verified ordination, matching office and current standing in the appointment diocese',
     'noPortalAccess' => 'no portal access',
     'selectParish' => 'Select parish',
+    'revokedOfficeCannotReactivate' => 'This office was revoked and cannot be reactivated. Create a new appointment instead.',
 ];
