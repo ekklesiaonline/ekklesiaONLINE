@@ -66,6 +66,41 @@ final class ClergyAuthorizationService
     }
 
     /**
+     * Whether the diocese currently has an installed, verified Ordinary
+     * (approved, unrevoked, in-date diocesan_bishop office with verified
+     * bishop order and current standing). False means the see is vacant.
+     */
+    public function hasInstalledOrdinary(int $dioceseId): bool
+    {
+        if ($dioceseId <= 0 || ! $this->db->tableExists('leadership_position')) {
+            return false;
+        }
+
+        $today = date('Y-m-d');
+        $rows = $this->db->table('leadership_position')
+            ->select('user_id')
+            ->distinct()
+            ->where('scope_type', 'diocese')
+            ->where('diocese_id', $dioceseId)
+            ->where('role_code', 'diocesan_bishop')
+            ->where('active', 1)
+            ->where('approved_at IS NOT NULL', null, false)
+            ->where('revoked_at IS NULL', null, false)
+            ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+            ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd()
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as $row) {
+            if ($this->currentOrdinary((int) $row['user_id'], $dioceseId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Resolve the primary parish ID for a cleric who holds an active, verified,
      * approved, and authorized parish clergy office (four-axis verification).
      */

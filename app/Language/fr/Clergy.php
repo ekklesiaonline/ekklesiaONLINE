@@ -199,6 +199,14 @@ return [
 
     // Canonical review & appointments on detail/index
     'ordinaryRequiredNotice' => 'La vérification des ordinations, l’enregistrement du statut canonique et l’approbation des nominations paroissiales nécessitent l’Ordinaire diocésain installé ou un délégué autorisé par l’Ordinaire.',
+    'ordinaryDelegationHint' => 'Demandez à l’Ordinaire de vous accorder une délégation si vous devez agir en son nom.',
+    'ordinaryVacantTitle' => 'Aucun Ordinaire diocésain n’est installé',
+    'ordinaryVacantBody' => 'La vérification des ordinations, l’enregistrement du statut canonique et l’approbation ou la nomination du clergé paroissial sont bloqués jusqu’à ce qu’un administrateur système installe l’Ordinaire diocésain (qui pourra alors émettre des délégations). Vous pouvez néanmoins inviter des comptes du clergé.',
+    'actionEnablePortalAccess' => 'Activer l’accès au portail',
+    'confirmEnablePortalAccess' => 'Réactiver l’accès au portail de ce compte ? Le statut canonique n’est pas modifié.',
+    'confirmDisablePortalAccessWithOffices' => 'Ce clerc détient une charge. Désactiver l’accès au portail suspend immédiatement son accès et les autorisations de cette charge jusqu’à réactivation. Le statut canonique n’est pas modifié. Continuer ?',
+    'portalAccessEnabled' => 'Accès au portail activé.',
+    'invitationResendCooldown' => 'Une invitation a été envoyée il y a moins d’une minute. Veuillez patienter avant de la renvoyer.',
     'actionRecordStanding' => 'Enregistrer le Statut',
     'modalRecordStandingTitle' => 'Enregistrer le Statut Canonique',
     'fieldStatusCode' => 'Statut Canonique',

@@ -199,6 +199,14 @@ return [
 
     // Canonical review & appointments on detail/index
     'ordinaryRequiredNotice' => 'Verificar ordenaciones, registrar la situación canónica y aprobar nombramientos parroquiales requiere el Ordinario Diocesano instalado o un delegado autorizado por el Ordinario.',
+    'ordinaryDelegationHint' => 'Pida al Ordinario que le otorgue una delegación si necesita actuar en su nombre.',
+    'ordinaryVacantTitle' => 'No hay un Ordinario Diocesano instalado',
+    'ordinaryVacantBody' => 'Verificar ordenaciones, registrar la situación canónica y aprobar o nombrar clero parroquial está bloqueado hasta que un Administrador del Sistema instale al Ordinario Diocesano (y este pueda emitir delegaciones). Mientras tanto puede seguir invitando cuentas de clero.',
+    'actionEnablePortalAccess' => 'Habilitar acceso al portal',
+    'confirmEnablePortalAccess' => '¿Habilitar nuevamente el acceso al portal de esta cuenta? La situación canónica no se modifica.',
+    'confirmDisablePortalAccessWithOffices' => 'Este clérigo tiene un cargo. Deshabilitar el acceso al portal suspende de inmediato su acceso y los permisos de ese cargo hasta que se vuelva a habilitar. La situación canónica no se modifica. ¿Continuar?',
+    'portalAccessEnabled' => 'Acceso al portal habilitado.',
+    'invitationResendCooldown' => 'Se envió una invitación hace menos de un minuto. Espere antes de reenviarla.',
     'actionRecordStanding' => 'Registrar Estado',
     'modalRecordStandingTitle' => 'Registrar Situación Canónica',
     'fieldStatusCode' => 'Estado Canónico',

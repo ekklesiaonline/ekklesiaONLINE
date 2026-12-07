@@ -635,6 +635,7 @@ class Filters extends BaseFilters
                 'diocese/clergy/store',
                 'diocese/clergy/*/edit',
                 'diocese/clergy/*/deactivate',
+                'diocese/clergy/*/reactivate',
                 'diocese/clergy/*/resend-invitation',
                 'diocese/clergy-review/*',
                 // Diocese: admin account mutations (outbound credential mail).

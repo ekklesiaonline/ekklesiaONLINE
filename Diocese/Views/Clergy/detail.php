@@ -41,14 +41,18 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
             <div class="card-body">
                 <h6 class="card-subtitle mb-2 text-muted"><?= lang('Clergy.accountActions') ?></h6>
                 <div class="d-flex flex-wrap gap-2">
-                    <?php if ($portalAccess !== 'enabled'): ?>
+                    <?php if ($portalAccess !== 'enabled' && (int) ($clergy['active'] ?? 0) === 1): ?>
                         <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/resend-invitation') ?>" method="post" class="m-0"><?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.actionResendInvitation') ?></button>
                         </form>
                     <?php endif; ?>
                     <?php if ((int) ($clergy['active'] ?? 0) === 1): ?>
-                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang(!empty($canonical['offices']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-slash-circle" aria-hidden="true"></i> <?= lang('Clergy.actionDisablePortalAccess') ?></button>
+                        </form>
+                    <?php else: ?>
+                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/reactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                            <button type="submit" class="btn btn-sm btn-outline-success"><i class="bi bi-check-circle" aria-hidden="true"></i> <?= lang('Clergy.actionEnablePortalAccess') ?></button>
                         </form>
                     <?php endif; ?>
                 </div>
@@ -58,9 +62,14 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
     </div>
 
     <div class="col-lg-6">
-        <?php if (empty($canonical['can_verify_ordination']) && empty($canonical['can_manage_appointments'])): ?>
+        <?php if (isset($canonical['ordinary_installed']) && $canonical['ordinary_installed'] === false): ?>
+            <div class="alert alert-danger mb-3" role="alert">
+                <strong><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryVacantTitle') ?></strong><br>
+                <?= lang('Clergy.ordinaryVacantBody') ?>
+            </div>
+        <?php elseif (empty($canonical['can_verify_ordination']) && empty($canonical['can_manage_appointments'])): ?>
             <div class="alert alert-info mb-3" role="alert">
-                <i class="bi bi-info-circle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryRequiredNotice') ?>
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryRequiredNotice') ?> <?= lang('Clergy.ordinaryDelegationHint') ?>
             </div>
         <?php endif; ?>
         <div class="card mb-3">

@@ -196,14 +196,20 @@ $clergyAttention = $clergy_attention ?? [
     'unverified_ordinations' => 0,
     'total_attention' => 0,
 ];
+$ordinaryVacant = isset($ordinary_installed) && $ordinary_installed === false;
 ?>
-<?php if ((int) ($clergyAttention['total_attention'] ?? 0) > 0): ?>
-<div class="card border-warning mb-4">
+<?php if ($ordinaryVacant || (int) ($clergyAttention['total_attention'] ?? 0) > 0): ?>
+<div class="card <?= $ordinaryVacant ? 'border-danger' : 'border-warning' ?> mb-4">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <h6 class="mb-0"><i class="bi bi-person-badge text-warning" aria-hidden="true"></i> <?= lang('Dashboard.dioceseClergyAttentionTitle') ?></h6>
+        <h6 class="mb-0"><i class="bi bi-person-badge <?= $ordinaryVacant ? 'text-danger' : 'text-warning' ?>" aria-hidden="true"></i> <?= lang('Dashboard.dioceseClergyAttentionTitle') ?></h6>
         <a href="<?= base_url('diocese/clergy') ?>" class="btn btn-sm btn-outline-primary"><?= lang('Dashboard.manageClergyBtn') ?></a>
     </div>
     <div class="card-body">
+        <?php if ($ordinaryVacant): ?>
+            <div class="alert alert-danger small mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i> <?= lang('Dashboard.dioceseOrdinaryVacantWarning') ?>
+            </div>
+        <?php endif; ?>
         <p class="text-muted small mb-2"><?= lang('Dashboard.dioceseClergyAttentionDesc') ?></p>
         <div class="d-flex flex-wrap gap-2">
             <?php if ((int) ($clergyAttention['awaiting_appointment'] ?? 0) > 0): ?>

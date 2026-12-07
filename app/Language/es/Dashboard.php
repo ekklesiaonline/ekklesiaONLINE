@@ -474,6 +474,7 @@ return [
     // Diocesan clergy attention
     'dioceseClergyAttentionTitle'      => 'Clero Pendiente de Atención',
     'dioceseClergyAttentionDesc'       => 'Hay cuentas de clero o acciones canónicas diocesanas que requieren revisión o nombramiento.',
+    'dioceseOrdinaryVacantWarning'     => 'No hay un Ordinario Diocesano instalado. Verificar ordenaciones, registrar la situación canónica y aprobar nombramientos parroquiales está bloqueado hasta que un Administrador del Sistema instale un Ordinario.',
     'clergyAwaitingAppointmentLabel'   => 'En espera de nombramiento parroquial',
     'clergyPendingRequestsLabel'       => 'Solicitudes de nombramiento pendientes',
     'clergyPendingOfficesLabel'        => 'Cargos pendientes de aprobación',

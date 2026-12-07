@@ -504,6 +504,7 @@ return [
     // Diocesan clergy attention
     'dioceseClergyAttentionTitle'      => 'Clergy Awaiting Action',
     'dioceseClergyAttentionDesc'       => 'Diocesan clergy accounts or canonical actions currently require attention.',
+    'dioceseOrdinaryVacantWarning'     => 'No Diocesan Ordinary is installed. Verifying ordinations, recording canonical standing and approving parish appointments are blocked until a System Administrator installs an Ordinary.',
     'clergyAwaitingAppointmentLabel'   => 'Awaiting parish appointment',
     'clergyPendingRequestsLabel'       => 'Pending appointment requests',
     'clergyPendingOfficesLabel'        => 'Offices awaiting approval',

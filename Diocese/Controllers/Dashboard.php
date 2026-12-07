@@ -141,6 +141,7 @@ class Dashboard extends BaseController
             ? $registrationRequestModel->getPendingByDiocese($scopeDioceseId, 50)
             : [];
         $clergyAttention = $this->dashboardData->getClergyAttentionSummary($scopeDioceseId);
+        $ordinaryInstalled = (new \App\Services\ClergyAuthorizationService())->hasInstalledOrdinary($scopeDioceseId);
 
         // Recent network activity (8 items for dashboard widget)
         $recentActivity = $this->dashboardData->localizeRecentNetworkActivity(
@@ -221,6 +222,7 @@ class Dashboard extends BaseController
             'pending_admin_reviews_count' => (int) $pendingAdminReviewsCount,
             'pending_admin_reviews'       => $pendingAdminReviews,
             'clergy_attention'            => $clergyAttention,
+            'ordinary_installed'          => $ordinaryInstalled,
             'recent_activity'             => $recentActivity,
             'recent_activity_more_url'    => base_url('diocese/dashboard/recent-activity'),
             'recent_audit_logs'           => $recentAuditLogs,
