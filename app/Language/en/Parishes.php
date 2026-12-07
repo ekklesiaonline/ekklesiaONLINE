@@ -179,4 +179,7 @@ return [
     'textUnableDeleteParish' => 'Unable to delete parish.',
 
     'textDeleteParishConfirm' => 'Are you sure you want to delete this parish?',
+
+    'textNoMembersAvailableToPromote' => 'No active parish members are currently available to promote.',
+    'textClergyManagedAtDiocese' => 'Clergy accounts are created and managed by the diocesan office (/diocese/clergy). Parishes request clergy appointments from /parish/clergy.',
 ];

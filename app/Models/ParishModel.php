@@ -261,17 +261,38 @@ class ParishModel extends Model
      */
     public function getParishMembersWithGroups(int $parishId): array
     {
-        return $this->db->table('profile p')
-            ->select('p.user_id, ANY_VALUE(COALESCE(p.nickname, p.first_name)) as first_name, ANY_VALUE(p.last_name) as last_name, ANY_VALUE(ai.secret) as email, GROUP_CONCAT(DISTINCT agu.group ORDER BY agu.group SEPARATOR ",") as group_list')
-            ->join('users u', 'u.id = p.user_id')
-            ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'left')
+        $hasNickname = $this->db->fieldExists('nickname', 'profile');
+        $hasDeletedAt = $this->db->fieldExists('deleted_at', 'profile');
+        $isSqlite = $this->db->DBDriver === 'SQLite3';
+
+        $groupCol = 'agu.' . $this->db->escapeIdentifiers('group');
+
+        $firstNameExpr = $hasNickname ? "COALESCE(NULLIF(TRIM(p.nickname), ''), p.first_name)" : 'p.first_name';
+        $groupConcatExpr = $isSqlite
+            ? "GROUP_CONCAT(DISTINCT {$groupCol}) as group_list"
+            : "GROUP_CONCAT(DISTINCT {$groupCol} ORDER BY {$groupCol} SEPARATOR \",\") as group_list";
+
+        $builder = $this->db->table('profile p')
+            ->select("p.user_id, MIN({$firstNameExpr}) as first_name, MIN(p.last_name) as last_name, MIN(ai.secret) as email, {$groupConcatExpr}", false)
+            ->join('users u', 'u.id = p.user_id', 'inner')
+            ->join('auth_identities ai', "ai.user_id = u.id AND ai.type = 'email_password'", 'left')
             ->join('auth_groups_users agu', 'agu.user_id = p.user_id', 'left')
-            ->join('auth_groups_users agu_super', 'agu_super.user_id = p.user_id AND agu_super.group IN ("provinceadmin","dioceseadmin")', 'left')
-            ->where('p.parish_id', $parishId)
-            ->where('agu_super.id IS NULL') // Exclude province/diocesan admin users
+            ->join('auth_groups_users agu_super', "agu_super.user_id = p.user_id AND agu_super.group IN ('systemadmin','provinceadmin','dioceseadmin')", 'left')
+            ->join('parish_affiliation pa', 'pa.linked_user_id = p.user_id AND pa.parish_id = ' . (int) $parishId . ' AND pa.deleted_at IS NULL', 'left')
+            ->where('u.active', 1)
+            ->where('agu_super.id IS NULL', null, false)
+            ->groupStart()
+                ->where('p.parish_id', $parishId)
+                ->orWhere('pa.id IS NOT NULL', null, false)
+            ->groupEnd()
             ->groupBy('p.user_id')
-            ->orderBy('p.last_name', 'ASC')
-            ->get()
-            ->getResultArray();
+            ->orderBy('last_name', 'ASC')
+            ->orderBy('first_name', 'ASC');
+
+        if ($hasDeletedAt) {
+            $builder->where('p.deleted_at', null);
+        }
+
+        return $builder->get()->getResultArray();
     }
 }

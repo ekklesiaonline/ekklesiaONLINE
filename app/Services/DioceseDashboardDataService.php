@@ -891,4 +891,116 @@ class DioceseDashboardDataService
                 return [$thisMonthStart, $thisMonthEnd];
         }
     }
+
+    /**
+     * Summarize diocesan clergy needing action: awaiting parish appointment,
+     * pending appointment requests, unapproved offices, and unverified ordinations.
+     *
+     * @return array{awaiting_appointment: int, pending_requests: int, pending_offices: int, unverified_ordinations: int, total_attention: int}
+     */
+    public function getClergyAttentionSummary(int $dioceseId): array
+    {
+        $summary = [
+            'awaiting_appointment'   => 0,
+            'pending_requests'       => 0,
+            'pending_offices'        => 0,
+            'unverified_ordinations' => 0,
+            'total_attention'        => 0,
+        ];
+
+        if ($dioceseId <= 0) {
+            return $summary;
+        }
+
+        $db = db_connect();
+        $today = date('Y-m-d');
+
+        $clergyRows = $db->table('users u')
+            ->select('u.id, p.person_id')
+            ->join('profile p', 'p.user_id = u.id', 'inner')
+            ->join('auth_groups_users g', "g.user_id = u.id AND g.group = 'clergy'", 'inner')
+            ->where('u.active', 1)
+            ->where('p.diocese_id', $dioceseId)
+            ->get()
+            ->getResultArray();
+
+        $userIds = array_map(static fn (array $r): int => (int) $r['id'], $clergyRows);
+        $personIds = array_values(array_filter(array_map(
+            static fn (array $r): int => (int) ($r['person_id'] ?? 0),
+            $clergyRows
+        )));
+
+        if ($userIds !== [] && $db->tableExists('leadership_position')) {
+            $appointedRows = $db->table('leadership_position lp')
+                ->select('DISTINCT lp.user_id', false)
+                ->join('parish c', 'c.id = lp.parish_id', 'inner')
+                ->where('lp.scope_type', 'parish')
+                ->where('c.diocese_id', $dioceseId)
+                ->where('lp.active', 1)
+                ->where('lp.approved_at IS NOT NULL', null, false)
+                ->where('lp.revoked_at IS NULL', null, false)
+                ->groupStart()->where('lp.started_at IS NULL', null, false)->orWhere('lp.started_at <=', $today)->groupEnd()
+                ->groupStart()->where('lp.ended_at IS NULL', null, false)->orWhere('lp.ended_at >=', $today)->groupEnd()
+                ->whereIn('lp.user_id', $userIds)
+                ->get()
+                ->getResultArray();
+            $appointedIds = array_flip(array_map(static fn (array $r): int => (int) $r['user_id'], $appointedRows));
+
+            foreach ($userIds as $uid) {
+                if (!isset($appointedIds[$uid])) {
+                    $summary['awaiting_appointment']++;
+                }
+            }
+        } else {
+            $summary['awaiting_appointment'] = count($userIds);
+        }
+
+        if ($personIds !== [] && $db->tableExists('clergy_ordination')) {
+            $verifiedRows = $db->table('clergy_ordination')
+                ->select('DISTINCT person_id', false)
+                ->where('verification_status', 'verified')
+                ->where('verified_at IS NOT NULL', null, false)
+                ->whereIn('person_id', $personIds)
+                ->get()
+                ->getResultArray();
+            $verifiedIds = array_flip(array_map(static fn (array $r): int => (int) $r['person_id'], $verifiedRows));
+
+            foreach ($personIds as $pid) {
+                if (!isset($verifiedIds[$pid])) {
+                    $summary['unverified_ordinations']++;
+                }
+            }
+        }
+
+        if ($db->tableExists('clergy_appointment_request')) {
+            $summary['pending_requests'] = (int) $db->table('clergy_appointment_request')
+                ->where('diocese_id', $dioceseId)
+                ->where('review_status', 'pending')
+                ->countAllResults();
+        }
+
+        if ($db->tableExists('leadership_position')) {
+            $officeCodes = array_keys(ClergyReviewService::OFFICE_PERMISSIONS);
+            $summary['pending_offices'] = (int) $db->table('leadership_position lp')
+                ->join('parish c', 'c.id = lp.parish_id', 'left')
+                ->join('deanery dn', 'dn.id = lp.deanery_id', 'left')
+                ->where('lp.active', 1)
+                ->whereIn('lp.role_code', $officeCodes)
+                ->where('lp.approved_at IS NULL', null, false)
+                ->where('lp.revoked_at IS NULL', null, false)
+                ->groupStart()
+                    ->groupStart()->where('lp.scope_type', 'diocese')->where('lp.diocese_id', $dioceseId)->groupEnd()
+                    ->orGroupStart()->where('lp.scope_type', 'parish')->where('c.diocese_id', $dioceseId)->groupEnd()
+                    ->orGroupStart()->where('lp.scope_type', 'deanery')->where('dn.diocese_id', $dioceseId)->groupEnd()
+                ->groupEnd()
+                ->countAllResults();
+        }
+
+        $summary['total_attention'] = $summary['awaiting_appointment']
+            + $summary['pending_requests']
+            + $summary['pending_offices']
+            + $summary['unverified_ordinations'];
+
+        return $summary;
+    }
 }

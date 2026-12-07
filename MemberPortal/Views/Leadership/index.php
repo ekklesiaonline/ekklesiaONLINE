@@ -44,25 +44,38 @@
             <div class="col-md-4">
                 <label class="form-label"><?= lang('Leadership.member') ?></label>
                 <?= view('partials/_member_select_ajax', [
-                    'select_id'      => 'leadershipMemberSelect',
-                    'name'           => 'user_id',
-                    'required'       => true,
-                    'mark_no_portal' => true,
-                    'placeholder'    => lang('Leadership.selectMember'),
+                    'select_id'       => 'leadershipMemberSelect',
+                    'name'            => 'user_id',
+                    'required'        => true,
+                    'mark_no_portal'  => true,
+                    'placeholder'     => lang('Leadership.selectMember'),
+                    'scope_select_id' => !empty($is_diocese_admin) ? 'leadershipScopeType' : '',
+                    'default_scope'   => (string) ($selected_scope ?? 'parish'),
                 ]) ?>
             </div>
             <div class="col-md-2">
                 <label class="form-label"><?= lang('Leadership.scope') ?></label>
-                <select name="scope_type" class="form-select" required>
-                    <option value="parish"><?= lang('App.scopeParish') ?></option>
+                <select name="scope_type" id="leadershipScopeType" class="form-select" required>
+                    <option value="parish" <?= ($selected_scope ?? 'parish') === 'parish' ? 'selected' : '' ?>><?= lang('App.scopeParish') ?></option>
                     <?php if (!empty($is_diocese_admin)): ?>
                         <option value="deanery" <?= ($selected_scope ?? '') === 'deanery' ? 'selected' : '' ?>><?= lang('Leadership.scopeDeanery') ?></option>
                         <option value="diocese" <?= ($selected_scope ?? '') === 'diocese' ? 'selected' : '' ?>><?= lang('App.scopeDiocese') ?></option>
                     <?php endif; ?>
                 </select>
             </div>
+            <?php if (!empty($is_diocese_admin) && !empty($parishes)): ?>
+                <div class="col-md-3" id="leadershipParishGroup">
+                    <label for="leadershipParish" class="form-label"><?= lang('App.scopeParish') ?></label>
+                    <select id="leadershipParish" name="parish_id" class="form-select">
+                        <option value=""><?= lang('Leadership.selectParish') ?></option>
+                        <?php foreach ($parishes as $parish): ?>
+                            <option value="<?= (int) $parish['id'] ?>" <?= (int) ($operational_parish_id ?? 0) === (int) $parish['id'] ? 'selected' : '' ?>><?= esc($parish['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            <?php endif; ?>
             <?php if (!empty($is_diocese_admin) && !empty($deaneries)): ?>
-                <div class="col-md-3">
+                <div class="col-md-3" id="leadershipDeaneryGroup">
                     <label for="leadershipDeanery" class="form-label"><?= lang('Leadership.deaneryRequired') ?></label>
                     <select id="leadershipDeanery" name="deanery_id" class="form-select">
                         <option value=""><?= lang('Leadership.selectDeanery') ?></option>
@@ -303,5 +316,25 @@
         </div>
     <?php endif; ?>
 </div>
+
+<?php if (!empty($is_diocese_admin)): ?>
+<script {csp-script-nonce}>
+(function () {
+    const scopeEl = document.getElementById('leadershipScopeType');
+    const parishGroup = document.getElementById('leadershipParishGroup');
+    const deaneryGroup = document.getElementById('leadershipDeaneryGroup');
+    function syncScopeFields() {
+        if (!scopeEl) return;
+        const val = scopeEl.value;
+        if (parishGroup) parishGroup.classList.toggle('d-none', val !== 'parish');
+        if (deaneryGroup) deaneryGroup.classList.toggle('d-none', val !== 'deanery');
+    }
+    if (scopeEl) {
+        scopeEl.addEventListener('change', syncScopeFields);
+        syncScopeFields();
+    }
+})();
+</script>
+<?php endif; ?>
 
 <?= $this->endSection() ?>

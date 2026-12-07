@@ -862,7 +862,8 @@ final class ClergyReviewService
     {
         $this->lastRevokedDelegationIds = [];
         $position = $this->positions->find($positionId);
-        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0) {
+        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0
+            || ($position['role_category'] ?? '') !== 'clergy') {
             return false;
         }
         $scope = (string) $position['scope_type'];
@@ -870,7 +871,7 @@ final class ClergyReviewService
             $this->dioceseFor($scope, (int) ($position[$scope . '_id'] ?? 0)), 'clergy.appointment.manage')) {
             return false;
         }
-        if (! $this->positions->delete($positionId)) {
+        if (! $this->positions->revoke($positionId)) {
             return false;
         }
         $this->removeManagedPermissions($positionId);

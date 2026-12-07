@@ -752,6 +752,43 @@ class LeadershipPositionService
         }
     }
 
+    /**
+     * End an office while preserving its history, even for title-only
+     * positions without approval or grants. Never hard-deletes.
+     */
+    public function revoke(int $positionId): bool
+    {
+        $position = $this->find($positionId);
+        if ($position === null) {
+            return false;
+        }
+        $db = db_connect();
+        $db->transBegin();
+        $now = date('Y-m-d H:i:s');
+        $today = date('Y-m-d');
+        $update = ['active' => 0, 'revoked_at' => $now];
+        $startedAt = substr((string) ($position['started_at'] ?? ''), 0, 10);
+        $endedAt = substr((string) ($position['ended_at'] ?? ''), 0, 10);
+        $termStarted = $startedAt === '' || $startedAt <= $today;
+        $termOpen = $endedAt === '' || $endedAt > $today;
+        // Truncate only when today falls inside the term; preserve elapsed
+        // end dates and leave not-yet-started terms' schedule intact.
+        if ($termStarted && $termOpen) {
+            $update['ended_at'] = $today;
+        }
+        $ok = (bool) $this->model->update($positionId, $update);
+        if ($db->tableExists('clergy_access_grant')) {
+            $db->table('clergy_access_grant')->where('source_position_id', $positionId)
+                ->where('revoked_at', null)->update(['revoked_at' => $now]);
+        }
+        if (! $ok || $db->transStatus() === false) {
+            $db->transRollback();
+            return false;
+        }
+        $db->transCommit();
+        return true;
+    }
+
     public function delete(int $positionId): bool
     {
         $position = $this->find($positionId);

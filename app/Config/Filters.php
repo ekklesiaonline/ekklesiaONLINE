@@ -153,6 +153,8 @@ class Filters extends BaseFilters
             'registrationGate' => [
                 'except' => [
                     'login',
+                    'login/magic-link',
+                    'login/verify-magic-link',
                     'register',
                     'register/parishes',
                     'logout',
@@ -189,6 +191,8 @@ class Filters extends BaseFilters
             'sessionTracking' => [
                 'except' => [
                     'login',
+                    'login/magic-link',
+                    'login/verify-magic-link',
                     'register',
                     'register/parishes',
                     'logout',
@@ -229,6 +233,8 @@ class Filters extends BaseFilters
             'deviceVerification' => [
                 'except' => [
                     'login',
+                    'login/magic-link',
+                    'login/verify-magic-link',
                     'logout',
                     'auth/a/*',
                     'auth/set-password',

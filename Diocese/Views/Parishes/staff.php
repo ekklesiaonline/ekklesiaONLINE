@@ -34,6 +34,11 @@ $roleLabelMap = [
         <li><strong><?= lang('Parishes.btn_removeRole') ?></strong> <?= lang('Parishes.textRoleActionRemoveRole') ?></li>
         <li><strong><?= lang('Parishes.btn_demote') ?></strong> <?= lang('Parishes.textRoleActionDemote') ?></li>
     </ul>
+    <?php if (empty($isProvinceAdmin)): ?>
+        <div class="small text-muted mt-2 mb-0">
+            <i class="bi bi-info-circle me-1" aria-hidden="true"></i><?= lang('Parishes.textClergyManagedAtDiocese') ?>
+        </div>
+    <?php endif; ?>
 </div>
 
 <div class="row g-3">
@@ -150,6 +155,9 @@ $roleLabelMap = [
                                 </option>
                             <?php endforeach; ?>
                         </select>
+                        <?php if (empty($members)): ?>
+                            <div class="form-text text-muted"><?= lang('Parishes.textNoMembersAvailableToPromote') ?></div>
+                        <?php endif; ?>
                     </div>
                     <div class="mb-3">
                         <label class="form-label"><?= lang('Parishes.textRole') ?> *</label>

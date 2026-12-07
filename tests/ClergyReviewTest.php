@@ -68,6 +68,44 @@ final class ClergyReviewTest extends CIUnitTestCase
             ->where('permission', 'governance.report.finalize_clergy')->countAllResults());
     }
 
+    public function testRevokeOfficeRefusesLayOffices(): void
+    {
+        [$diocese, $parish] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [$layUser, $layPerson] = $this->account();
+        $review = new ClergyReviewService($this->db, $this->authorization());
+        foreach (['warden', 'rector'] as $roleCode) {
+            $layOffice = $this->row('leadership_position', [
+                'user_id' => $layUser, 'person_id' => $layPerson, 'scope_type' => 'parish',
+                'parish_id' => $parish, 'title' => $roleCode, 'role_code' => $roleCode,
+                'role_category' => 'lay_staff', 'active' => 1,
+                'started_at' => date('Y-m-d', strtotime('-1 month')),
+            ]);
+            self::assertFalse($review->revokeOffice($layOffice, $reviewer));
+            self::assertSame(1, $this->db->table('leadership_position')->where('id', $layOffice)->countAllResults());
+        }
+    }
+
+    public function testRevokeOfficeWithdrawsStagedTitleOnlyClergyOffice(): void
+    {
+        [$diocese] = $this->places();
+        [$ordinary] = $this->ordinary($diocese);
+        [$canonUser, $canonPerson] = $this->account();
+        $this->verified($canonPerson, $diocese, 'priest');
+        $canonOfficeId = $this->office($canonUser, $canonPerson, 'diocese', $diocese, 'canon_to_ordinary', null);
+        self::assertNull($this->db->table('leadership_position')->where('id', $canonOfficeId)->get()->getRow('approved_at'));
+
+        $review = new ClergyReviewService($this->db, $this->authorization());
+        self::assertTrue($review->revokeOffice($canonOfficeId, $ordinary));
+
+        $office = $this->db->table('leadership_position')->where('id', $canonOfficeId)->get()->getRowArray();
+        self::assertSame(0, (int) $office['active']);
+        self::assertNotNull($office['revoked_at']);
+        self::assertSame(1, $this->db->table('leadership_position')->where('id', $canonOfficeId)->countAllResults());
+        self::assertSame(0, $this->db->table('clergy_access_grant')
+            ->where('source_position_id', $canonOfficeId)->countAllResults());
+    }
+
     public function testOrdinaryCannotVerifySelfOrApproveAnotherConcurrentOrdinary(): void
     {
         [$diocese] = $this->places();

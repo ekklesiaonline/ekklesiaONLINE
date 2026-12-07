@@ -132,7 +132,7 @@ class ScopedMagicLinkController extends MagicLinkController
             return redirect()->route('login')->with('error', lang('Auth.magicLinkDisabled'));
         }
 
-        if ($this->request->getUserAgent()->isRobot()) {
+        if ($this->request->getUserAgent()->isRobot() || $this->isPrefetchOrHeadProbe()) {
             throw PageNotFoundException::forPageNotFound();
         }
 
@@ -261,5 +261,30 @@ class ScopedMagicLinkController extends MagicLinkController
         }
 
         return $count > 3;
+    }
+
+    /**
+     * Reject HEAD probes and browser/email-scanner prefetch/prerender requests
+     * before consuming the single-use magic-link token.
+     */
+    private function isPrefetchOrHeadProbe(): bool
+    {
+        if (strtoupper((string) $this->request->getMethod()) === 'HEAD') {
+            return true;
+        }
+
+        $secPurpose = strtolower((string) $this->request->getHeaderLine('Sec-Purpose'));
+        if ($secPurpose !== '' && (str_contains($secPurpose, 'prefetch') || str_contains($secPurpose, 'prerender'))) {
+            return true;
+        }
+
+        foreach (['Purpose', 'X-Purpose', 'X-Moz'] as $headerName) {
+            $headerVal = strtolower((string) $this->request->getHeaderLine($headerName));
+            if ($headerVal !== '' && (str_contains($headerVal, 'prefetch') || str_contains($headerVal, 'preview'))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

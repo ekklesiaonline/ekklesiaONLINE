@@ -172,4 +172,5 @@ return [
     // Security
     'changePassword'      => 'Change Password',
     'changePasswordHint'  => 'Update your account password to keep your account secure.',
+    'clergyJoinParishManagedByDiocese' => 'Clergy parish assignments are managed by the diocesan office once an appointment is approved.',
 ];

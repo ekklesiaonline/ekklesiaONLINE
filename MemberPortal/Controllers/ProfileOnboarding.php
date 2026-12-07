@@ -348,6 +348,9 @@ class ProfileOnboarding extends Profile
         if ($profile && !empty($profile['parish_id'])) {
             return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
         }
+        if ($user->inGroup('clergy') && empty($profile['parish_id'])) {
+            return redirect()->to('/profile')->with('error', lang('Profile.clergyJoinParishManagedByDiocese'));
+        }
 
         $status = $this->getRegistrationStatus($registrationRequest);
         if ($status === 'pending_review') {
@@ -391,6 +394,9 @@ class ProfileOnboarding extends Profile
 
         if ($profile && !empty($profile['parish_id'])) {
             return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
+        }
+        if ($user->inGroup('clergy') && empty($profile['parish_id'])) {
+            return redirect()->to('/profile')->with('error', lang('Profile.clergyJoinParishManagedByDiocese'));
         }
 
         $status = $this->getRegistrationStatus($registrationRequest);

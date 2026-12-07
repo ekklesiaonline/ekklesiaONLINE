@@ -213,6 +213,70 @@ final class MagicLinkSecurityTest extends CIUnitTestCase
         $this->assertSame(0, $this->countMagicLinkIdentities($userId));
     }
 
+    public function testPrefetchProbeDoesNotConsumeMagicLinkToken(): void
+    {
+        $userId = $this->seedUser('prefetch@example.test', 1);
+        $token  = 'verifytokentestprefetch';
+        $this->seedMagicLinkIdentity($userId, $token, time() + 600);
+
+        $prefetchCaught = false;
+        try {
+            $this->withHeaders(['Sec-Purpose' => 'prefetch'])
+                ->call('GET', 'login/verify-magic-link', ['token' => $token]);
+        } catch (\CodeIgniter\Exceptions\PageNotFoundException $e) {
+            $prefetchCaught = true;
+        }
+        $this->assertTrue($prefetchCaught, 'Prefetch request must be rejected with 404.');
+        $this->assertFalse(auth()->loggedIn());
+        $this->assertSame(1, $this->countMagicLinkIdentities($userId), 'Prefetch must leave token intact.');
+
+        $headCaught = false;
+        try {
+            $this->call('HEAD', 'login/verify-magic-link', ['token' => $token]);
+        } catch (\CodeIgniter\Exceptions\PageNotFoundException $e) {
+            $headCaught = true;
+        }
+        $this->assertTrue($headCaught, 'HEAD probe must be rejected with 404.');
+        $this->assertSame(1, $this->countMagicLinkIdentities($userId), 'HEAD must leave token intact.');
+
+        $realResponse = $this->withHeaders(['Sec-Purpose' => ''])
+            ->call('GET', 'login/verify-magic-link', ['token' => $token]);
+        $this->assertTrue($realResponse->isRedirect());
+        $this->assertTrue(auth()->loggedIn(), 'Subsequent real GET must log the user in.');
+        $this->assertSame(0, $this->countMagicLinkIdentities($userId), 'Real GET must consume single-use token.');
+    }
+
+    public function testClergyInvitationEmailRendersUnmangledVerifyUrl(): void
+    {
+        Services::routes()->get('login/verify-magic-link', '\\App\\Controllers\\Auth\\ScopedMagicLinkController::verify', ['as' => 'verify-magic-link']);
+
+        $user = new \CodeIgniter\Shield\Entities\User(['username' => 'invite.cleric', 'email' => 'invite@example.test']);
+        $token = 'abc123tokenXYZ';
+        $html = view('App\Views\emails\clergy_invitation', ['token' => $token, 'user' => $user], ['debug' => false]);
+
+        $this->assertStringNotContainsString('&#x3A;', $html);
+        $this->assertStringNotContainsString('&#x2F;', $html);
+        $this->assertStringContainsString('login/verify-magic-link?token=' . $token, $html);
+    }
+
+    public function testSetPasswordViewIncludesPasswordVisibilityToggles(): void
+    {
+        $html = view('auth/set_password', [
+            'passwordPolicy' => [
+                'min_length' => 12,
+                'require_uppercase' => true,
+                'require_lowercase' => true,
+                'require_digit' => true,
+                'require_special' => true,
+                'special_chars' => '@$!%*?&#^_-',
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-target="new_password"', $html);
+        $this->assertStringContainsString('data-target="new_password_confirm"', $html);
+        $this->assertStringContainsString('password-toggle-btn', $html);
+    }
+
     // -------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------

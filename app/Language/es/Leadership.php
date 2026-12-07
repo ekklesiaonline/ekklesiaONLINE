@@ -69,4 +69,6 @@ return [
     'employmentSelectPrompt' => '— Tipo de empleo —',
     'roleCategorySelectPrompt' => '— Categoría —',
     'clergyOrderSelectPrompt' => '— Orden (solo clero) —',
+    'selectParish' => 'Seleccionar parroquia',
+    'revokedOfficeCannotReactivate' => 'Este cargo fue revocado y no puede reactivarse. Cree un nuevo nombramiento.',
 ];

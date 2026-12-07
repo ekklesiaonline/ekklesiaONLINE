@@ -176,4 +176,7 @@ return [
     'bannerPreviewLabel' => 'Banner Preview',
 
     'btn_backToParish' => 'Back to Parish',
+
+    'textNoMembersAvailableToPromote' => 'Aucun membre paroissial actif n’est actuellement disponible pour une promotion.',
+    'textClergyManagedAtDiocese' => 'Les comptes du clergé sont créés et gérés par le bureau diocésain (/diocese/clergy). Les paroisses demandent des nominations du clergé depuis /parish/clergy.',
 ];

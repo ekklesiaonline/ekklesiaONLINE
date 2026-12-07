@@ -51,12 +51,23 @@ class LeadershipPositions extends BaseController
         }
         $deaneries = $dioceseId > 0 && $db->tableExists('deanery')
             ? (new HierarchyService($db))->deaneriesInDiocese($dioceseId) : [];
+        $parishes = $this->isDioceseAdmin() && $dioceseId > 0
+            ? $db->table('parish')
+                ->select('id, name')
+                ->where('diocese_id', $dioceseId)
+                ->where('deleted_at', null)
+                ->orderBy('name', 'ASC')
+                ->get()
+                ->getResultArray()
+            : [];
         $profileTable = $this->resolveExistingProfileTable($db);
         if ($profileTable === null) {
             return view('MemberPortal\\Views\\Leadership/index', array_merge($this->getCommonViewData('Leadership Positions'), [
                 'positions' => [],
                 'selected_scope' => $scope,
                 'deaneries' => $deaneries,
+                'parishes' => $parishes,
+                'operational_parish_id' => $parishId,
                 'is_diocese_admin' => $this->isDioceseAdmin(),
                 'profile_data' => $this->getProfile(),
                 'page' => 1,
@@ -116,6 +127,8 @@ class LeadershipPositions extends BaseController
             'positions' => $positions,
             'selected_scope' => $scope,
             'deaneries' => $deaneries,
+            'parishes' => $parishes,
+            'operational_parish_id' => $parishId,
             'is_diocese_admin' => $this->isDioceseAdmin(),
             'profile_data' => $this->getProfile(),
             'page' => $page,
@@ -160,21 +173,36 @@ class LeadershipPositions extends BaseController
         if ($scopeType === 'province' || ($scopeType !== 'parish' && ! $this->isDioceseAdmin())) {
             return redirect()->back()->withInput()->with('error', lang('App.errorUnauthorized'));
         }
+        $targetParishId = (int) ($this->getOperationalParishId() ?? 0);
+        if ($this->isDioceseAdmin() && $scopeType === 'parish') {
+            $rawParishId = $this->request->getPost('parish_id');
+            $postedParishId = (int) ($rawParishId ?? 0);
+            if ($rawParishId !== null && $postedParishId <= 0) {
+                return redirect()->back()->withInput()->with('error', lang('Leadership.selectParish'));
+            }
+            if ($postedParishId > 0) {
+                if (! (new HierarchyService())->parishInDiocese($postedParishId, (int) $dioceseId)) {
+                    return redirect()->back()->withInput()->with('error', lang('App.errorUnauthorized'));
+                }
+                $targetParishId = $postedParishId;
+            }
+        }
         $scopeIds = $this->leadershipPositionService->resolveScopeIds(
-            $scopeType, (int) ($this->getOperationalParishId() ?? 0),
+            $scopeType, $targetParishId,
             $dioceseId,
             null, (int) ($this->request->getPost('deanery_id') ?? 0)
         );
         if ($scopeIds === null || ! $this->leadershipPositionService->canManage(
             array_merge(['scope_type' => $scopeType], $scopeIds),
-            (int) ($this->getOperationalParishId() ?? 0),
+            $targetParishId,
             $dioceseId,
             null
         )) {
             return redirect()->back()->withInput()->with('error', lang('App.errorUnauthorized'));
         }
 
-        if ($this->lacksEcclesialAuthority($scopeType, (int) ($scopeIds['parish_id'] ?? 0), (int) ($dioceseId ?? 0))) {
+        $roleCategory = (string) ($this->request->getPost('role_category') ?? '');
+        if ($this->lacksEcclesialAuthority($scopeType, (int) ($scopeIds['parish_id'] ?? 0), (int) ($dioceseId ?? 0), $roleCategory)) {
             return redirect()->back()->withInput()->with('error', lang('App.errorUnauthorized'));
         }
 
@@ -261,16 +289,33 @@ class LeadershipPositions extends BaseController
             return redirect()->to('/leadership')->with('error', lang('App.errorUnauthorized'));
         }
 
-        if ($this->lacksEcclesialAuthority(
-            (string) ($position['scope_type'] ?? ''),
-            (int) ($position['parish_id'] ?? 0),
-            (int) ($dioceseId ?? 0)
-        )) {
+        $storedCategory = (string) ($position['role_category'] ?? '');
+        $proposedCategory = (string) ($this->request->getPost('role_category') ?? $storedCategory);
+        $categoriesToCheck = array_unique([$storedCategory, $proposedCategory]);
+        $lacksAuthority = false;
+        foreach ($categoriesToCheck as $category) {
+            if ($this->lacksEcclesialAuthority(
+                (string) ($position['scope_type'] ?? ''),
+                (int) ($position['parish_id'] ?? 0),
+                (int) ($dioceseId ?? 0),
+                $category
+            )) {
+                $lacksAuthority = true;
+                break;
+            }
+        }
+        if ($lacksAuthority) {
             return redirect()->to('/leadership')->with('error', lang('App.errorUnauthorized'));
         }
 
         if ($code = $this->guardTargetUserMutation((int) ($position['user_id'] ?? 0))) {
             return redirect()->back()->withInput()->with('error', $this->hierarchyGuardMessage($code));
+        }
+
+        // Revoked offices are retained as history; reactivating them through the
+        // ordinary edit flow would leave them permanently outside review.
+        if (! empty($position['revoked_at']) && (int) ($position['active'] ?? 0) !== 1 && $this->request->getPost('active')) {
+            return redirect()->back()->withInput()->with('error', lang('Leadership.revokedOfficeCannotReactivate'));
         }
 
         if (!$this->validate($this->leadershipPositionService->validationRules(false))) {
@@ -367,7 +412,8 @@ class LeadershipPositions extends BaseController
         if ($this->lacksEcclesialAuthority(
             (string) ($position['scope_type'] ?? ''),
             (int) ($position['parish_id'] ?? 0),
-            (int) ($dioceseId ?? 0)
+            (int) ($dioceseId ?? 0),
+            (string) ($position['role_category'] ?? '')
         )) {
             return redirect()->to('/leadership')->with('error', lang('App.errorUnauthorized'));
         }
@@ -389,12 +435,15 @@ class LeadershipPositions extends BaseController
 
     /**
      * Scoped ecclesial check against the mutation's actual target:
-     * parish positions need pastoral.parish.manage over that parish;
+     * parish lay positions need pastoral.parish.manage over that parish;
+     * parish clergy positions also allow diocesan clergy.appointment.manage
+     * over the parish's diocese so an installed Ordinary (or delegate) can
+     * appoint the first clergy to a vacant parish;
      * deanery/diocese positions need clergy.appointment.manage over the
      * assigned diocese (canManage() already confined the target to it).
      * Fails closed and audits through the shared denial contract.
      */
-    private function lacksEcclesialAuthority(string $scopeType, int $parishId, int $dioceseId): bool
+    private function lacksEcclesialAuthority(string $scopeType, int $parishId, int $dioceseId, string $roleCategory = ''): bool
     {
         if ($scopeType === 'parish') {
             $permission = 'pastoral.parish.manage';
@@ -411,9 +460,18 @@ class LeadershipPositions extends BaseController
         }
 
         $userId = (int) (auth()->id() ?? 0);
+        $authz = new ClergyAuthorizationService();
         if ($permission !== '' && $targetId > 0
-            && (new ClergyAuthorizationService())->allows($userId, $permission, $targetType, $targetId)) {
+            && $authz->allows($userId, $permission, $targetType, $targetId)) {
             return false;
+        }
+
+        if ($scopeType === 'parish' && $roleCategory === 'clergy' && $parishId > 0) {
+            $parishRow = db_connect()->table('parish')->select('diocese_id')->where('id', $parishId)->get()->getRowArray();
+            $parishDioceseId = (int) ($parishRow['diocese_id'] ?? 0);
+            if ($parishDioceseId > 0 && $authz->allows($userId, 'clergy.appointment.manage', 'diocese', $parishDioceseId)) {
+                return false;
+            }
         }
 
         $context = [

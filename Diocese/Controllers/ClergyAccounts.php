@@ -567,11 +567,32 @@ class ClergyAccounts extends BaseController
             return redirect()->to('/diocese/clergy')->with('error', lang('Clergy.notFound'));
         }
 
+        $db = db_connect();
+        $parishes = $db->table('parish')
+            ->select('id, name')
+            ->where('diocese_id', $dioceseId)
+            ->where('deleted_at', null)
+            ->orderBy('name', 'ASC')
+            ->get()
+            ->getResultArray();
+        $deaneries = $db->tableExists('deanery')
+            ? $db->table('deanery')
+                ->select('id, name')
+                ->where('diocese_id', $dioceseId)
+                ->where('active', 1)
+                ->orderBy('name', 'ASC')
+                ->get()
+                ->getResultArray()
+            : [];
+
         return view('Diocese\Views\Clergy/detail', array_merge(
             $this->getCommonViewData(lang('Clergy.detailTitle')),
             [
-                'clergy' => $clergy,
-                'identity' => db_connect()->table('auth_identities')
+                'clergy'    => $clergy,
+                'dioceseId' => $dioceseId,
+                'parishes'  => $parishes,
+                'deaneries' => $deaneries,
+                'identity'  => $db->table('auth_identities')
                     ->where('user_id', $id)->where('type', 'email_password')->get()->getRowArray(),
                 'canonical' => $this->canonicalSummary((int) ($clergy['person_id'] ?? 0), $dioceseId, (int) $clergy['id']),
             ]
@@ -820,16 +841,31 @@ class ClergyAccounts extends BaseController
                 ->orderBy('g.created_at', 'DESC')
                 ->get()->getResultArray() : [];
 
+        $authz = new ClergyAuthorizationService();
+        $actorId = (int) auth()->id();
+        $hasVerifiedOrdination = false;
+        foreach ($ordinations as $ord) {
+            if (($ord['verification_status'] ?? '') === 'verified') {
+                $hasVerifiedOrdination = true;
+                break;
+            }
+        }
+
         return [
-            'ordinations'  => $ordinations,
-            'standings'    => $standings,
-            'offices'      => $offices,
-            'appointments' => $appointments,
-            'grants'       => $grants,
+            'ordinations'             => $ordinations,
+            'standings'               => $standings,
+            'offices'                 => $offices,
+            'appointments'            => $appointments,
+            'grants'                  => $grants,
+            'has_verified_ordination' => $hasVerifiedOrdination,
             'positive_standing_count' => $personId > 0
                 ? (new ClergyReviewService())->activePositiveStandingCount($personId, $dioceseId) : 0,
-            'can_lift' => auth()->user()->can('clergy.ordination.verify')
-                && (new ClergyAuthorizationService())->allows((int) auth()->id(), 'clergy.ordination.verify', 'diocese', $dioceseId),
+            'can_lift'                => auth()->user()->can('clergy.ordination.verify')
+                && $authz->allows($actorId, 'clergy.ordination.verify', 'diocese', $dioceseId),
+            'can_verify_ordination'   => auth()->user()->can('clergy.ordination.verify')
+                && $authz->allows($actorId, 'clergy.ordination.verify', 'diocese', $dioceseId),
+            'can_manage_appointments' => auth()->user()->can('clergy.appointment.manage')
+                && $authz->allows($actorId, 'clergy.appointment.manage', 'diocese', $dioceseId),
         ];
     }
 }

@@ -41,9 +41,11 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
             <div class="card-body">
                 <h6 class="card-subtitle mb-2 text-muted"><?= lang('Clergy.accountActions') ?></h6>
                 <div class="d-flex flex-wrap gap-2">
-                    <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/resend-invitation') ?>" method="post" class="m-0"><?= csrf_field() ?>
-                        <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.actionResendInvitation') ?></button>
-                    </form>
+                    <?php if ($portalAccess !== 'enabled'): ?>
+                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/resend-invitation') ?>" method="post" class="m-0"><?= csrf_field() ?>
+                            <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.actionResendInvitation') ?></button>
+                        </form>
+                    <?php endif; ?>
                     <?php if ((int) ($clergy['active'] ?? 0) === 1): ?>
                         <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-slash-circle" aria-hidden="true"></i> <?= lang('Clergy.actionDisablePortalAccess') ?></button>
@@ -56,9 +58,21 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
     </div>
 
     <div class="col-lg-6">
+        <?php if (empty($canonical['can_verify_ordination']) && empty($canonical['can_manage_appointments'])): ?>
+            <div class="alert alert-info mb-3" role="alert">
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i> <?= lang('Clergy.ordinaryRequiredNotice') ?>
+            </div>
+        <?php endif; ?>
         <div class="card mb-3">
             <div class="card-body">
-                <h6 class="card-subtitle mb-3 text-muted"><?= lang('Clergy.ordinationSummary') ?></h6>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle mb-0 text-muted"><?= lang('Clergy.ordinationSummary') ?></h6>
+                    <?php if (!empty($canonical['can_verify_ordination']) && (int) ($clergy['person_id'] ?? 0) > 0): ?>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#verifyOrdinationDetailModal">
+                            <i class="bi bi-patch-check" aria-hidden="true"></i> <?= lang('Clergy.actionVerify') ?>
+                        </button>
+                    <?php endif; ?>
+                </div>
                 <?php if (!empty($canonical['ordinations'])): ?>
                     <ul class="list-group list-group-flush">
                         <?php foreach ($canonical['ordinations'] as $ordination): ?>
@@ -83,7 +97,14 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
 
         <div class="card mb-3">
             <div class="card-body">
-                <h6 class="card-subtitle mb-3 text-muted"><?= lang('Clergy.standingSummary') ?></h6>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle mb-0 text-muted"><?= lang('Clergy.standingSummary') ?></h6>
+                    <?php if (!empty($canonical['can_verify_ordination']) && (int) ($clergy['person_id'] ?? 0) > 0): ?>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#recordStandingModal">
+                            <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Clergy.actionRecordStanding') ?>
+                        </button>
+                    <?php endif; ?>
+                </div>
                 <?php if (!empty($canonical['standings'])): ?>
                     <ul class="list-group list-group-flush">
                         <?php foreach ($canonical['standings'] as $standing): ?>
@@ -129,7 +150,14 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
 
         <div class="card mb-3">
             <div class="card-body">
-                <h6 class="card-subtitle mb-3 text-muted"><?= lang('Clergy.detailOfficeHistory') ?></h6>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle mb-0 text-muted"><?= lang('Clergy.detailOfficeHistory') ?></h6>
+                    <?php if (!empty($canonical['can_manage_appointments'])): ?>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#appointOfficeModal">
+                            <i class="bi bi-person-plus" aria-hidden="true"></i> <?= lang('Clergy.actionAppointOffice') ?>
+                        </button>
+                    <?php endif; ?>
+                </div>
                 <?php if (!empty($canonical['offices'])): ?>
                     <ul class="list-group list-group-flush">
                         <?php foreach ($canonical['offices'] as $office): ?>
@@ -143,9 +171,24 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                             $officeColor = ['active' => 'success', 'pending' => 'warning', 'upcoming' => 'info', 'ended' => 'secondary', 'revoked' => 'danger'][$officeStatus];
                             ?>
                             <li class="list-group-item px-0">
-                                <div class="d-flex justify-content-between align-items-center">
+                                <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                                     <span><?= esc($office['title'] ?? '') ?><small class="text-muted"> — <?= esc($office['parish_name'] ?? $office['deanery_name'] ?? lang('Clergy.scope.' . ($office['scope_type'] ?? 'diocese'))) ?></small></span>
-                                    <span class="badge border border-<?= $officeColor ?> text-<?= $officeColor ?> fw-normal"><?= lang('Clergy.officeStatus.' . $officeStatus) ?></span>
+                                    <span class="d-flex align-items-center gap-2">
+                                        <span class="badge border border-<?= $officeColor ?> text-<?= $officeColor ?> fw-normal"><?= lang('Clergy.officeStatus.' . $officeStatus) ?></span>
+                                        <?php if ($officeStatus === 'pending' && ($office['role_category'] ?? '') === 'clergy' && !empty($canonical['can_manage_appointments'])): ?>
+                                            <?php if (isset(\App\Services\ClergyReviewService::OFFICE_PERMISSIONS[(string) ($office['role_code'] ?? '')])): ?>
+                                            <button type="button" class="btn btn-outline-success btn-sm detail-office-approve-btn"
+                                                data-url="<?= base_url('diocese/clergy-review/office/' . (int) $office['id'] . '/approve') ?>"
+                                                data-name="<?= esc(($office['title'] ?? '') . ' — ' . ($office['parish_name'] ?? $office['deanery_name'] ?? lang('Clergy.scope.' . ($office['scope_type'] ?? 'diocese'))), 'attr') ?>">
+                                                <?= lang('Clergy.actionApprove') ?>
+                                            </button>
+                                            <?php endif; ?>
+                                            <button type="button" class="btn btn-outline-danger btn-sm detail-office-revoke-btn"
+                                                data-url="<?= base_url('diocese/clergy-review/office/' . (int) $office['id'] . '/revoke') ?>">
+                                                <?= lang('Clergy.actionRevoke') ?>
+                                            </button>
+                                        <?php endif; ?>
+                                    </span>
                                 </div>
                                 <small class="text-muted d-block">
                                     <?= esc($office['role_code'] ?? '') ?> · <?= esc($office['started_at'] ?? '—') ?> – <?= esc($office['ended_at'] ?? '—') ?>
@@ -245,6 +288,215 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
         </div>
     </div>
 </div>
+
+<?php if (!empty($canonical['can_verify_ordination']) && (int) ($clergy['person_id'] ?? 0) > 0): ?>
+<div class="modal fade" id="verifyOrdinationDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content detail-ajax-form" method="post" action="<?= base_url('diocese/clergy-review/ordination/' . (int) ($dioceseId ?? 0)) ?>"
+              data-success-msg="<?= esc(lang('Clergy.ordinationVerified'), 'attr') ?>"
+              data-fail-msg="<?= esc(lang('Clergy.ordinationVerifyFailed'), 'attr') ?>">
+            <div class="modal-header">
+                <h5 class="modal-title"><?= lang('Clergy.modalVerifyOrdinationTitle') ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="person_id" value="<?= (int) ($clergy['person_id'] ?? 0) ?>">
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldOrderCode') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="order_code" required>
+                            <option value="deacon"><?= lang('Clergy.order.deacon') ?></option>
+                            <option value="priest" selected><?= lang('Clergy.order.priest') ?></option>
+                            <option value="bishop"><?= lang('Clergy.order.bishop') ?></option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldDeaconTrack') ?></label>
+                        <select class="form-select form-select-sm" name="deacon_track">
+                            <option value=""></option>
+                            <option value="vocational"><?= lang('Clergy.track.vocational') ?></option>
+                            <option value="transitional"><?= lang('Clergy.track.transitional') ?></option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldOrdainedOn') ?></label>
+                        <input type="date" class="form-control form-control-sm" name="ordained_on">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                <button type="submit" class="btn btn-outline-primary"><?= lang('Clergy.actionVerify') ?></button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="recordStandingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content detail-ajax-form" method="post" action="<?= base_url('diocese/clergy-review/standing/' . (int) ($dioceseId ?? 0)) ?>"
+              data-success-msg="<?= esc(lang('Clergy.standingSaved'), 'attr') ?>"
+              data-fail-msg="<?= esc(lang('Clergy.standingSaveFailed'), 'attr') ?>">
+            <div class="modal-header">
+                <h5 class="modal-title"><?= lang('Clergy.modalRecordStandingTitle') ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="person_id" value="<?= (int) ($clergy['person_id'] ?? 0) ?>">
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label"><?= lang('Clergy.fieldStatusCode') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="status_code" required>
+                            <option value="resident"><?= lang('Clergy.standing.resident') ?></option>
+                            <option value="licensed"><?= lang('Clergy.standing.licensed') ?></option>
+                            <option value="transferred"><?= lang('Clergy.standing.transferred') ?></option>
+                            <option value="retired"><?= lang('Clergy.standing.retired') ?></option>
+                            <option value="suspended"><?= lang('Clergy.standing.suspended') ?></option>
+                            <option value="inhibited"><?= lang('Clergy.standing.inhibited') ?></option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldEffectiveFrom') ?> <span class="text-danger">*</span></label>
+                        <input type="date" class="form-control form-control-sm" name="effective_from" value="<?= esc(date('Y-m-d')) ?>" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Clergy.fieldEffectiveTo') ?></label>
+                        <input type="date" class="form-control form-control-sm" name="effective_to">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                <button type="submit" class="btn btn-outline-primary"><?= lang('App.save') ?></button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if (!empty($canonical['can_manage_appointments'])): ?>
+<?php
+$appointEligible = !empty($canonical['has_verified_ordination']) && ((int) ($canonical['positive_standing_count'] ?? 0) > 0);
+?>
+<div class="modal fade" id="appointOfficeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content" method="post" action="<?= base_url('leadership/store') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="user_id" value="<?= (int) $clergy['id'] ?>">
+            <input type="hidden" name="role_category" value="clergy">
+            <input type="hidden" name="active" value="1">
+            <div class="modal-header">
+                <h5 class="modal-title"><?= lang('Clergy.modalAppointOfficeTitle') ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <?php if (!$appointEligible): ?>
+                    <div class="alert alert-warning small" role="alert">
+                        <?= esc(lang('Clergy.appointPrereqWarning')) ?>
+                    </div>
+                <?php endif; ?>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Leadership.scope') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="scope_type" id="detailAppointScope" required>
+                            <option value="parish"><?= lang('Clergy.scope.parish') ?></option>
+                            <?php if (!empty($deaneries)): ?>
+                                <option value="deanery"><?= lang('Clergy.scope.deanery') ?></option>
+                            <?php endif; ?>
+                            <option value="diocese"><?= lang('Clergy.scope.diocese') ?></option>
+                        </select>
+                    </div>
+                    <div class="col-6" id="detailAppointParishWrap">
+                        <label class="form-label"><?= lang('Clergy.colParish') ?></label>
+                        <select class="form-select form-select-sm" name="parish_id" id="detailAppointParish">
+                            <option value=""><?= lang('Leadership.selectParish') ?></option>
+                            <?php foreach (($parishes ?? []) as $parish): ?>
+                                <option value="<?= (int) $parish['id'] ?>"><?= esc($parish['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php if (!empty($deaneries)): ?>
+                    <div class="col-6 d-none" id="detailAppointDeaneryWrap">
+                        <label class="form-label"><?= lang('Leadership.scopeDeanery') ?></label>
+                        <select class="form-select form-select-sm" name="deanery_id" id="detailAppointDeanery">
+                            <option value=""><?= lang('Leadership.selectDeanery') ?></option>
+                            <?php foreach ($deaneries as $deanery): ?>
+                                <option value="<?= (int) $deanery['id'] ?>"><?= esc($deanery['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php endif; ?>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Leadership.roleCode') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="role_code" id="detailAppointRoleCode" required>
+                            <option value="rector" data-order="priest">rector</option>
+                            <option value="priest_in_charge" data-order="priest">priest_in_charge</option>
+                            <option value="interim_rector" data-order="priest">interim_rector</option>
+                            <option value="vicar" data-order="priest">vicar</option>
+                            <option value="cathedral_dean" data-order="priest">cathedral_dean</option>
+                            <option value="regional_dean" data-order="priest">regional_dean</option>
+                            <option value="deanery_dean" data-order="priest">deanery_dean</option>
+                            <option value="coadjutor_bishop" data-order="bishop">coadjutor_bishop</option>
+                            <option value="suffragan_bishop" data-order="bishop">suffragan_bishop</option>
+                            <option value="assisting_bishop" data-order="bishop">assisting_bishop</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label"><?= lang('Leadership.clergyOrder') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" name="clergy_order" id="detailAppointOrder" required>
+                            <option value="priest" selected><?= lang('Clergy.order.priest') ?></option>
+                            <option value="deacon"><?= lang('Clergy.order.deacon') ?></option>
+                            <option value="bishop"><?= lang('Clergy.order.bishop') ?></option>
+                        </select>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label"><?= lang('Leadership.title') ?> <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" name="title" id="detailAppointTitle" value="Rector" required maxlength="150">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label"><?= lang('Leadership.startDate') ?></label>
+                        <input type="date" class="form-control form-control-sm" name="started_at" value="<?= esc(date('Y-m-d')) ?>">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                <button type="submit" class="btn btn-outline-primary" <?= !$appointEligible ? 'disabled' : '' ?>><?= lang('Leadership.savePosition') ?></button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="detailOfficeApproveModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content detail-ajax-form" method="post" action=""
+              data-success-msg="<?= esc(lang('App.successUpdated'), 'attr') ?>"
+              data-fail-msg="<?= esc(lang('Clergy.queueActionFailed'), 'attr') ?>">
+            <div class="modal-header">
+                <h5 class="modal-title"><?= lang('Clergy.modalOfficeApproveTitle') ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="detail-approve-subject small text-muted mb-2"></p>
+                <label class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
+                <input type="text" class="form-control form-control-sm" name="evidence_reference" maxlength="255" required>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                <button type="submit" class="btn btn-outline-success"><?= lang('Clergy.actionApprove') ?></button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
@@ -308,6 +560,126 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
             showAppToast('<?= esc(lang('Clergy.liftFailed'), 'js') ?>', 'danger');
         });
     });
+
+    document.querySelectorAll('form.detail-ajax-form').forEach(function (form) {
+        form.dataset.allowRepeatSubmit = 'true';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (form.dataset.inFlight === 'true') { return; }
+            form.dataset.inFlight = 'true';
+            var submitBtns = form.querySelectorAll('button[type="submit"]');
+            submitBtns.forEach(function (b) { b.disabled = true; });
+            var unlock = function () {
+                form.dataset.inFlight = 'false';
+                submitBtns.forEach(function (b) { b.disabled = false; });
+            };
+            var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            var csrfHeader = document.querySelector('meta[name="csrf-header"]')?.content ?? 'X-CSRF-TOKEN';
+            var headers = {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Content-Type': 'application/x-www-form-urlencoded',
+            };
+            if (csrfMeta) { headers[csrfHeader] = csrfMeta.content; }
+            fetch(form.action, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: headers,
+                body: new URLSearchParams(new FormData(form)).toString(),
+            }).then(function (r) {
+                var newToken = r.headers.get(csrfHeader);
+                if (newToken && csrfMeta) { csrfMeta.content = newToken; }
+                return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+            }).then(function (res) {
+                if (res.ok && res.data && res.data.success) {
+                    if (typeof showAppToast === 'function') {
+                        showAppToast(form.dataset.successMsg || '', 'success');
+                    }
+                    window.location.reload();
+                } else {
+                    unlock();
+                    var msg = (res.data && res.data.message) || form.dataset.failMsg || '<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>';
+                    if (typeof showAppToast === 'function') { showAppToast(msg, 'danger'); } else { alert(msg); }
+                }
+            }).catch(function () {
+                unlock();
+                var msg = form.dataset.failMsg || '<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>';
+                if (typeof showAppToast === 'function') { showAppToast(msg, 'danger'); } else { alert(msg); }
+            });
+        });
+    });
+
+    var approveModalEl = document.getElementById('detailOfficeApproveModal');
+    if (approveModalEl) {
+        document.querySelectorAll('.detail-office-approve-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var form = approveModalEl.querySelector('form');
+                form.action = btn.dataset.url || '';
+                var subj = approveModalEl.querySelector('.detail-approve-subject');
+                if (subj) { subj.textContent = btn.dataset.name || ''; }
+                bootstrap.Modal.getOrCreateInstance(approveModalEl).show();
+            });
+        });
+    }
+
+    document.querySelectorAll('.detail-office-revoke-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            if (!confirm('<?= esc(lang('Clergy.confirmRevokeOffice'), 'js') ?>')) { return; }
+            var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            var csrfHeader = document.querySelector('meta[name="csrf-header"]')?.content ?? 'X-CSRF-TOKEN';
+            var headers = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded' };
+            if (csrfMeta) { headers[csrfHeader] = csrfMeta.content; }
+            fetch(btn.dataset.url || '', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: headers,
+                body: '',
+            }).then(function (r) {
+                var newToken = r.headers.get(csrfHeader);
+                if (newToken && csrfMeta) { csrfMeta.content = newToken; }
+                return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+            }).then(function (res) {
+                if (res.ok && res.data && res.data.success) {
+                    window.location.reload();
+                } else {
+                    var msg = (res.data && res.data.message) || '<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>';
+                    if (typeof showAppToast === 'function') { showAppToast(msg, 'danger'); } else { alert(msg); }
+                }
+            }).catch(function () {
+                if (typeof showAppToast === 'function') { showAppToast('<?= esc(lang('Clergy.queueActionFailed'), 'js') ?>', 'danger'); }
+            });
+        });
+    });
+
+    var appointScopeEl = document.getElementById('detailAppointScope');
+    var appointParishWrap = document.getElementById('detailAppointParishWrap');
+    var appointDeaneryWrap = document.getElementById('detailAppointDeaneryWrap');
+    function syncDetailAppointScope() {
+        if (!appointScopeEl) return;
+        var val = appointScopeEl.value;
+        if (appointParishWrap) { appointParishWrap.classList.toggle('d-none', val !== 'parish'); }
+        var appointParishEl = document.getElementById('detailAppointParish');
+        if (appointParishEl) { appointParishEl.required = val === 'parish'; }
+        if (appointDeaneryWrap) { appointDeaneryWrap.classList.toggle('d-none', val !== 'deanery'); }
+    }
+    if (appointScopeEl) {
+        appointScopeEl.addEventListener('change', syncDetailAppointScope);
+        syncDetailAppointScope();
+    }
+
+    var roleCodeEl = document.getElementById('detailAppointRoleCode');
+    var orderEl = document.getElementById('detailAppointOrder');
+    var titleEl = document.getElementById('detailAppointTitle');
+    if (roleCodeEl && orderEl) {
+        roleCodeEl.addEventListener('change', function () {
+            var opt = roleCodeEl.options[roleCodeEl.selectedIndex];
+            if (opt && opt.dataset.order) {
+                orderEl.value = opt.dataset.order;
+            }
+            if (titleEl) {
+                titleEl.value = roleCodeEl.value.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+            }
+        });
+    }
 })();
 </script>
 <?= $this->endSection() ?>

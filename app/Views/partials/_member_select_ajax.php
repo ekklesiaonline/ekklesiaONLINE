@@ -19,6 +19,8 @@
  *   - search_url    string  endpoint (default: member-search)
  *   - mark_no_portal bool   append "no portal access" note for users without portal access
  *   - required      bool    add the required attribute (default false)
+ *   - scope_select_id string optional DOM id of a scope <select> sent as ?scope=
+ *   - default_scope string  fallback scope value (default 'parish')
  */
 
 $selectId        = (string) ($select_id ?? '');
@@ -30,6 +32,8 @@ $searchLimit     = max(1, min((int) ($limit ?? 20), 50));
 $selectedOptions = (array) ($selected ?? []);
 $searchUrl       = (string) ($search_url ?? base_url('member-search'));
 $markNoPortal    = (bool) ($mark_no_portal ?? false);
+$scopeSelectId   = (string) ($scope_select_id ?? '');
+$defaultScope    = (string) ($default_scope ?? 'parish');
 ?>
 <select id="<?= esc($selectId, 'attr') ?>"
         name="<?= esc($fieldName, 'attr') ?>"
@@ -82,6 +86,9 @@ $markNoPortal    = (bool) ($mark_no_portal ?? false);
         if (!el || !window.jQuery) {
             return;
         }
+        var scopeSelectId = <?= json_encode($scopeSelectId) ?>;
+        var defaultScope = <?= json_encode($defaultScope) ?>;
+        var scopeEl = scopeSelectId ? document.getElementById(scopeSelectId) : null;
         withSelect2(function() {
             jQuery(el).select2({
                 width: '100%',
@@ -94,7 +101,8 @@ $markNoPortal    = (bool) ($mark_no_portal ?? false);
                         return {
                             q: params.term || '',
                             limit: <?= $searchLimit ?>,
-                            members_only: <?= $membersOnly ? '1' : '0' ?>
+                            members_only: <?= $membersOnly ? '1' : '0' ?>,
+                            scope: scopeEl ? scopeEl.value : defaultScope
                         };
                     },
                     processResults: function(data) {
@@ -116,6 +124,17 @@ $markNoPortal    = (bool) ($mark_no_portal ?? false);
                     }
                 }
             });
+            if (scopeEl) {
+                scopeEl.addEventListener('change', function() {
+                    jQuery(el).val(null).trigger('change');
+                });
+            }
+            var collapseParent = el.closest('.collapse');
+            if (collapseParent) {
+                collapseParent.addEventListener('shown.bs.collapse', function() {
+                    jQuery(el).next('.select2-container').css('width', '100%');
+                });
+            }
         });
     }
 
