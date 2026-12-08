@@ -237,32 +237,40 @@ class ClergyReview extends BaseController
         if (! $this->validate([
             'person_id' => 'required|is_natural_no_zero|is_not_unique[person.id]',
             'order_code' => 'required|in_list[deacon,priest,bishop]',
-            'reason' => 'required|max_length[255]',
+            'reason_code' => 'required|in_list[' . implode(',', ClergyReviewService::EXPECTATION_DISMISSAL_REASONS) . ']',
         ])) {
             return $this->jsonResponse($this->apiErrorPayload('Invalid expectation dismissal.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
         }
 
         $order = (string) $this->request->getPost('order_code');
+        $personId = (int) $this->request->getPost('person_id');
+        $reasonCode = (string) $this->request->getPost('reason_code');
         $id = (new ClergyReviewService())->dismissOrdinationExpectation(
-            (int) $this->request->getPost('person_id'),
+            $personId,
             $dioceseId,
             $order,
-            (string) $this->request->getPost('reason'),
+            $reasonCode,
             (int) auth()->id()
         );
         if ($id === null) {
             return $this->jsonResponse($this->apiErrorPayload('No evidence-less pending expectation can be dismissed for this order.', 409, 'ORDINATION_EXPECTATION_CONFLICT'), 409);
         }
-        // Keys containing 'reference' are redacted by the audit sanitizer, so
-        // the dismissal reason rides in meta under a non-redacted key.
+        // The dismissed row no longer exists, so the database audit entry
+        // must itself carry what was dismissed: the person, order, and scope
+        // ride in old_values and the allowlisted reason code in new_values.
+        // Free-form notes never enter application or audit logs.
         $this->audit()->log('clergy.ordination.dismiss_expectation', [
             'entity_type' => 'clergy_ordination',
             'entity_id' => $id,
-            'meta' => [
-                'diocese_id' => $dioceseId,
-                'person_id' => (int) $this->request->getPost('person_id'),
+            'old_values' => [
+                'person_id' => $personId,
                 'order_code' => $order,
-                'dismissal_reason' => (string) $this->request->getPost('reason'),
+                'verification_status' => 'pending',
+                'diocese_id' => $dioceseId,
+            ],
+            'new_values' => [
+                'dismissed' => true,
+                'reason_code' => $reasonCode,
             ],
         ]);
 

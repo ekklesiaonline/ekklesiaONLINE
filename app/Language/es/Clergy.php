@@ -175,6 +175,8 @@ return [
     'reason.invalid_order' => 'Orden inválida',
     'reason.not_in_diocese' => 'No pertenece a esta diócesis',
     'reason.duplicate' => 'Duplicado',
+    'reason.wrong_order' => 'Orden incorrecta registrada en el ingreso',
+    'reason.entered_in_error' => 'Ingresado por error',
 
     // Detail dossier
     'detailOfficeHistory' => 'Historial de Oficios',

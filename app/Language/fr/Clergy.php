@@ -175,6 +175,8 @@ return [
     'reason.invalid_order' => 'Ordre invalide',
     'reason.not_in_diocese' => 'Hors de ce diocèse',
     'reason.duplicate' => 'Doublon',
+    'reason.wrong_order' => 'Ordre erroné enregistré à la saisie',
+    'reason.entered_in_error' => 'Saisi par erreur',
 
     // Detail dossier
     'detailOfficeHistory' => 'Historique des Fonctions',

@@ -507,7 +507,13 @@ $queueName = static function (array $row): string {
             <input type="hidden" name="order_code" value="">
             <p class="small text-muted"><?= lang('Clergy.dismissExpectationHelp') ?></p>
             <label class="form-label"><?= lang('Clergy.fieldDismissalReason') ?> <span class="text-danger">*</span></label>
-            <input type="text" class="form-control form-control-sm" name="reason" maxlength="255" required>
+            <select class="form-select form-select-sm" name="reason_code" required>
+                <option value=""></option>
+                <option value="wrong_order"><?= lang('Clergy.reason.wrong_order') ?></option>
+                <option value="duplicate"><?= lang('Clergy.reason.duplicate') ?></option>
+                <option value="not_in_diocese"><?= lang('Clergy.reason.not_in_diocese') ?></option>
+                <option value="entered_in_error"><?= lang('Clergy.reason.entered_in_error') ?></option>
+            </select>
         </div>
         <div class="modal-footer">
             <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
@@ -612,7 +618,7 @@ $queueName = static function (array $row): string {
             if (btn.dataset.personId) form.querySelector('input[name="person_id"]').value = btn.dataset.personId;
             const orderHidden = form.querySelector('input[type="hidden"][name="order_code"]');
             if (orderHidden) orderHidden.value = btn.dataset.orderCode || '';
-            const dismissalReason = form.querySelector('input[name="reason"]');
+            const dismissalReason = form.querySelector('select[name="reason_code"]');
             if (dismissalReason) dismissalReason.value = '';
             if (form.classList.contains('ordination-verification-form')) {
                 form.querySelectorAll('input[name="order_code"]').forEach(function (input) {

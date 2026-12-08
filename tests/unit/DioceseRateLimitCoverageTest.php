@@ -38,6 +38,7 @@ final class DioceseRateLimitCoverageTest extends CIUnitTestCase
             // diocese/clergy-review/*
             'diocese/clergy-review/candidates/5/review/9',
             'diocese/clergy-review/ordination/5',
+            'diocese/clergy-review/ordination/5/dismiss-expectation',
             'diocese/clergy-review/standing/5',
             'diocese/clergy-review/standing/5/lift',
             'diocese/clergy-review/office/5/approve',

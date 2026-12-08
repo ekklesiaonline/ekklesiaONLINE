@@ -17,6 +17,9 @@ final class ClergyReviewService
     /** @var list<int> */
     private array $lastRevokedDelegationIds = [];
 
+    /** @var list<string> */
+    public const EXPECTATION_DISMISSAL_REASONS = ['wrong_order', 'duplicate', 'not_in_diocese', 'entered_in_error'];
+
     public const OFFICE_PERMISSIONS = [
         'diocesan_bishop' => [
             'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify',
@@ -842,11 +845,10 @@ final class ClergyReviewService
      * dismissal provenance (reviewer, reason, order, person).
      */
     public function dismissOrdinationExpectation(int $personId, int $dioceseId, string $order,
-        string $reason, int $reviewerId): ?int
+        string $reasonCode, int $reviewerId): ?int
     {
-        $reason = trim($reason);
         if (! in_array($order, ['deacon', 'priest', 'bishop'], true)
-            || $reason === '' || mb_strlen($reason, 'UTF-8') > 255
+            || ! in_array($reasonCode, self::EXPECTATION_DISMISSAL_REASONS, true)
             || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
             || ! $this->personInDioceseScope($personId, $dioceseId)
             || $this->db->table('person')->where('id', $personId)->countAllResults() === 0) {

@@ -179,6 +179,8 @@ return [
     'reason.invalid_order' => 'Invalid order',
     'reason.not_in_diocese' => 'Not in this diocese',
     'reason.duplicate' => 'Duplicate',
+    'reason.wrong_order' => 'Wrong order staged at intake',
+    'reason.entered_in_error' => 'Entered in error',
 
     // Detail dossier
     'detailOfficeHistory' => 'Office History',

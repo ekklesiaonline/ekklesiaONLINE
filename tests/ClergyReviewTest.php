@@ -532,13 +532,13 @@ final class ClergyReviewTest extends CIUnitTestCase
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertSame($pendingId, $review->dismissOrdinationExpectation(
-            $person, $diocese, 'priest', 'intake staged the wrong order', $reviewer
+            $person, $diocese, 'priest', 'wrong_order', $reviewer
         ));
         self::assertSame(0, $this->db->table('clergy_ordination')
             ->where('person_id', $person)->where('order_code', 'priest')->countAllResults());
         // A second dismissal finds nothing to remove.
         self::assertNull($review->dismissOrdinationExpectation(
-            $person, $diocese, 'priest', 'repeat attempt', $reviewer
+            $person, $diocese, 'priest', 'duplicate', $reviewer
         ));
 
         // The order itself is not blocked: a genuine later verification
@@ -573,7 +573,7 @@ final class ClergyReviewTest extends CIUnitTestCase
 
         // Verified ordinations are never dismissible.
         self::assertNull($review->dismissOrdinationExpectation(
-            $person, $diocese, 'deacon', 'attempted dismissal of verified order', $reviewer
+            $person, $diocese, 'deacon', 'wrong_order', $reviewer
         ));
         self::assertSame(1, $this->db->table('clergy_ordination')->where('id', $verifiedId)->countAllResults());
 
@@ -584,11 +584,11 @@ final class ClergyReviewTest extends CIUnitTestCase
             'verification_status' => 'pending',
         ]);
         self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'priest', '', $reviewer));
-        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'priest', '   ', $reviewer));
-        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'cardinal', 'wrong order', $reviewer));
+        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'priest', 'not-an-allowlisted-code', $reviewer));
+        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'cardinal', 'wrong_order', $reviewer));
         [$outsiderUser] = $this->account();
         self::assertNull($review->dismissOrdinationExpectation(
-            $person, $diocese, 'priest', 'unprivileged attempt', $outsiderUser
+            $person, $diocese, 'priest', 'wrong_order', $outsiderUser
         ));
         self::assertSame(1, $this->db->table('clergy_ordination')
             ->where('person_id', $person)->where('order_code', 'priest')
@@ -610,7 +610,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertNull($review->dismissOrdinationExpectation(
-            $person, $diocese, 'priest', 'trying to clear the queue', $reviewer
+            $person, $diocese, 'priest', 'wrong_order', $reviewer
         ));
         $row = $this->db->table('clergy_ordination')->where('id', $anomalousId)->get()->getRowArray();
         self::assertNotNull($row);
@@ -635,7 +635,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertNull($review->dismissOrdinationExpectation(
-            $person, $diocese, 'priest', 'cross-diocese attempt', $reviewer
+            $person, $diocese, 'priest', 'not_in_diocese', $reviewer
         ));
         self::assertSame(1, $this->db->table('clergy_ordination')
             ->where('person_id', $person)->where('order_code', 'priest')
@@ -654,7 +654,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertNull($review->dismissOrdinationExpectation(
-            $reviewerPerson, $diocese, 'priest', 'self-dismissal attempt', $reviewer
+            $reviewerPerson, $diocese, 'priest', 'wrong_order', $reviewer
         ));
         self::assertSame(1, $this->db->table('clergy_ordination')
             ->where('person_id', $reviewerPerson)->where('order_code', 'priest')
