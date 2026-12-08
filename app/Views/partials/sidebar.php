@@ -255,11 +255,21 @@
                 <?php endif; ?>
                 <?php if (auth()->user()->inGroup('dioceseadmin') && auth()->user()->can('clergy.manage')): ?>
                     <li class="nav-item">
-                        <a class="nav-link <?= str_starts_with(uri_string(), 'diocese/clergy') ? 'active' : '' ?>" href="<?= base_url('diocese/clergy') ?>">
+                        <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy') && !str_starts_with(uri_string(), 'diocese/clergy-review/transfers') && !str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= base_url('diocese/clergy') ?>">
                             <i class="bi bi-person-vcard" aria-hidden="true"></i> <?= lang('Clergy.navClergy') ?>
                         </a>
                     </li>
                 <?php endif; ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= base_url('diocese/clergy-transfers') ?>">
+                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navClergyTransfers') ?>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link <?= str_starts_with(uri_string(), 'diocese/standing-committee') ? 'active' : '' ?>" href="<?= base_url('diocese/standing-committee') ?>">
+                        <i class="bi bi-people" aria-hidden="true"></i> <?= lang('Clergy.navStandingCommittee') ?>
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link <?= (str_starts_with(uri_string(), 'chart-accounts')) ? 'active' : '' ?>" href="<?= base_url('chart-accounts') ?>">
                         <i class="bi bi-diagram-3" aria-hidden="true"></i> <?= lang('App.navChartOfAccounts') ?>
@@ -483,6 +493,14 @@
                 <li class="nav-item">
                     <a class="nav-link <?= (str_starts_with(uri_string(), 'admin/audit-logs')) ? 'active' : '' ?>" href="<?= base_url('admin/audit-logs') ?>">
                         <i class="bi bi-journal-text" aria-hidden="true"></i> <?= lang('App.navAuditLogs') ?>
+                    </a>
+                </li>
+            <?php endif; ?>
+
+            <?php if (auth()->user()->inGroup('clergy')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= str_starts_with(uri_string(), 'me/clergy-transfer') ? 'active' : '' ?>" href="<?= base_url('me/clergy-transfer') ?>">
+                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navMyTransfer') ?>
                     </a>
                 </li>
             <?php endif; ?>

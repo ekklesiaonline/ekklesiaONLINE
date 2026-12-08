@@ -1082,6 +1082,11 @@ final class ClergyReviewService
         if (! empty($position['ended_at']) && $position['ended_at'] < date('Y-m-d')) {
             return false;
         }
+        // Canon III.9.4.e: a transferred priest may not take charge of a congregation
+        // in the receiving diocese without a certificate of canonical transfer.
+        if ($this->lacksRequiredTransferCertificate($position, $dioceseId)) {
+            return false;
+        }
         $this->db->transBegin();
         try {
             if ($this->db->DBDriver === 'MySQLi') {
@@ -1257,6 +1262,61 @@ final class ClergyReviewService
                 date('Y-m-d H:i:s')
             );
         }
+        return true;
+    }
+
+    /**
+     * End a sending-diocese clergy office during an accepted canonical transfer.
+     *
+     * Intentionally bypasses canReview(): authorization was already proven by the
+     * receiving Ecclesiastical Authority (Ordinary or Standing Committee majority)
+     * in ClergyTransferService::acceptLetters() / attest(), and the office belongs
+     * to the sending diocese. Must be called inside the transfer completion transaction.
+     */
+    public function endOfficeForCanonicalTransfer(int $positionId, string $endedOn, string $note = ''): bool
+    {
+        if ($positionId <= 0 || ! $this->validDate($endedOn) || ! $this->db->tableExists('leadership_position')) {
+            return false;
+        }
+
+        $position = $this->db->table('leadership_position')->where('id', $positionId)->get()->getRowArray();
+        if (! is_array($position) || (int) ($position['active'] ?? 0) !== 1) {
+            return false;
+        }
+
+        $effectiveEnd = $endedOn;
+        $startedAt = trim((string) ($position['started_at'] ?? ''));
+        if ($startedAt !== '' && $effectiveEnd < substr($startedAt, 0, 10)) {
+            $effectiveEnd = substr($startedAt, 0, 10);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $notes = trim((string) ($position['notes'] ?? ''));
+        $cleanNote = trim($note);
+        if ($cleanNote !== '') {
+            $notes = $notes === '' ? $cleanNote : $notes . "\n" . $cleanNote;
+        }
+
+        $this->db->table('leadership_position')
+            ->where('id', $positionId)
+            ->where('active', 1)
+            ->update([
+                'active'     => 0,
+                'ended_at'   => $effectiveEnd,
+                'revoked_at' => $now,
+                'notes'      => $notes !== '' ? $notes : null,
+                'updated_at' => $now,
+            ]);
+
+        if ($this->db->tableExists('clergy_access_grant')) {
+            $this->db->table('clergy_access_grant')
+                ->where('source_position_id', $positionId)
+                ->where('revoked_at', null)
+                ->update(['revoked_at' => $now]);
+        }
+
+        $this->removeManagedPermissions($positionId);
+
         return true;
     }
 
@@ -1696,6 +1756,47 @@ final class ClergyReviewService
     private function removeManagedPermissions(int $positionId): void
     {
         $this->removeManagedPermissionSource('office', $positionId);
+    }
+
+    /**
+     * Canon III.9.4.e: a priest transferred into a diocese shall not be in charge
+     * of a congregation until receiving the certificate of canonical transfer.
+     */
+    private function lacksRequiredTransferCertificate(array $position, int $dioceseId): bool
+    {
+        if ($dioceseId <= 0 || ! $this->db->tableExists('clergy_transfer')
+            || (string) ($position['scope_type'] ?? '') !== 'parish') {
+            return false;
+        }
+
+        $roleCode = (string) ($position['role_code'] ?? '');
+        $isParishCharge = in_array($roleCode, ['rector', 'priest_in_charge', 'interim_rector', 'vicar'], true)
+            || ($roleCode === 'cathedral_dean' && (int) ($position['pastoral_in_charge'] ?? 0) === 1);
+
+        if (! $isParishCharge) {
+            return false;
+        }
+
+        $personId = (int) ($position['person_id'] ?? 0);
+        if ($personId <= 0) {
+            return false;
+        }
+
+        $latest = $this->db->table('clergy_transfer')
+            ->select('certificate_issued_on')
+            ->where('person_id', $personId)
+            ->where('to_diocese_id', $dioceseId)
+            ->where('status_code', 'accepted')
+            ->orderBy('accepted_on', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+
+        if (! is_array($latest)) {
+            return false;
+        }
+
+        return empty($latest['certificate_issued_on']);
     }
 
     /** @return list<int> */

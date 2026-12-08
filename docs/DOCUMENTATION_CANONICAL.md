@@ -57,6 +57,8 @@ This file is the single source of truth for which documentation should be retain
   Canonical role-to-menu permission policy enforced by `PermissionRoleSyncSeeder`.
 - `docs/ORDINARY_AUTHORIZATION.md`
   Canonical ordinary/episcopal authorization policy: shared schema boundaries, office approval, delegation, `canon_to_ordinary`, and the migration/activation runbook.
+- `docs/CLERGY_TRANSFER_WORKFLOW.md`
+  Canonical inter-diocese clergy transfer (Letters Dimissory, Canons III.9.4 / III.7.6.b) workflow, Standing Committee vacant-see collegial authority (Constitution Art. IV, Canons I.12 / III.5.2.a), completion cascade, and expiry sweep.
 - `docs/TUTORIAL_INSTALL_FIRST_ORDINARY.md`
   Illustrated step-by-step System Admin tutorial for bootstrapping a diocese's first Ordinary (including Diocesan Admin prerequisites, the two-reviewer gate, screenshots, and troubleshooting).
 - `docs/TUTORIAL_INVITE_AND_APPOINT_CLERGY.md`

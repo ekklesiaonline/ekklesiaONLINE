@@ -1,0 +1,492 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\ClergyReviewService;
+use App\Services\StandingCommitteeService;
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Authentication\AuthenticatorInterface;
+use CodeIgniter\Shield\Entities\User;
+use CodeIgniter\Shield\Result;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\FeatureTestTrait;
+use Config\Services;
+
+/**
+ * CSRF-aware HTTP route integration coverage for:
+ * - MemberPortal cleric self-service (/me/clergy-transfer/*)
+ * - Diocese Standing Committee roster (/diocese/standing-committee/*)
+ * - Diocese Letters Dimissory queue & actions (/diocese/clergy-review/transfers/*)
+ *
+ * Never disables the security filter; every POST exercises CSRF headers in form format.
+ *
+ * @internal
+ */
+final class ClergyTransferFeatureTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+    use FeatureTestTrait;
+
+    protected $migrate = true;
+    protected $refresh = true;
+
+    private int $seq = 1;
+    /** @var array<string, list<int>> */
+    private array $created = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        helper(['auth', 'form', 'security']);
+        Services::reset(true);
+    }
+
+    protected function tearDown(): void
+    {
+        $dioceseIds = array_values(array_unique($this->created['diocese'] ?? []));
+        $userIds = array_values(array_unique($this->created['users'] ?? []));
+        $personIds = array_values(array_unique($this->created['person'] ?? []));
+
+        if ($dioceseIds !== []) {
+            $tIds = array_column($this->db->table('clergy_transfer')->select('id')
+                ->whereIn('from_diocese_id', $dioceseIds)->orWhereIn('to_diocese_id', $dioceseIds)
+                ->get()->getResultArray(), 'id');
+            if ($tIds !== []) {
+                $this->db->table('clergy_transfer_attestation')->whereIn('transfer_id', $tIds)->delete();
+                $this->db->table('clergy_transfer')->whereIn('id', $tIds)->delete();
+            }
+            $this->db->table('leadership_position')->whereIn('diocese_id', $dioceseIds)->delete();
+        }
+        if ($userIds !== []) {
+            foreach (['clergy_access_grant', 'permission_role_sync_managed', 'auth_permissions_users',
+                'auth_groups_users', 'user_person', 'profile', 'auth_identities', 'leadership_position'] as $t) {
+                $this->db->table($t)->whereIn('user_id', $userIds)->delete();
+            }
+        }
+        if ($personIds !== []) {
+            foreach (['clergy_ordination', 'clergy_canonical_status', 'leadership_position'] as $t) {
+                $this->db->table($t)->whereIn('person_id', $personIds)->delete();
+            }
+        }
+        foreach (['users', 'person', 'diocese', 'province'] as $t) {
+            if (! empty($this->created[$t])) {
+                $this->db->table($t)->whereIn('id', array_values(array_unique($this->created[$t])))->delete();
+            }
+        }
+        $this->created = [];
+        Services::reset(true);
+
+        parent::tearDown();
+    }
+
+    public function testMemberPortalSelfServiceRequestAndWithdrawRoutes(): void
+    {
+        $d1 = $this->seedDiocese('Portal From Diocese');
+        $d2 = $this->seedDiocese('Portal To Diocese');
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+
+        // GET self-service page renders 200.
+        $page = $this->get('me/clergy-transfer');
+        $page->assertStatus(200);
+
+        // POST store with valid CSRF creates transfer (201).
+        $create = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id'              => (string) $d2,
+            'called_to_cure'             => '1',
+            'request_evidence_reference' => 'Call Letter 2026',
+        ]);
+        $create->assertStatus(201);
+        $createJson = json_decode((string) $create->response()->getBody(), true);
+        self::assertTrue((bool) ($createJson['success'] ?? false));
+        $transferId = (int) ($createJson['data']['transfer_id'] ?? 0);
+        self::assertGreaterThan(0, $transferId);
+
+        // Duplicate open transfer returns 409 with OPEN_TRANSFER_EXISTS error.code.
+        $dup = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id' => (string) $d2,
+        ]);
+        $dup->assertStatus(409);
+        $dupJson = json_decode((string) $dup->response()->getBody(), true);
+        self::assertSame('OPEN_TRANSFER_EXISTS', $dupJson['error']['code'] ?? null);
+
+        // POST withdraw succeeds (200).
+        $withdraw = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/withdraw/' . $transferId, []);
+        $withdraw->assertStatus(200);
+        $wJson = json_decode((string) $withdraw->response()->getBody(), true);
+        self::assertSame('withdrawn', $wJson['data']['status_code'] ?? null);
+    }
+
+    public function testDioceseStandingCommitteeStoreAndEndRoutes(): void
+    {
+        $dioceseId = $this->seedDiocese('Committee Route Diocese');
+        $admin = $this->seedUser($dioceseId, 'sc.route.admin');
+        $member = $this->seedUser($dioceseId, 'sc.route.member');
+
+        $this->injectAuth($admin['user_id'], ['dioceseadmin'], ['diocese.admin']);
+
+        $page = $this->get('diocese/standing-committee');
+        $page->assertStatus(200);
+
+        // Missing election evidence returns 422 VALIDATION_FAILED.
+        $bad = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/standing-committee/store', [
+            'user_id'      => (string) $member['user_id'],
+            'role_code'    => StandingCommitteeService::ROLE_PRESIDENT,
+            'member_class' => 'clerical',
+            'started_at'   => date('Y-m-d'),
+        ]);
+        $bad->assertStatus(422);
+        $badJson = json_decode((string) $bad->response()->getBody(), true);
+        self::assertSame('VALIDATION_FAILED', $badJson['error']['code'] ?? null);
+
+        // Valid store returns 201.
+        $ok = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/standing-committee/store', [
+            'user_id'                     => (string) $member['user_id'],
+            'role_code'                   => StandingCommitteeService::ROLE_PRESIDENT,
+            'member_class'                => 'clerical',
+            'started_at'                  => date('Y-m-d'),
+            'election_evidence_reference' => 'Convention 2026 Journal p.15',
+        ]);
+        $ok->assertStatus(201);
+        $okJson = json_decode((string) $ok->response()->getBody(), true);
+        $posId = (int) ($okJson['data']['position_id'] ?? 0);
+        self::assertGreaterThan(0, $posId);
+
+        // End seat returns 200.
+        $end = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/standing-committee/end/' . $posId, [
+            'ended_on' => date('Y-m-d'),
+            'reason'   => 'Term expired',
+        ]);
+        $end->assertStatus(200);
+    }
+
+    public function testDioceseTransferIssueAcceptAndCommitteeAttestRoutes(): void
+    {
+        $d1 = $this->seedDiocese('Route From Diocese');
+        $d2 = $this->seedDiocese('Route To Diocese');
+        $sysAdmin = $this->seedUser($d1, 'route.sysadmin')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $sysAdmin);
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+        $outsider = $this->seedUser($d2, 'route.outsider');
+
+        // Seed 1-member Standing Committee in vacant d2 (majority = 1 of 1).
+        $scMember = $this->seedUser($d2, 'route.sc.member');
+        (new StandingCommitteeService($this->db))->addMember(
+            $d2,
+            $scMember['user_id'],
+            StandingCommitteeService::ROLE_PRESIDENT,
+            'lay',
+            date('Y-m-d', strtotime('-1 month')),
+            null,
+            'Conv 2026',
+            $sysAdmin
+        );
+
+        // Outsider cannot view d1 queue (403 SCOPE_FORBIDDEN).
+        $this->injectAuth($outsider['user_id'], ['member'], []);
+        $forbidden = $this->withHeaders([
+            'Accept'           => 'application/json',
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->get('diocese/clergy-review/transfers/' . $d1);
+        $forbidden->assertStatus(403);
+        $fJson = json_decode((string) $forbidden->response()->getBody(), true);
+        self::assertSame('SCOPE_FORBIDDEN', $fJson['error']['code'] ?? null);
+
+        // Cleric submits transfer request.
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+        $req = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id' => (string) $d2,
+        ]);
+        $req->assertStatus(201);
+        $transferId = (int) (json_decode((string) $req->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        // Sending Ordinary views queue (200 JSON) and issues Letters Dimissory (200 JSON).
+        $this->injectAuth($ord1['user_id'], ['clergy'], ['clergy.ordination.verify', 'governance.diocese.approve']);
+        $queue = $this->withHeaders([
+            'Accept'           => 'application/json',
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->get('diocese/clergy-review/transfers/' . $d1);
+        $queue->assertStatus(200);
+
+        $issue = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue/' . $transferId, [
+            'letters_evidence_reference'  => 'LD-ROUTE-1',
+            'pension_statement_reference' => 'CPG-ROUTE-1',
+            'good_standing_certified'     => '1',
+        ]);
+        $issue->assertStatus(200);
+
+        // Receiving Standing Committee lay member (NO clergy.ordination.verify Shield permission!)
+        // attests acceptance via /attest/{id} and executes transfer atomically!
+        $this->injectAuth($scMember['user_id'], ['member'], []);
+        $attest = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/attest/' . $transferId, [
+            'action'                => 'accept',
+            'meeting_date'          => date('Y-m-d'),
+            'minutes_reference'     => 'SC Minutes 2026-12-08',
+            'evidence_reference'    => 'SC-ACC-1',
+            'prior_refusal_cleared' => '1',
+        ]);
+        $attest->assertStatus(200);
+        $aJson = json_decode((string) $attest->response()->getBody(), true);
+        self::assertTrue((bool) ($aJson['data']['executed'] ?? false));
+        self::assertSame('accepted', $aJson['data']['status_code'] ?? null);
+    }
+
+    private function seedDiocese(string $name): int
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('province')->insert(['name' => 'FProv ' . $this->seq++, 'province_number' => '1', 'created_at' => $now, 'updated_at' => $now]);
+        $provId = (int) $this->db->insertID();
+        $this->created['province'][] = $provId;
+        $this->db->table('diocese')->insert(['province_id' => $provId, 'name' => $name, 'created_at' => $now, 'updated_at' => $now]);
+        $dioceseId = (int) $this->db->insertID();
+        $this->created['diocese'][] = $dioceseId;
+
+        return $dioceseId;
+    }
+
+    /** @return array{user_id: int, person_id: int} */
+    private function seedUser(int $dioceseId, string $slug): array
+    {
+        $n = $this->seq++;
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('users')->insert(['username' => $slug . '.' . $n, 'active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        $userId = (int) $this->db->insertID();
+        $this->created['users'][] = $userId;
+        $this->db->table('person')->insert(['first_name' => 'Feat' . $n, 'last_name' => 'User' . $n, 'created_at' => $now, 'updated_at' => $now]);
+        $personId = (int) $this->db->insertID();
+        $this->created['person'][] = $personId;
+        $this->db->table('user_person')->insert(['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1, 'created_at' => $now]);
+        $this->db->table('profile')->insert([
+            'user_id' => $userId, 'person_id' => $personId, 'diocese_id' => $dioceseId,
+            'first_name' => 'Feat' . $n, 'last_name' => 'User' . $n, 'portal_access' => 'enabled',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $userId, 'type' => 'email_password',
+            'secret' => $slug . '.' . $n . '@example.org', 'secret2' => 'hash',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        return ['user_id' => $userId, 'person_id' => $personId];
+    }
+
+    /** @return array{user_id: int, person_id: int} */
+    private function seedCleric(int $dioceseId, string $orderCode, string $standingCode): array
+    {
+        $u = $this->seedUser($dioceseId, 'feat.cleric');
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $u['person_id'], 'order_code' => $orderCode,
+            'verification_status' => 'verified', 'verified_by_user_id' => 1, 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $u['person_id'], 'diocese_id' => $dioceseId,
+            'status_code' => $standingCode, 'effective_from' => date('Y-m-d', strtotime('-1 year')),
+            'verified_by_user_id' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        return $u;
+    }
+
+    /** @return array{user_id: int, person_id: int} */
+    private function seedOrdinary(int $dioceseId, int $approverId): array
+    {
+        $u = $this->seedUser($dioceseId, 'feat.ordinary');
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $u['person_id'], 'order_code' => 'bishop',
+            'verification_status' => 'verified', 'verified_by_user_id' => $approverId, 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $u['person_id'], 'diocese_id' => $dioceseId,
+            'status_code' => 'licensed', 'effective_from' => date('Y-m-d', strtotime('-1 year')),
+            'verified_by_user_id' => $approverId, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $u['user_id'], 'person_id' => $u['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $dioceseId,
+            'title' => 'Diocesan Bishop', 'role_code' => 'diocesan_bishop',
+            'role_category' => 'clergy', 'clergy_order' => 'bishop',
+            'active' => 1, 'started_at' => date('Y-m-d', strtotime('-1 year')),
+            'approved_by_user_id' => $approverId, 'approved_at' => $now,
+            'approval_evidence_reference' => 'ord-reg', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $posId = (int) $this->db->insertID();
+        foreach (ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop'] as $perm) {
+            $this->db->table('clergy_access_grant')->insert([
+                'user_id' => $u['user_id'], 'permission' => $perm,
+                'scope_type' => 'diocese', 'scope_id' => $dioceseId,
+                'source_position_id' => $posId, 'grant_type' => 'office',
+                'granted_by_user_id' => $approverId, 'starts_at' => $now, 'created_at' => $now,
+            ]);
+        }
+
+        return $u;
+    }
+
+    /**
+     * @param list<string> $groups
+     * @param list<string> $permissions
+     */
+    private function injectAuth(int $userId, array $groups, array $permissions): void
+    {
+        $fakeUser = new class($userId, $groups, $permissions) extends User {
+            /**
+             * @param list<string> $groupsForTest
+             * @param list<string> $permsForTest
+             */
+            public function __construct(
+                private int $idForTest,
+                private array $groupsForTest,
+                private array $permsForTest
+            ) {
+                parent::__construct([
+                    'id'       => $idForTest,
+                    'username' => 'feat.user.' . $idForTest,
+                    'email'    => 'feat.user.' . $idForTest . '@example.org',
+                ]);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                foreach ($permissions as $permission) {
+                    if (! in_array($permission, $this->permsForTest, true)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                foreach ($groups as $g) {
+                    if (in_array($g, $this->groupsForTest, true)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $testUserId)
+            {
+                parent::__construct($config);
+            }
+
+            public function getAuthenticator(): AuthenticatorInterface
+            {
+                return new class($this->fakeUser) implements AuthenticatorInterface {
+                    public function __construct(private User $fakeUser) {}
+
+                    public function attempt(array $credentials): Result
+                    {
+                        return new Result(['success' => false, 'reason' => 'not-used-in-test']);
+                    }
+
+                    public function check(array $credentials): Result
+                    {
+                        return new Result(['success' => false, 'reason' => 'not-used-in-test']);
+                    }
+
+                    public function loggedIn(): bool
+                    {
+                        return true;
+                    }
+
+                    public function login(User $user): void {}
+
+                    public function loginById($userId): void {}
+
+                    public function logout(): void {}
+
+                    public function getUser(): ?User
+                    {
+                        return $this->fakeUser;
+                    }
+
+                    public function forget(?User $user = null): void {}
+
+                    public function getUserId(): ?int
+                    {
+                        return (int) $this->fakeUser->id;
+                    }
+
+                    public function checkAction(User $user, string $type): bool
+                    {
+                        return false;
+                    }
+
+                    public function startLogin(User $user): void {}
+
+                    public function completeLogin(User $user): void {}
+
+                    public function pending(): bool
+                    {
+                        return false;
+                    }
+
+                    public function getPendingMessage(): string
+                    {
+                        return '';
+                    }
+
+                    public function setProvider($provider): void {}
+
+                    public function recordActiveDate(): void {}
+                };
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function user(): ?User
+            {
+                return $this->fakeUser;
+            }
+
+            public function id(): ?int
+            {
+                return $this->testUserId;
+            }
+        };
+
+        Services::injectMock('auth', $auth);
+    }
+}
