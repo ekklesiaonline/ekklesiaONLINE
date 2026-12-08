@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ClergyCanonicalStatusModel;
-use App\Models\ClergyOrdinationModel;
 use CodeIgniter\Database\BaseConnection;
 
 /** Review is restricted to the ordinary or an explicitly delegated reviewer. */
@@ -742,26 +741,99 @@ final class ClergyReviewService
             return null;
         }
 
+        $now = date('Y-m-d H:i:s');
         $payload = [
             'person_id' => $personId, 'order_code' => $order, 'deacon_track' => $track,
             'ordained_on' => $ordainedOn, 'evidence_reference' => trim($evidenceReference),
             'verification_status' => 'verified', 'verified_by_user_id' => $reviewerId,
-            'verified_at' => date('Y-m-d H:i:s'),
+            'verified_at' => $now,
         ];
-        $model = model(ClergyOrdinationModel::class);
-        $pending = $this->db->table('clergy_ordination')
-            ->where('person_id', $personId)
-            ->where('order_code', $order)
-            ->where('verification_status', 'pending')
-            ->orderBy('id', 'ASC')
-            ->get()->getRowArray();
-        if ($pending !== null) {
-            $pendingId = (int) $pending['id'];
-            return $model->update($pendingId, $payload) ? $pendingId : null;
+
+        // Serialize the person/order write boundary. On MySQL the row read is
+        // a locking read; when no row exists yet, the canonical unique key is
+        // the final backstop and turns the losing insert into a conflict.
+        $this->db->transBegin();
+        try {
+            $rows = $this->ordinationRowsForUpdate($personId, $order);
+            $pending = null;
+            foreach ($rows as $row) {
+                if (($row['verification_status'] ?? '') === 'verified') {
+                    $this->db->transRollback();
+                    return null;
+                }
+                if ($pending === null && ($row['verification_status'] ?? '') === 'pending') {
+                    $pending = $row;
+                }
+            }
+
+            if ($pending !== null) {
+                $pendingId = (int) $pending['id'];
+                $this->db->table('clergy_ordination')
+                    ->where('id', $pendingId)
+                    ->where('verification_status', 'pending')
+                    ->update($payload + ['updated_at' => $now]);
+                if ($this->db->affectedRows() !== 1) {
+                    $this->db->transRollback();
+                    return null;
+                }
+                if (! $this->db->transCommit()) {
+                    $this->db->transRollback();
+                    return null;
+                }
+                return $pendingId;
+            }
+
+            // A rejected or otherwise non-pending row is still the canonical
+            // row for this order and must not be overwritten or duplicated.
+            if ($rows !== []) {
+                $this->db->transRollback();
+                return null;
+            }
+
+            $inserted = $this->db->table('clergy_ordination')->insert(
+                $payload + ['created_at' => $now, 'updated_at' => $now]
+            );
+            $id = (int) $this->db->insertID();
+            if (! $inserted || $id <= 0) {
+                $this->db->transRollback();
+                return null;
+            }
+            if (! $this->db->transCommit()) {
+                $this->db->transRollback();
+                return null;
+            }
+            return $id;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            return null;
+        }
+    }
+
+    /**
+     * Read the canonical row boundary for a person/order inside the review
+     * transaction. MySQL uses FOR UPDATE so overlapping reviewers serialize on
+     * an existing pending/verified row before either writer can replace it.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function ordinationRowsForUpdate(int $personId, string $order): array
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            return $this->db->query(
+                'SELECT id, verification_status FROM ' . $this->db->protectIdentifiers('clergy_ordination') . '
+                 WHERE person_id = ? AND order_code = ?
+                 ORDER BY id ASC
+                 FOR UPDATE',
+                [$personId, $order]
+            )->getResultArray();
         }
 
-        $id = $model->insert($payload);
-        return $id !== false ? (int) $id : null;
+        return $this->db->table('clergy_ordination')
+            ->select('id, verification_status')
+            ->where('person_id', $personId)
+            ->where('order_code', $order)
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
     }
 
     public function recordStanding(int $personId, int $dioceseId, string $status, string $from,
