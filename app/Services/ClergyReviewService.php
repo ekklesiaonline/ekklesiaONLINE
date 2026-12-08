@@ -722,7 +722,8 @@ final class ClergyReviewService
         $today = date('Y-m-d');
         if ($this->db->table('parish_affiliation pa')
             ->join('parish c', 'c.id = pa.parish_id', 'inner')
-            ->where('pa.person_id', $personId)->where('c.diocese_id', $dioceseId)
+            ->where('pa.person_id', $personId)->where('pa.deleted_at', null)
+            ->where('c.diocese_id', $dioceseId)
             ->groupStart()->where('pa.end_date', null)->orWhere('pa.end_date >=', $today)->groupEnd()
             ->countAllResults() > 0) {
             return true;
@@ -760,6 +761,7 @@ final class ClergyReviewService
             || $this->missingOrdinationPrerequisite($personId, $order) !== null
             || ! $this->ordinationDateIsAfterRequiredPriorOrder($personId, $order, $ordainedOn)
             || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
+            || ! $this->personInDioceseScope($personId, $dioceseId)
             || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
             || $this->db->table('person')->where('id', $personId)->countAllResults() === 0
             || $this->hasVerifiedOrdination($personId, $order)) {
@@ -928,6 +930,7 @@ final class ClergyReviewService
     {
         if (! in_array($status, ['resident', 'licensed', 'transferred', 'retired', 'suspended', 'inhibited'], true)
             || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
+            || ! $this->personInDioceseScope($personId, $dioceseId)
             || $this->db->table('person')->where('id', $personId)->countAllResults() === 0
             || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
             || ($to !== null && $to < $from)) {
