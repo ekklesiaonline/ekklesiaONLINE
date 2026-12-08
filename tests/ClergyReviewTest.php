@@ -123,9 +123,14 @@ final class ClergyReviewTest extends CIUnitTestCase
 
     public function testPersonWithoutPortalAccountCanHaveDocumentedOrdinationButNoAppGrant(): void
     {
-        [$diocese] = $this->places();
+        [$diocese, $parish] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         $personId = $this->row('person', ['first_name' => 'No', 'last_name' => 'Portal']);
+        // Non-portal people enter through parish people flows, so the
+        // realistic registry presence is a parish affiliation.
+        $this->row('parish_affiliation', [
+            'person_id' => $personId, 'parish_id' => $parish, 'membership_status' => 'member',
+        ]);
         $review = new ClergyReviewService($this->db, $this->authorization());
         // The shared test schema may already hold other grants; the invariant
         // is that documenting ordination + standing alone adds none.
@@ -381,6 +386,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
@@ -409,6 +415,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertSame('deacon', $review->missingOrdinationPrerequisite($person, 'priest'));
@@ -433,6 +440,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $review = new ClergyReviewService($this->db, $this->authorization());
 
         self::assertSame('priest', $review->missingOrdinationPrerequisite($person, 'bishop'));
@@ -488,6 +496,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         [$diocese] = $this->places();
         [$reviewer] = $this->ordinary($diocese);
         [, $person] = $this->account();
+        $this->licensed($person, $diocese);
         $this->row('clergy_ordination', [
             'person_id' => $person,
             'order_code' => 'deacon',
@@ -789,6 +798,63 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertNull($this->db->table('clergy_ordination')
             ->where('person_id', $person)->where('order_code', 'deacon')
             ->get()->getRow('ordained_on'));
+    }
+
+    public function testVerifyOrdinationRejectsPersonOutsideReviewerDiocese(): void
+    {
+        [$diocese] = $this->places();
+        $otherDiocese = $this->row('diocese', [
+            'province_id' => $this->created['province'][0],
+            'name' => 'Other Diocese',
+        ]);
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $otherDiocese);
+        // Every other requirement is satisfied, so only jurisdiction can
+        // stop the verification: the deacon prerequisite already holds.
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => date('Y-m-d', strtotime('-3 years')),
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        // The exact attack from the security review: the victim's pending
+        // expectation is a system-wide canonical row with no diocese column,
+        // so jurisdiction must come from the person's own linkage.
+        $pendingId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'cross-diocese-attempt', $reviewer));
+        $row = $this->db->table('clergy_ordination')->where('id', $pendingId)->get()->getRowArray();
+        self::assertSame('pending', $row['verification_status']);
+        self::assertNull($row['verified_by_user_id']);
+    }
+
+    public function testRecordStandingRejectsPersonOutsideReviewerDiocese(): void
+    {
+        [$diocese] = $this->places();
+        $otherDiocese = $this->row('diocese', [
+            'province_id' => $this->created['province'][0],
+            'name' => 'Other Diocese',
+        ]);
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $otherDiocese);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        // Without this guard the verification scope check is trivially
+        // bypassable: the attacker would manufacture the linkage themselves.
+        self::assertNull($review->recordStanding($person, $diocese, 'licensed',
+            date('Y-m-d'), null, 'cross-diocese-attempt', $reviewer));
+        self::assertSame(0, $this->db->table('clergy_canonical_status')
+            ->where('person_id', $person)->where('diocese_id', $diocese)->countAllResults());
     }
 
     private function authorization(): ClergyAuthorizationService
