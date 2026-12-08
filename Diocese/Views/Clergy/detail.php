@@ -331,7 +331,7 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
             <div class="modal-body">
                 <input type="hidden" name="person_id" value="<?= (int) ($clergy['person_id'] ?? 0) ?>">
                 <div class="row g-2">
-                    <?= $this->include('Diocese\Views\Clergy\_verify_ordination_fields') ?>
+                    <?= view('Diocese\Views\Clergy\_verify_ordination_fields', ['preferredOrdinationOrder' => $preferredOrdinationOrder]) ?>
                 </div>
             </div>
             <div class="modal-footer">
