@@ -79,6 +79,34 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         self::assertNotNull($delegationId);
     }
 
+    public function testBootstrapPromotesPendingBishopExpectationInsteadOfDuplicatingIt(): void
+    {
+        [, $dioceseA] = $this->places();
+        $actor = $this->systemAdmin();
+        [$bishop, $person] = $this->dioceseAdmin($dioceseA);
+        $ordainedOn = date('Y-m-d', strtotime('-12 years'));
+        $officeStartedOn = date('Y-m-d');
+        $this->seedApprovedReview($dioceseA, $bishop, $ordainedOn, $officeStartedOn, $actor);
+        $pendingId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'bishop',
+            'verification_status' => 'pending',
+        ]);
+
+        $positionId = $this->reviewService()->installOrdinary($actor, $dioceseA, $bishop, $ordainedOn,
+            $officeStartedOn, 'diocesan-ordination-register-42');
+
+        self::assertNotNull($positionId);
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'bishop')->countAllResults());
+        $ordination = $this->db->table('clergy_ordination')->where('id', $pendingId)->get()->getRowArray();
+        self::assertSame('verified', $ordination['verification_status']);
+        self::assertSame($ordainedOn, $ordination['ordained_on']);
+        self::assertSame('diocesan-ordination-register-42', $ordination['evidence_reference']);
+        self::assertSame($actor, (int) $ordination['verified_by_user_id']);
+        self::assertNotNull($ordination['verified_at']);
+    }
+
     public function testBootstrapCreatesAndLinksMissingCanonicalPerson(): void
     {
         [, $dioceseA, $dioceseB] = $this->places();

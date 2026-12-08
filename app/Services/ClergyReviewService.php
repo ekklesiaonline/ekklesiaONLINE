@@ -134,18 +134,40 @@ final class ClergyReviewService
                 ->where('order_code', 'bishop')->where('verification_status', 'verified')
                 ->where('verified_at IS NOT NULL', null, false)->countAllResults() > 0;
             if (! $verifiedBishopExists) {
-                if (! $this->db->table('clergy_ordination')->insert([
-                    'person_id' => $personId,
-                    'order_code' => 'bishop',
+                $ordinationPayload = [
                     'ordained_on' => $ordainedOn,
                     'evidence_reference' => $evidenceReference,
                     'verification_status' => 'verified',
                     'verified_by_user_id' => $actorId,
                     'verified_at' => $now,
-                    'created_at' => $now,
                     'updated_at' => $now,
-                ])) {
-                    throw new \RuntimeException('Failed to record ordination');
+                ];
+                $rows = $this->ordinationRowsForUpdate($personId, 'bishop');
+                $pending = null;
+                foreach ($rows as $ordinationRow) {
+                    if (($ordinationRow['verification_status'] ?? '') === 'pending') {
+                        $pending = $ordinationRow;
+                        break;
+                    }
+                }
+                if ($pending !== null) {
+                    $this->db->table('clergy_ordination')
+                        ->where('id', (int) $pending['id'])
+                        ->where('verification_status', 'pending')
+                        ->update($ordinationPayload);
+                    if ($this->db->affectedRows() !== 1) {
+                        throw new \RuntimeException('Failed to promote pending ordination');
+                    }
+                } elseif ($rows === []) {
+                    if (! $this->db->table('clergy_ordination')->insert([
+                        'person_id' => $personId,
+                        'order_code' => 'bishop',
+                        'created_at' => $now,
+                    ] + $ordinationPayload)) {
+                        throw new \RuntimeException('Failed to record ordination');
+                    }
+                } else {
+                    throw new \RuntimeException('Canonical bishop ordination row is not pending');
                 }
             }
 
@@ -820,7 +842,7 @@ final class ClergyReviewService
     {
         if ($this->db->DBDriver === 'MySQLi') {
             return $this->db->query(
-                'SELECT id, verification_status FROM ' . $this->db->protectIdentifiers('clergy_ordination') . '
+                'SELECT id, verification_status FROM ' . $this->db->protectIdentifiers('clergy_ordination', true) . '
                  WHERE person_id = ? AND order_code = ?
                  ORDER BY id ASC
                  FOR UPDATE',

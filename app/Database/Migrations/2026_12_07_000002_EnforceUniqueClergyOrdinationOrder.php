@@ -24,7 +24,7 @@ class EnforceUniqueClergyOrdinationOrder extends Migration
 
         $duplicates = $this->db->query(
             'SELECT person_id, order_code, COUNT(*) AS row_count
-             FROM ' . $this->db->protectIdentifiers('clergy_ordination') . '
+             FROM ' . $this->db->protectIdentifiers('clergy_ordination', true) . '
              GROUP BY person_id, order_code
              HAVING COUNT(*) > 1
              ORDER BY person_id, order_code
