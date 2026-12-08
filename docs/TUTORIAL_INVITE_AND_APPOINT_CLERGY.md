@@ -97,6 +97,8 @@ ekklesiaONLINE creates the user in the `clergy` group with `profile.diocese_id` 
 
 **Completing a legacy missing date:** If an older verified ordination has no `ordained_on` date and therefore blocks the next order, open the cleric's dossier and use **Add missing date** beside that ordination. This authorized action requires a date and evidence reference, preserves the original verification evidence/verifier, checks the strict chronological sequence, stores the completion citation separately on the ordination record, and writes an audit event referencing that record.
 
+**Dismissing a wrong expectation:** If intake selected the wrong expected order (for example `priest` for a vocational deacon), first verify the correct order, then click **Dismiss** beside the wrong expectation in the **Ordinations to Verify** queue. Dismissal is explicit and requires a reason; it permanently removes only the evidence-less pending expectation — verified ordinations are never touched — and the reviewer, reason, order, and person are preserved in the audit log. The order itself is not blocked: a genuine later verification of the same order simply creates a fresh record once its prerequisites are satisfied.
+
 ---
 
 ### Step 4 — Record Canonical Standing (Ordinary or `clergy.ordination.verify` Delegate)

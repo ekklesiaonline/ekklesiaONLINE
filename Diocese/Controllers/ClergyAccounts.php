@@ -364,6 +364,7 @@ class ClergyAccounts extends BaseController
                         'person_id'  => (int) $row['person_id'],
                         'name'       => trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? '')),
                         'order_code' => $ordination['order_code'] ?? null,
+                        'verification_status' => $ordination['verification_status'] ?? null,
                     ];
                 }
             }

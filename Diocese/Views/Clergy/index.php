@@ -194,6 +194,14 @@ $queueName = static function (array $row): string {
                                         data-order-code="<?= esc($ord['order_code'] ?? '') ?>"
                                         data-modal="verifyOrdinationModal" data-name="<?= esc($ord['name']) ?>"
                                         ><?= lang('Clergy.actionVerify') ?></button>
+                                    <?php if (($ord['verification_status'] ?? '') === 'pending' && $queueOrderCode !== ''): ?>
+                                        <button type="button" class="btn btn-outline-danger btn-sm queue-action"
+                                            data-url="<?= base_url('diocese/clergy-review/ordination/' . $dioceseId . '/dismiss-expectation') ?>"
+                                            data-person-id="<?= (int) $ord['person_id'] ?>"
+                                            data-order-code="<?= esc($queueOrderCode) ?>"
+                                            data-modal="dismissExpectationModal" data-name="<?= esc($ord['name'] . ' — ' . lang('Clergy.order.' . $queueOrderCode)) ?>"
+                                            ><?= lang('Clergy.actionDismiss') ?></button>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -489,6 +497,25 @@ $queueName = static function (array $row): string {
     </form></div>
 </div>
 
+<!-- Dismiss ordination expectation -->
+<div class="modal fade" id="dismissExpectationModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog"><form class="modal-content queue-form" method="post" data-allow-repeat-submit="true">
+        <div class="modal-header"><h5 class="modal-title"><?= lang('Clergy.modalDismissExpectationTitle') ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+            <p class="queue-subject small text-muted mb-2"></p>
+            <input type="hidden" name="person_id" value="">
+            <input type="hidden" name="order_code" value="">
+            <p class="small text-muted"><?= lang('Clergy.dismissExpectationHelp') ?></p>
+            <label class="form-label"><?= lang('Clergy.fieldDismissalReason') ?> <span class="text-danger">*</span></label>
+            <input type="text" class="form-control form-control-sm" name="reason" maxlength="255" required>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+            <button type="submit" class="btn btn-danger"><?= lang('Clergy.actionDismiss') ?></button>
+        </div>
+    </form></div>
+</div>
+
 <!-- Issue delegation -->
 <div class="modal fade" id="delegationIssueModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog"><form class="modal-content queue-form" method="post" data-allow-repeat-submit="true" action="<?= base_url('diocese/clergy-review/delegation/' . $dioceseId) ?>">
@@ -583,6 +610,10 @@ $queueName = static function (array $row): string {
                 if (order) order.hidden = decision !== 'approved';
             }
             if (btn.dataset.personId) form.querySelector('input[name="person_id"]').value = btn.dataset.personId;
+            const orderHidden = form.querySelector('input[type="hidden"][name="order_code"]');
+            if (orderHidden) orderHidden.value = btn.dataset.orderCode || '';
+            const dismissalReason = form.querySelector('input[name="reason"]');
+            if (dismissalReason) dismissalReason.value = '';
             if (form.classList.contains('ordination-verification-form')) {
                 form.querySelectorAll('input[name="order_code"]').forEach(function (input) {
                     input.checked = input.value === (btn.dataset.orderCode || '');

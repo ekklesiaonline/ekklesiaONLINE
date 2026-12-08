@@ -224,6 +224,51 @@ class ClergyReview extends BaseController
         return $this->jsonResponse(['success' => true, 'message' => 'Ordination date completed.', 'data' => ['id' => $id]]);
     }
 
+    /**
+     * Dismiss an evidence-less pending ordination expectation, e.g. when
+     * intake staged the wrong order. Never automatic: the reviewer verifies
+     * the correct order first, then explicitly clears the wrong expectation.
+     */
+    public function dismissOrdinationExpectation(int $dioceseId): ResponseInterface
+    {
+        if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {
+            return $this->jsonResponse($this->apiErrorPayload('Forbidden', 403, 'SCOPE_FORBIDDEN'), 403);
+        }
+        if (! $this->validate([
+            'person_id' => 'required|is_natural_no_zero|is_not_unique[person.id]',
+            'order_code' => 'required|in_list[deacon,priest,bishop]',
+            'reason' => 'required|max_length[255]',
+        ])) {
+            return $this->jsonResponse($this->apiErrorPayload('Invalid expectation dismissal.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
+        }
+
+        $order = (string) $this->request->getPost('order_code');
+        $id = (new ClergyReviewService())->dismissOrdinationExpectation(
+            (int) $this->request->getPost('person_id'),
+            $dioceseId,
+            $order,
+            (string) $this->request->getPost('reason'),
+            (int) auth()->id()
+        );
+        if ($id === null) {
+            return $this->jsonResponse($this->apiErrorPayload('No evidence-less pending expectation can be dismissed for this order.', 409, 'ORDINATION_EXPECTATION_CONFLICT'), 409);
+        }
+        // Keys containing 'reference' are redacted by the audit sanitizer, so
+        // the dismissal reason rides in meta under a non-redacted key.
+        $this->audit()->log('clergy.ordination.dismiss_expectation', [
+            'entity_type' => 'clergy_ordination',
+            'entity_id' => $id,
+            'meta' => [
+                'diocese_id' => $dioceseId,
+                'person_id' => (int) $this->request->getPost('person_id'),
+                'order_code' => $order,
+                'dismissal_reason' => (string) $this->request->getPost('reason'),
+            ],
+        ]);
+
+        return $this->jsonResponse(['success' => true, 'message' => 'Ordination expectation dismissed.', 'data' => ['id' => $id]]);
+    }
+
     public function standing(int $dioceseId): ResponseInterface
     {
         if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {

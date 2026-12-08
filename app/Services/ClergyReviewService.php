@@ -832,6 +832,69 @@ final class ClergyReviewService
     }
 
     /**
+     * Dismiss an evidence-less pending ordination expectation explicitly, for
+     * example when intake staged the wrong order and the reviewer verified the
+     * correct one. The pending row carries no verification evidence by
+     * construction, so it is deleted rather than transitioned: a terminal
+     * 'rejected' state would permanently block genuine later verification of
+     * the same order through the canonical (person_id, order_code) unique key.
+     * The caller is responsible for writing the audit record preserving the
+     * dismissal provenance (reviewer, reason, order, person).
+     */
+    public function dismissOrdinationExpectation(int $personId, int $dioceseId, string $order,
+        string $reason, int $reviewerId): ?int
+    {
+        $reason = trim($reason);
+        if (! in_array($order, ['deacon', 'priest', 'bishop'], true)
+            || $reason === '' || mb_strlen($reason, 'UTF-8') > 255
+            || ! $this->canReview($reviewerId, $personId, $dioceseId, 'clergy.ordination.verify')
+            || ! $this->personInDioceseScope($personId, $dioceseId)
+            || $this->db->table('person')->where('id', $personId)->countAllResults() === 0) {
+            return null;
+        }
+
+        $this->db->transBegin();
+        try {
+            $rows = $this->ordinationRowsForUpdate($personId, $order);
+            $pending = null;
+            foreach ($rows as $row) {
+                if (($row['verification_status'] ?? '') === 'pending') {
+                    $pending = $row;
+                    break;
+                }
+            }
+            // Refuse to touch a row carrying anything resembling evidence;
+            // pending rows are evidence-less by construction, so such a row
+            // is anomalous and needs manual review instead of deletion.
+            if ($pending === null
+                || trim((string) ($pending['evidence_reference'] ?? '')) !== ''
+                || ($pending['verified_at'] ?? null) !== null
+                || ($pending['ordained_on'] ?? null) !== null) {
+                $this->db->transRollback();
+                return null;
+            }
+
+            $pendingId = (int) $pending['id'];
+            $this->db->table('clergy_ordination')
+                ->where('id', $pendingId)
+                ->where('verification_status', 'pending')
+                ->delete();
+            if ($this->db->affectedRows() !== 1) {
+                $this->db->transRollback();
+                return null;
+            }
+            if (! $this->db->transCommit()) {
+                $this->db->transRollback();
+                return null;
+            }
+            return $pendingId;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            return null;
+        }
+    }
+
+    /**
      * Read the canonical row boundary for a person/order inside the review
      * transaction. MySQL uses FOR UPDATE so overlapping reviewers serialize on
      * an existing pending/verified row before either writer can replace it.
@@ -842,7 +905,7 @@ final class ClergyReviewService
     {
         if ($this->db->DBDriver === 'MySQLi') {
             return $this->db->query(
-                'SELECT id, verification_status FROM ' . $this->db->protectIdentifiers('clergy_ordination', true) . '
+                'SELECT id, verification_status, evidence_reference, verified_at, ordained_on FROM ' . $this->db->protectIdentifiers('clergy_ordination', true) . '
                  WHERE person_id = ? AND order_code = ?
                  ORDER BY id ASC
                  FOR UPDATE',
@@ -851,7 +914,7 @@ final class ClergyReviewService
         }
 
         return $this->db->table('clergy_ordination')
-            ->select('id, verification_status')
+            ->select('id, verification_status, evidence_reference, verified_at, ordained_on')
             ->where('person_id', $personId)
             ->where('order_code', $order)
             ->orderBy('id', 'ASC')

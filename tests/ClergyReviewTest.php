@@ -518,6 +518,149 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertNotNull($row['verified_at']);
     }
 
+    public function testDismissOrdinationExpectationRemovesPendingRowAndAllowsFreshVerification(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $diocese);
+        $pendingId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertSame($pendingId, $review->dismissOrdinationExpectation(
+            $person, $diocese, 'priest', 'intake staged the wrong order', $reviewer
+        ));
+        self::assertSame(0, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'priest')->countAllResults());
+        // A second dismissal finds nothing to remove.
+        self::assertNull($review->dismissOrdinationExpectation(
+            $person, $diocese, 'priest', 'repeat attempt', $reviewer
+        ));
+
+        // The order itself is not blocked: a genuine later verification
+        // inserts a fresh canonical row once prerequisites are satisfied.
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'deacon', 'transitional',
+            date('Y-m-d', strtotime('-3 years')), 'diaconal-ordination-register', $reviewer));
+        $freshId = $review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'priestly-ordination-register', $reviewer);
+        self::assertNotNull($freshId);
+        self::assertNotSame($pendingId, $freshId);
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'priest')
+            ->where('verification_status', 'verified')->countAllResults());
+    }
+
+    public function testDismissOrdinationExpectationRefusesVerifiedRowsAndInvalidInput(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $diocese);
+        $verifiedId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => date('Y-m-d', strtotime('-3 years')),
+            'evidence_reference' => 'original-register-citation',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        // Verified ordinations are never dismissible.
+        self::assertNull($review->dismissOrdinationExpectation(
+            $person, $diocese, 'deacon', 'attempted dismissal of verified order', $reviewer
+        ));
+        self::assertSame(1, $this->db->table('clergy_ordination')->where('id', $verifiedId)->countAllResults());
+
+        // Reason, order validity, and reviewer authority are all mandatory.
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'priest', '', $reviewer));
+        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'priest', '   ', $reviewer));
+        self::assertNull($review->dismissOrdinationExpectation($person, $diocese, 'cardinal', 'wrong order', $reviewer));
+        [$outsiderUser] = $this->account();
+        self::assertNull($review->dismissOrdinationExpectation(
+            $person, $diocese, 'priest', 'unprivileged attempt', $outsiderUser
+        ));
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'priest')
+            ->where('verification_status', 'pending')->countAllResults());
+    }
+
+    public function testDismissOrdinationExpectationRefusesPendingRowCarryingEvidence(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $diocese);
+        $anomalousId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+            'evidence_reference' => 'anomalous-imported-citation',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->dismissOrdinationExpectation(
+            $person, $diocese, 'priest', 'trying to clear the queue', $reviewer
+        ));
+        $row = $this->db->table('clergy_ordination')->where('id', $anomalousId)->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertSame('anomalous-imported-citation', $row['evidence_reference']);
+    }
+
+    public function testDismissOrdinationExpectationRejectsPersonOutsideReviewerDiocese(): void
+    {
+        [$diocese] = $this->places();
+        $otherDiocese = $this->row('diocese', [
+            'province_id' => $this->created['province'][0],
+            'name' => 'Other Diocese',
+        ]);
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $this->licensed($person, $otherDiocese);
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->dismissOrdinationExpectation(
+            $person, $diocese, 'priest', 'cross-diocese attempt', $reviewer
+        ));
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'priest')
+            ->where('verification_status', 'pending')->countAllResults());
+    }
+
+    public function testDismissOrdinationExpectationCannotBeSelfReviewed(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer, $reviewerPerson] = $this->ordinary($diocese);
+        $this->row('clergy_ordination', [
+            'person_id' => $reviewerPerson,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->dismissOrdinationExpectation(
+            $reviewerPerson, $diocese, 'priest', 'self-dismissal attempt', $reviewer
+        ));
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $reviewerPerson)->where('order_code', 'priest')
+            ->where('verification_status', 'pending')->countAllResults());
+    }
+
     public function testCompleteOrdinationDateFillsMissingDateWithoutReplacingEvidence(): void
     {
         [$diocese] = $this->places();
