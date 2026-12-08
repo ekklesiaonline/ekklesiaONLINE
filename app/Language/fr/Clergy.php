@@ -147,6 +147,10 @@ return [
     'completeOrdinationDateHelp' => 'Utilisez ceci uniquement pour compléter une ordination déjà vérifiée dont la date manque. La preuve et le vérificateur d’origine sont conservés; cette référence de preuve est conservée séparément comme citation de la date complétée.',
     'ordinationDateCompleted' => 'Date d’ordination complétée.',
     'ordinationDateCompletionFailed' => 'Impossible de compléter la date d’ordination.',
+    'actionDismiss' => 'Écarter',
+    'modalDismissExpectationTitle' => 'Écarter l’Attente d’Ordination',
+    'fieldDismissalReason' => 'Motif',
+    'dismissExpectationHelp' => 'Utilisez ceci uniquement lorsque l’ordre attendu enregistré à l’invitation est erroné, par exemple après avoir vérifié le bon ordre. Écarter supprime définitivement l’attente sans preuve; cela ne touche jamais les ordinations vérifiées, et l’action est consignée dans le journal d’audit.',
     'modalDelegationIssueTitle' => 'Émettre une Délégation',
     'modalConfirmTitle' => 'Confirmer l\'Action',
     'confirmRevokeOffice' => 'Révoquer cette fonction ? Le titulaire perd ses permissions déléguées.',
@@ -171,6 +175,8 @@ return [
     'reason.invalid_order' => 'Ordre invalide',
     'reason.not_in_diocese' => 'Hors de ce diocèse',
     'reason.duplicate' => 'Doublon',
+    'reason.wrong_order' => 'Ordre erroné enregistré à la saisie',
+    'reason.entered_in_error' => 'Saisi par erreur',
 
     // Detail dossier
     'detailOfficeHistory' => 'Historique des Fonctions',

@@ -224,6 +224,59 @@ class ClergyReview extends BaseController
         return $this->jsonResponse(['success' => true, 'message' => 'Ordination date completed.', 'data' => ['id' => $id]]);
     }
 
+    /**
+     * Dismiss an evidence-less pending ordination expectation, e.g. when
+     * intake staged the wrong order. Never automatic: the reviewer verifies
+     * the correct order first, then explicitly clears the wrong expectation.
+     */
+    public function dismissOrdinationExpectation(int $dioceseId): ResponseInterface
+    {
+        if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {
+            return $this->jsonResponse($this->apiErrorPayload('Forbidden', 403, 'SCOPE_FORBIDDEN'), 403);
+        }
+        if (! $this->validate([
+            'person_id' => 'required|is_natural_no_zero|is_not_unique[person.id]',
+            'order_code' => 'required|in_list[deacon,priest,bishop]',
+            'reason_code' => 'required|in_list[' . implode(',', ClergyReviewService::EXPECTATION_DISMISSAL_REASONS) . ']',
+        ])) {
+            return $this->jsonResponse($this->apiErrorPayload('Invalid expectation dismissal.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
+        }
+
+        $order = (string) $this->request->getPost('order_code');
+        $personId = (int) $this->request->getPost('person_id');
+        $reasonCode = (string) $this->request->getPost('reason_code');
+        $id = (new ClergyReviewService())->dismissOrdinationExpectation(
+            $personId,
+            $dioceseId,
+            $order,
+            $reasonCode,
+            (int) auth()->id()
+        );
+        if ($id === null) {
+            return $this->jsonResponse($this->apiErrorPayload('No evidence-less pending expectation can be dismissed for this order.', 409, 'ORDINATION_EXPECTATION_CONFLICT'), 409);
+        }
+        // The dismissed row no longer exists, so the database audit entry
+        // must itself carry what was dismissed: the person, order, and scope
+        // ride in old_values and the allowlisted reason code in new_values.
+        // Free-form notes never enter application or audit logs.
+        $this->audit()->log('clergy.ordination.dismiss_expectation', [
+            'entity_type' => 'clergy_ordination',
+            'entity_id' => $id,
+            'old_values' => [
+                'person_id' => $personId,
+                'order_code' => $order,
+                'verification_status' => 'pending',
+                'diocese_id' => $dioceseId,
+            ],
+            'new_values' => [
+                'dismissed' => true,
+                'reason_code' => $reasonCode,
+            ],
+        ]);
+
+        return $this->jsonResponse(['success' => true, 'message' => 'Ordination expectation dismissed.', 'data' => ['id' => $id]]);
+    }
+
     public function standing(int $dioceseId): ResponseInterface
     {
         if (! $this->authorized('clergy.ordination.verify', $dioceseId)) {

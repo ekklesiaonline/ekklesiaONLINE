@@ -151,6 +151,10 @@ return [
     'completeOrdinationDateHelp' => 'Use this only to complete a previously verified ordination whose date is missing. The original verification evidence and verifier are preserved; this evidence reference is stored separately as the date-completion citation.',
     'ordinationDateCompleted' => 'Ordination date completed.',
     'ordinationDateCompletionFailed' => 'Unable to complete the ordination date.',
+    'actionDismiss' => 'Dismiss',
+    'modalDismissExpectationTitle' => 'Dismiss Ordination Expectation',
+    'fieldDismissalReason' => 'Reason',
+    'dismissExpectationHelp' => 'Use this only when the expected order staged at invitation is wrong, for example after verifying the correct order instead. Dismissing permanently removes the evidence-less expectation; it never touches verified ordinations, and the dismissal is recorded in the audit log.',
     'modalDelegationIssueTitle' => 'Issue Delegation',
     'modalConfirmTitle' => 'Confirm Action',
     'confirmRevokeOffice' => 'Revoke this office? The holder loses its delegated permissions.',
@@ -175,6 +179,8 @@ return [
     'reason.invalid_order' => 'Invalid order',
     'reason.not_in_diocese' => 'Not in this diocese',
     'reason.duplicate' => 'Duplicate',
+    'reason.wrong_order' => 'Wrong order staged at intake',
+    'reason.entered_in_error' => 'Entered in error',
 
     // Detail dossier
     'detailOfficeHistory' => 'Office History',
