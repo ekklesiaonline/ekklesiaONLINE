@@ -722,7 +722,8 @@ final class ClergyReviewService
         $today = date('Y-m-d');
         if ($this->db->table('parish_affiliation pa')
             ->join('parish c', 'c.id = pa.parish_id', 'inner')
-            ->where('pa.person_id', $personId)->where('c.diocese_id', $dioceseId)
+            ->where('pa.person_id', $personId)->where('pa.deleted_at', null)
+            ->where('c.diocese_id', $dioceseId)
             ->groupStart()->where('pa.end_date', null)->orWhere('pa.end_date >=', $today)->groupEnd()
             ->countAllResults() > 0) {
             return true;

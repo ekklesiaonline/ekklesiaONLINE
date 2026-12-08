@@ -837,6 +837,46 @@ final class ClergyReviewTest extends CIUnitTestCase
         self::assertNull($row['verified_by_user_id']);
     }
 
+    public function testVerifyOrdinationRejectsSoftDeletedAffiliationLinkage(): void
+    {
+        [$diocese, $parish] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        // The person's only tie to the diocese is an affiliation that was
+        // soft-deleted (replaceSecondaryAffiliationsForUser sets deleted_at
+        // without closing the date window), so jurisdiction ended with it.
+        $this->row('parish_affiliation', [
+            'person_id' => $person, 'parish_id' => $parish, 'membership_status' => 'member',
+            'deleted_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+        $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'ordained_on' => date('Y-m-d', strtotime('-3 years')),
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $pendingId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'priest',
+            'verification_status' => 'pending',
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'stale-linkage-attempt', $reviewer));
+        self::assertSame('pending', $this->db->table('clergy_ordination')
+            ->where('id', $pendingId)->get()->getRow('verification_status'));
+
+        // A live affiliation in the same parish is genuine linkage and passes.
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $person)->where('parish_id', $parish)
+            ->update(['deleted_at' => null]);
+        self::assertNotNull($review->verifyOrdination($person, $diocese, 'priest', null,
+            date('Y-m-d', strtotime('-1 year')), 'restored-linkage', $reviewer));
+    }
+
     public function testRecordStandingRejectsPersonOutsideReviewerDiocese(): void
     {
         [$diocese] = $this->places();
