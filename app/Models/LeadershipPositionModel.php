@@ -35,6 +35,8 @@ class LeadershipPositionModel extends Model
         'approved_at',
         'approval_evidence_reference',
         'revoked_at',
+        'member_class',
+        'election_evidence_reference',
     ];
 
     protected array $casts = [

@@ -36,6 +36,7 @@ after sign-off; verify the first run of each job in its log.
 00 2 * * *   cd /path/to/ekklesiaONLINE && sh build/backup_database.sh >> writable/logs/backup-cron.log 2>&1
 00 3 * * *   cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark finance:sync-journal-history >> writable/logs/finance_journal_sync_cron.log 2>&1
 10 3 * * *   cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark pledge:sync-fulfillment >> writable/logs/pledge_sync_cron.log 2>&1
+20 3 * * *   PHP_BIN=/opt/cpanel/ea-php85/root/usr/bin/php bash /path/to/ekklesiaONLINE/build/clergy_expire_transfers_cron.sh
 
 # ── Sunday evening (after services, before standing:refresh) ──
 30 21 * * 0  cd /path/to/ekklesiaONLINE && PHP_BIN=/opt/cpanel/ea-php85/root/usr/bin/php bash build/cron_sync_sunday_service_metrics.sh >> writable/logs/sunday_service_metrics_cron.log 2>&1
@@ -66,6 +67,7 @@ after sign-off; verify the first run of each job in its log.
 | Event publishing | `events:publish-due` | Every 15 min | `publish_at` is datetime; ≤15 min publish delay for scheduled announcements | `events_publish_cron.log` |
 | SMS queue | `sms:process` | Every 30 min | Drains `sms_queue`; cheap poll covering SMS enqueued by any feature | `sms_process_cron.log` |
 | Clergy grant reconcile | `clergy:reconcile-grants --apply` (wrapper) | Hourly at :15 | Documented hourly-or-daily in `ORDINARY_AUTHORIZATION.md`; keeps revoked/expired grants from conferring permissions | `clergy_reconcile_grants_cron.log` |
+| Clergy transfer expiry | `clergy:expire-transfers --apply` (wrapper) | Daily 03:20 | Voids unpresented Letters Dimissory past their 6-month canonical validity window (`received_on IS NULL AND valid_until < today`, Canons III.9.4.c / III.7.6.b.3) and sends canonical notice | `clergy_expire_transfers_cron.log` |
 | Encryption audit | `encryption:audit --email` | Daily 06:15 | D3 gate #10 (T3): scheduled mode resumes from `writable/logs/encryption_audit.state` so consecutive runs tile the timeline with no gaps/duplicates; scans for decrypt failures (S1 MONITOR + S2 legacy), emails ops digest on findings; recipient via `--to`, `security.alertEmail` env, or `security.alert_email` system setting. Manual rolling queries: `encryption:audit --days N` | `encryption_audit_cron.log` |
 
 **Owner:** the cPanel/SSH service account that owns the deployed files

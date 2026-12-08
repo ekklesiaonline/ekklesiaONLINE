@@ -47,6 +47,10 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
     $routes->post('me/pledge', '\\MemberPortal\\Controllers\\MyDashboard::submitPledge');
     $routes->get('me/statement', '\\MemberPortal\\Controllers\\MyDashboard::statement');
     $routes->get('me/receipt/(:num)', '\\MemberPortal\\Controllers\\MyDashboard::receipt/$1');
+    $routes->get('me/clergy-transfer', '\\MemberPortal\\Controllers\\ClergyTransfer::index');
+    $routes->get('me/clergy-transfer/parishes/(:num)', '\\MemberPortal\\Controllers\\ClergyTransfer::parishesForDiocese/$1');
+    $routes->post('me/clergy-transfer/store', '\\MemberPortal\\Controllers\\ClergyTransfer::store');
+    $routes->post('me/clergy-transfer/withdraw/(:num)', '\\MemberPortal\\Controllers\\ClergyTransfer::withdraw/$1');
     $routes->get('admin/audit-logs', '\\MemberPortal\\Controllers\\AuditLogs::index');
     $routes->get('admin/audit-logs/export-csv', '\\MemberPortal\\Controllers\\AuditLogExports::exportCsv');
     $routes->get('admin/audit-logs/export-json', '\\MemberPortal\\Controllers\\AuditLogExports::exportJson');

@@ -282,6 +282,51 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                 <?php endif; ?>
             </div>
         </div>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="card-subtitle mb-0 text-muted"><?= lang('Clergy.transfersTitle') ?></h6>
+                    <a href="<?= base_url('diocese/clergy-review/transfers/' . (int) $dioceseId) ?>" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-envelope-paper me-1" aria-hidden="true"></i><?= lang('Clergy.navClergyTransfers') ?>
+                    </a>
+                </div>
+                <?php if (!empty($transfers)): ?>
+                    <ul class="list-group list-group-flush">
+                        <?php foreach ($transfers as $tr): ?>
+                            <?php
+                            $trStatus = (string) ($tr['status_code'] ?? 'requested');
+                            $trColor = match ($trStatus) {
+                                'requested' => 'info',
+                                'issued'    => 'primary',
+                                'on_hold'   => 'warning',
+                                'accepted'  => 'success',
+                                'declined', 'refused', 'void' => 'danger',
+                                default     => 'secondary',
+                            };
+                            ?>
+                            <li class="list-group-item px-0">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span class="small">
+                                        <?= esc($tr['from_diocese_name'] ?? ('#' . (int) $tr['from_diocese_id'])) ?>
+                                        <i class="bi bi-arrow-right mx-1" aria-hidden="true"></i>
+                                        <?= esc($tr['to_diocese_name'] ?? ('#' . (int) $tr['to_diocese_id'])) ?>
+                                    </span>
+                                    <span class="badge border border-<?= $trColor ?> text-<?= $trColor ?> fw-normal">
+                                        <?= esc(lang('Clergy.transferStatus.' . $trStatus)) ?>
+                                    </span>
+                                </div>
+                                <small class="text-muted d-block">
+                                    <?= esc((string) ($tr['accepted_on'] ?? $tr['issued_on'] ?? substr((string) ($tr['created_at'] ?? ''), 0, 10))) ?>
+                                </small>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php else: ?>
+                    <p class="text-muted mb-0 small"><?= lang('Clergy.transfersEmpty') ?></p>
+                <?php endif; ?>
+            </div>
+        </div>
     </div>
 </div>
 

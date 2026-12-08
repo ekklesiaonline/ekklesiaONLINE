@@ -1,0 +1,1864 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\ClergyTransferModel;
+use CodeIgniter\Database\BaseConnection;
+
+/**
+ * Inter-Diocese Clergy Transfer Workflow (Letters Dimissory).
+ *
+ * Canonical alignment (2024 Episcopal Church Constitution & Canons):
+ * - Priests: Canon III.9.4 (a)–(f)
+ * - Deacons: Canon III.7.6.b (1)–(4)
+ * - Vacant see / Standing Committee: Constitution Art. IV, Canons I.12 & III.5.2.a
+ *
+ * State machine:
+ *   requested -> issued -> accepted
+ *   requested -> refused | withdrawn
+ *   issued    -> on_hold -> issued | declined | withdrawn
+ *   issued    -> declined | withdrawn | void
+ *
+ * Exclusions (v1):
+ * - Bishops (including resigned bishops under Canon III.12.10.i–j) are excluded.
+ * - Canon III.12.4.c temporary absence delegation (6+ months) is out of scope.
+ */
+final class ClergyTransferService
+{
+    public const REFUSE_REASONS = [
+        'not_in_good_standing',
+        'not_canonically_resident',
+        'discipline_pending',
+        'other',
+    ];
+
+    public const DECLINE_REASONS = [
+        'credible_information',
+        'letters_void',
+        'prior_refusal_unconsented',
+        'other_canonical',
+        'no_ministry_need',
+    ];
+
+    public const ELEVATED_GROUPS = [
+        'systemadmin',
+        'provinceadmin',
+        'dioceseadmin',
+    ];
+
+    public const EPISCOPAL_OFFICES = [
+        'diocesan_bishop',
+        'coadjutor_bishop',
+        'suffragan_bishop',
+        'assisting_bishop',
+    ];
+
+    private BaseConnection $db;
+    private ClergyAuthorizationService $authorization;
+    private EcclesiasticalAuthorityService $authority;
+    private StandingCommitteeService $committee;
+    private ClergyReviewService $review;
+    /** @var callable(string, array<string, mixed>, array<string, mixed>): void|null */
+    private $notificationCallback;
+
+    private ?string $lastErrorCode = null;
+    private ?string $lastErrorMessage = null;
+    /** @var list<int> */
+    private array $lastEndedPositionIds = [];
+    /** @var list<int> */
+    private array $lastAffectedParishIds = [];
+
+    public function __construct(
+        ?BaseConnection $db = null,
+        ?ClergyAuthorizationService $authorization = null,
+        ?EcclesiasticalAuthorityService $authority = null,
+        ?StandingCommitteeService $committee = null,
+        ?ClergyReviewService $review = null,
+        ?callable $notificationCallback = null
+    ) {
+        $this->db = $db ?? db_connect();
+        $this->authorization = $authorization ?? new ClergyAuthorizationService($this->db);
+        $this->committee = $committee ?? new StandingCommitteeService($this->db);
+        $this->authority = $authority ?? new EcclesiasticalAuthorityService($this->db, $this->authorization, $this->committee);
+        $this->review = $review ?? new ClergyReviewService($this->db, $this->authorization);
+        $this->notificationCallback = $notificationCallback;
+    }
+
+    public function lastErrorCode(): ?string
+    {
+        return $this->lastErrorCode;
+    }
+
+    public function lastErrorMessage(): ?string
+    {
+        return $this->lastErrorMessage;
+    }
+
+    /** @return list<int> */
+    public function lastEndedPositionIds(): array
+    {
+        return $this->lastEndedPositionIds;
+    }
+
+    /** @return list<int> */
+    public function lastAffectedParishIds(): array
+    {
+        return $this->lastAffectedParishIds;
+    }
+
+    /**
+     * Evaluate the cleric's canonical eligibility for Letters Dimissory.
+     *
+     * @return array{
+     *   eligible: bool,
+     *   code: ?string,
+     *   message: ?string,
+     *   person_id: int,
+     *   user_id: int,
+     *   order_code: ?string,
+     *   from_diocese_id: ?int,
+     *   is_retired: bool,
+     *   residence_status: ?string,
+     *   open_transfer_id: ?int
+     * }
+     */
+    public function resolveEligibility(int $userId, ?int $expectedFromDioceseId = null, bool $requireNoOpenTransfer = false): array
+    {
+        $base = [
+            'eligible'         => false,
+            'code'             => null,
+            'message'          => null,
+            'person_id'        => 0,
+            'user_id'          => $userId,
+            'order_code'       => null,
+            'from_diocese_id'  => null,
+            'is_retired'       => false,
+            'residence_status' => null,
+            'open_transfer_id' => null,
+        ];
+
+        if ($userId <= 0 || ! $this->committee->activeAccount($userId)) {
+            return array_merge($base, ['code' => 'PORTAL_ACCOUNT_REQUIRED', 'message' => 'An active portal account is required for canonical transfers.']);
+        }
+
+        $personId = $this->committee->personForUser($userId);
+        if ($personId <= 0) {
+            return array_merge($base, ['code' => 'PERSON_IDENTITY_MISSING', 'message' => 'No unambiguous canonical person record is linked to this account.']);
+        }
+        $base['person_id'] = $personId;
+
+        if ($this->holdsElevatedAdminGroup($userId)) {
+            return array_merge($base, ['code' => 'ELEVATED_ADMIN_BLOCKED', 'message' => 'Elevated administrative roles must be removed before transferring between dioceses.']);
+        }
+
+        // Bishops (including resigned bishops) are excluded in v1.
+        if ($this->hasVerifiedOrder($personId, 'bishop') || $this->hasActiveEpiscopalOffice($personId, $userId)) {
+            return array_merge($base, ['code' => 'BISHOP_EXCLUDED', 'message' => 'Bishops and active episcopal officeholders cannot transfer through this workflow.']);
+        }
+
+        $orderCode = null;
+        if ($this->hasVerifiedOrder($personId, 'priest')) {
+            $orderCode = 'priest';
+        } elseif ($this->hasVerifiedOrder($personId, 'deacon')) {
+            $orderCode = 'deacon';
+        }
+
+        if ($orderCode === null) {
+            return array_merge($base, ['code' => 'UNVERIFIED_ORDER', 'message' => 'A verified priest or deacon ordination record is required.']);
+        }
+        $base['order_code'] = $orderCode;
+
+        if ($this->authorization->hasSystemWideSuspension($personId)) {
+            return array_merge($base, ['code' => 'DISQUALIFYING_STANDING', 'message' => 'Cleric has an active suspension or inhibition and is not in good standing.']);
+        }
+
+        $residence = $this->resolveCanonicalResidence($personId);
+        if (! $residence['ok']) {
+            return array_merge($base, ['code' => $residence['code'], 'message' => $residence['message']]);
+        }
+
+        $fromDioceseId = (int) $residence['diocese_id'];
+        $base['from_diocese_id'] = $fromDioceseId;
+        $base['is_retired'] = (bool) $residence['is_retired'];
+        $base['residence_status'] = (string) $residence['status_code'];
+
+        if ($expectedFromDioceseId !== null && $fromDioceseId !== $expectedFromDioceseId) {
+            return array_merge($base, ['code' => 'RESIDENCE_CHANGED', 'message' => 'Canonical residence no longer matches the sending diocese of this transfer.']);
+        }
+
+        $open = $this->findOpenTransferForPerson($personId);
+        if ($open !== null) {
+            $base['open_transfer_id'] = (int) $open['id'];
+            if ($requireNoOpenTransfer) {
+                return array_merge($base, ['code' => 'OPEN_TRANSFER_EXISTS', 'message' => 'An open clergy transfer request already exists for this person.']);
+            }
+        }
+
+        $base['eligible'] = true;
+
+        return $base;
+    }
+
+    /**
+     * Any suspended or inhibited standing windows overlapping the last 3 years,
+     * surfaced at issuance to inform the Canon III.9.4.a / III.7.6.b.1 certification.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function recentDisciplinaryHistory(int $personId, ?string $asOf = null): array
+    {
+        if ($personId <= 0 || ! $this->db->tableExists('clergy_canonical_status')) {
+            return [];
+        }
+
+        $date = $asOf !== null && $this->isValidDate($asOf) ? $asOf : date('Y-m-d');
+        $threeYearsAgo = (new \DateTimeImmutable($date))->modify('-3 years')->format('Y-m-d');
+
+        return $this->db->table('clergy_canonical_status ccs')
+            ->select('ccs.id, ccs.diocese_id, d.name AS diocese_name, ccs.status_code, ccs.effective_from, ccs.effective_to, ccs.lifted_at')
+            ->join('diocese d', 'd.id = ccs.diocese_id', 'left')
+            ->where('ccs.person_id', $personId)
+            ->whereIn('ccs.status_code', ['suspended', 'inhibited'])
+            ->groupStart()
+                ->where('ccs.effective_to IS NULL', null, false)
+                ->orWhere('ccs.effective_to >=', $threeYearsAgo)
+            ->groupEnd()
+            ->orderBy('ccs.effective_from', 'DESC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
+     * Preview what will be auto-ended (and what parish staff roles should be reviewed)
+     * in the sending diocese when a transfer is accepted.
+     *
+     * @return array{
+     *   clergy_offices: list<array<string, mixed>>,
+     *   committee_seats: list<array<string, mixed>>,
+     *   parish_staff_roles: list<array<string, mixed>>
+     * }
+     */
+    public function sendingConsequences(int $personId, int $userId, int $fromDioceseId): array
+    {
+        $offices = $this->findActiveSendingClergyOffices($personId, $userId, $fromDioceseId);
+
+        $seats = $this->db->table('leadership_position')
+            ->select('id, title, role_code, started_at, ended_at')
+            ->where('scope_type', 'diocese')
+            ->where('diocese_id', $fromDioceseId)
+            ->where('person_id', $personId)
+            ->whereIn('role_code', StandingCommitteeService::ROLE_CODES)
+            ->where('active', 1)
+            ->where('revoked_at IS NULL', null, false)
+            ->get()
+            ->getResultArray();
+
+        $staffRoles = [];
+        if ($userId > 0 && $this->db->tableExists('parish_affiliation')) {
+            $staffRoles = $this->db->table('parish_affiliation pa')
+                ->select('pa.parish_id, p.name AS parish_name, pa.membership_status')
+                ->join('parish p', 'p.id = pa.parish_id', 'inner')
+                ->where('pa.person_id', $personId)
+                ->where('p.diocese_id', $fromDioceseId)
+                ->where('pa.end_date IS NULL', null, false)
+                ->get()
+                ->getResultArray();
+        }
+
+        return [
+            'clergy_offices'     => $offices,
+            'committee_seats'    => $seats,
+            'parish_staff_roles' => $staffRoles,
+        ];
+    }
+
+    /**
+     * Canonical Letters Dimissory text per Canon III.9.4.a (priests) / III.7.6.b.1 (deacons).
+     */
+    public function renderLettersDimissoryText(array $transfer): string
+    {
+        $name = trim((string) ($transfer['cleric_name'] ?? 'The Applicant'));
+        $orderLabel = (($transfer['order_code'] ?? 'priest') === 'deacon') ? 'Deacon' : 'Priest';
+        $fromDiocese = trim((string) ($transfer['from_diocese_name'] ?? 'the Diocese'));
+        $issuedOn = (string) ($transfer['issued_on'] ?? date('Y-m-d'));
+
+        return sprintf(
+            'I hereby certify that %s, who has signified to me the desire to be transferred to the Ecclesiastical Authority of %s, '
+            . 'is a %s of the Diocese of %s in regular standing, and has not, so far as I know or believe, been justly liable to evil report, '
+            . 'for error in religion or for viciousness of life, for the last three years. (Issued %s)',
+            $name,
+            trim((string) ($transfer['to_diocese_name'] ?? 'the receiving Diocese')),
+            $orderLabel,
+            $fromDiocese,
+            $issuedOn
+        );
+    }
+
+    /**
+     * Canonical Certificate of Transfer per Canon III.9.4.e.
+     */
+    public function renderTransferCertificateText(array $transfer): string
+    {
+        $name = trim((string) ($transfer['cleric_name'] ?? 'The Applicant'));
+        $orderLabel = (($transfer['order_code'] ?? 'priest') === 'deacon') ? 'Deacon' : 'Priest';
+        $certDate = (string) ($transfer['certificate_issued_on'] ?? $transfer['accepted_on'] ?? date('Y-m-d'));
+
+        return sprintf(
+            'I hereby certify that %s has been canonically transferred to my jurisdiction and is a %s in good standing. (Issued %s)',
+            $name,
+            $orderLabel,
+            $certDate
+        );
+    }
+
+    /**
+     * Cleric self-service initiation (Canons III.9.4 / III.7.6.b).
+     */
+    public function requestTransfer(
+        int $userId,
+        int $toDioceseId,
+        bool $calledToCure = false,
+        ?int $toParishId = null,
+        ?string $requestEvidence = null
+    ): ?int {
+        $this->clearError();
+
+        $eligibility = $this->resolveEligibility($userId, null, true);
+        if (! $eligibility['eligible']) {
+            return $this->fail((string) $eligibility['code'], (string) $eligibility['message']);
+        }
+
+        $personId = (int) $eligibility['person_id'];
+        $fromDioceseId = (int) $eligibility['from_diocese_id'];
+
+        if ($toDioceseId <= 0 || $this->db->table('diocese')->where('id', $toDioceseId)->countAllResults() === 0) {
+            return $this->fail('INVALID_TARGET_DIOCESE', 'Selected receiving diocese does not exist.');
+        }
+        if ($toDioceseId === $fromDioceseId) {
+            return $this->fail('SAME_DIOCESE_TRANSFER', 'Receiving diocese must be different from your current diocese of canonical residence.');
+        }
+
+        $cleanParishId = ($toParishId !== null && $toParishId > 0) ? $toParishId : null;
+        if ($cleanParishId !== null) {
+            $parish = $this->db->table('parish')->select('id, diocese_id')->where('id', $cleanParishId)->get()->getRowArray();
+            if (! is_array($parish) || (int) ($parish['diocese_id'] ?? 0) !== $toDioceseId) {
+                return $this->fail('INVALID_TARGET_PARISH', 'Selected parish does not belong to the receiving diocese.');
+            }
+        }
+
+        $cleanEvidence = $requestEvidence !== null ? trim($requestEvidence) : null;
+        if ($cleanEvidence === '') {
+            $cleanEvidence = null;
+        }
+        if ($cleanEvidence !== null && strlen($cleanEvidence) > 255) {
+            return $this->fail('INVALID_EVIDENCE_REFERENCE', 'Request evidence reference cannot exceed 255 characters.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            if ($this->db->DBDriver === 'MySQLi') {
+                $this->db->query('SELECT id FROM person WHERE id = ? FOR UPDATE', [$personId]);
+            }
+
+            if ($this->findOpenTransferForPerson($personId) !== null) {
+                $this->db->transRollback();
+                return $this->fail('OPEN_TRANSFER_EXISTS', 'An open clergy transfer request already exists for this person.');
+            }
+
+            $this->db->table('clergy_transfer')->insert([
+                'person_id'                  => $personId,
+                'user_id'                    => $userId,
+                'order_code'                 => (string) $eligibility['order_code'],
+                'from_diocese_id'            => $fromDioceseId,
+                'to_diocese_id'              => $toDioceseId,
+                'to_parish_id'               => $cleanParishId,
+                'called_to_cure'             => $calledToCure ? 1 : 0,
+                'status_code'                => 'requested',
+                'request_evidence_reference' => $cleanEvidence,
+                'prior_refusal_cleared'      => 0,
+                'created_at'                 => $now,
+                'updated_at'                 => $now,
+            ]);
+
+            $transferId = (int) $this->db->insertID();
+            if ($this->db->transStatus() === false || $transferId <= 0) {
+                $this->db->transRollback();
+                return $this->fail('PERSISTENCE_FAILED', 'Unable to create transfer request.');
+            }
+
+            $this->db->transCommit();
+            return $transferId;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'ClergyTransferService::requestTransfer failed: ' . $e->getMessage());
+            return $this->fail('PERSISTENCE_FAILED', 'Unable to create transfer request.');
+        }
+    }
+
+    /**
+     * Optional non-blocking receiving-side pre-clearance acknowledgement while requested.
+     */
+    public function acknowledgeIntent(int $transferId, int $actorId): bool
+    {
+        $this->clearError();
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ($transfer['status_code'] !== 'requested') {
+            return $this->failBool('INVALID_STATE', 'Intent can only be acknowledged while the transfer is requested.');
+        }
+
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        $authorized = $this->authority->canActDirectly($actorId, $toDioceseId, $personId)
+            || $this->authority->canActAsCommitteeMember($actorId, $toDioceseId, $personId) !== null;
+
+        if (! $authorized) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may acknowledge transfer intent.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'requested')
+            ->update([
+                'intent_acknowledged_by_user_id' => $actorId,
+                'intent_acknowledged_at'         => $now,
+                'updated_at'                     => $now,
+            ]);
+
+        return $this->db->affectedRows() > 0;
+    }
+
+    /**
+     * Cleric withdraws an open transfer (requested, issued, or on_hold).
+     */
+    public function withdraw(int $transferId, int $userId): bool
+    {
+        $this->clearError();
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ((int) $transfer['user_id'] !== $userId) {
+            return $this->failBool('FORBIDDEN', 'Only the requesting cleric may withdraw this transfer.');
+        }
+        if (! in_array($transfer['status_code'], ClergyTransferModel::OPEN_STATUSES, true)) {
+            return $this->failBool('INVALID_STATE', 'Only an open transfer can be withdrawn.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->whereIn('status_code', ClergyTransferModel::OPEN_STATUSES)
+            ->update([
+                'status_code'          => 'withdrawn',
+                'decided_by_user_id'   => $userId,
+                'decided_at'           => $now,
+                'decision_reason_code' => 'cleric_withdrawn',
+                'updated_at'           => $now,
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->failBool('CONFLICT', 'Transfer state changed before withdrawal completed.');
+        }
+
+        $this->notify('withdrawn', $this->findDetailed($transferId) ?? $transfer);
+
+        return true;
+    }
+
+    /**
+     * Sending Ordinary (or active diocesan delegate) issues Letters Dimissory.
+     */
+    public function issueLetters(
+        int $transferId,
+        int $actorId,
+        string $lettersEvidence,
+        string $pensionStatementRef,
+        bool $goodStandingCertified,
+        ?string $issuedOn = null
+    ): bool {
+        $this->clearError();
+
+        $evidence = trim($lettersEvidence);
+        $pensionRef = trim($pensionStatementRef);
+        if ($evidence === '' || strlen($evidence) > 255) {
+            return $this->failBool('LETTERS_EVIDENCE_REQUIRED', 'Letters Dimissory documentary reference is required (max 255 characters).');
+        }
+        if ($pensionRef === '' || strlen($pensionRef) > 255) {
+            return $this->failBool('PENSION_STATEMENT_REQUIRED', 'Church Pension Fund payment record reference is required (Canon III.9.4.a / III.7.6.b.4).');
+        }
+        if (! $goodStandingCertified) {
+            return $this->failBool('GOOD_STANDING_CERTIFICATION_REQUIRED', 'Issuing authority must certify good standing and the three-year canonical testimonial.');
+        }
+
+        $issueDate = $issuedOn !== null && $this->isValidDate($issuedOn) ? $issuedOn : date('Y-m-d');
+        $validUntil = (new \DateTimeImmutable($issueDate))->modify('+6 months')->format('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        try {
+            $transfer = $this->lockTransfer($transferId);
+            if ($transfer === null) {
+                $this->db->transRollback();
+                return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+            }
+            if ($transfer['status_code'] !== 'requested') {
+                $this->db->transRollback();
+                return $this->failBool('INVALID_STATE', 'Letters Dimissory can only be issued for a requested transfer.');
+            }
+
+            $fromDioceseId = (int) $transfer['from_diocese_id'];
+            $personId = (int) $transfer['person_id'];
+            if (! $this->authority->canActDirectly($actorId, $fromDioceseId, $personId)) {
+                $this->db->transRollback();
+                return $this->failBool('AUTHORITY_REQUIRED', 'Only the sending diocese Ordinary (or authorized delegate) may issue Letters Dimissory directly.');
+            }
+
+            $eligibility = $this->resolveEligibility((int) $transfer['user_id'], $fromDioceseId, false);
+            if (! $eligibility['eligible']) {
+                $this->db->transRollback();
+                return $this->failBool((string) $eligibility['code'], (string) $eligibility['message']);
+            }
+
+            $this->db->table('clergy_transfer')
+                ->where('id', $transferId)
+                ->where('status_code', 'requested')
+                ->update([
+                    'status_code'                 => 'issued',
+                    'letters_evidence_reference'  => $evidence,
+                    'pension_statement_reference' => $pensionRef,
+                    'good_standing_certified_at'  => $now,
+                    'issued_on'                   => $issueDate,
+                    'valid_until'                 => $validUntil,
+                    'issued_authority_type'       => EcclesiasticalAuthorityService::TYPE_ORDINARY,
+                    'issued_by_user_id'           => $actorId,
+                    'issued_attestation_count'    => null,
+                    'updated_at'                  => $now,
+                ]);
+
+            if ($this->db->affectedRows() === 0 || $this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return $this->failBool('CONFLICT', 'Transfer state changed before issuance completed.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'ClergyTransferService::issueLetters failed: ' . $e->getMessage());
+            return $this->failBool('PERSISTENCE_FAILED', 'Unable to issue Letters Dimissory.');
+        }
+
+        $this->notify('issued', $this->findDetailed($transferId) ?? []);
+
+        return true;
+    }
+
+    /**
+     * Sending Ecclesiastical Authority refuses to issue Letters Dimissory.
+     */
+    public function refuseIssuance(int $transferId, int $actorId, string $reasonCode, string $evidence): bool
+    {
+        $this->clearError();
+
+        if (! in_array($reasonCode, self::REFUSE_REASONS, true)) {
+            return $this->failBool('INVALID_REASON_CODE', 'A valid refusal reason code is required.');
+        }
+        $cleanEvidence = trim($evidence);
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
+            return $this->failBool('EVIDENCE_REQUIRED', 'Documentary reference is required (max 255 characters).');
+        }
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ($transfer['status_code'] !== 'requested') {
+            return $this->failBool('INVALID_STATE', 'Only a requested transfer can be refused.');
+        }
+
+        $fromDioceseId = (int) $transfer['from_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        if (! $this->authority->canActDirectly($actorId, $fromDioceseId, $personId)) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the sending Ecclesiastical Authority may refuse issuance.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'requested')
+            ->update([
+                'status_code'                => 'refused',
+                'letters_evidence_reference' => $cleanEvidence,
+                'decided_by_user_id'         => $actorId,
+                'decided_at'                 => $now,
+                'decision_reason_code'       => $reasonCode,
+                'updated_at'                 => $now,
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->failBool('CONFLICT', 'Transfer state changed before refusal completed.');
+        }
+
+        $this->notify('refused', $this->findDetailed($transferId) ?? $transfer);
+
+        return true;
+    }
+
+    /**
+     * Receiving Ecclesiastical Authority records presentation/receipt of Letters Dimissory.
+     *
+     * Canons III.9.4.c / III.7.6.b.3: letters are void only if not presented within
+     * 6 months (`received_on <= valid_until`). When `called_to_cure = 1`, Canon III.9.4.d
+     * sets the 3-month acceptance expectation (`accept_by = received_on + 3 months`).
+     */
+    public function markReceived(int $transferId, int $actorId, string $receivedOn): bool
+    {
+        $this->clearError();
+
+        if (! $this->isValidDate($receivedOn)) {
+            return $this->failBool('INVALID_DATE', 'A valid receipt date (YYYY-MM-DD) is required.');
+        }
+
+        $today = date('Y-m-d');
+        if ($receivedOn > $today) {
+            return $this->failBool('INVALID_DATE', 'Receipt date cannot be in the future.');
+        }
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ($transfer['status_code'] !== 'issued') {
+            return $this->failBool('INVALID_STATE', 'Receipt can only be recorded for issued Letters Dimissory.');
+        }
+
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        $authorized = $this->authority->canActDirectly($actorId, $toDioceseId, $personId)
+            || $this->authority->canActAsCommitteeMember($actorId, $toDioceseId, $personId) !== null;
+        if (! $authorized) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may record letter receipt.');
+        }
+
+        if (! empty($transfer['issued_on']) && $receivedOn < (string) $transfer['issued_on']) {
+            return $this->failBool('INVALID_DATE', 'Receipt date cannot precede the date Letters Dimissory were issued.');
+        }
+        if (! empty($transfer['valid_until']) && $receivedOn > (string) $transfer['valid_until']) {
+            return $this->failBool('LETTERS_VOID', 'Letters Dimissory were presented after the six-month canonical validity deadline.');
+        }
+
+        $acceptBy = ! empty($transfer['called_to_cure'])
+            ? (new \DateTimeImmutable($receivedOn))->modify('+3 months')->format('Y-m-d')
+            : null;
+
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'issued')
+            ->update([
+                'received_on' => $receivedOn,
+                'accept_by'   => $acceptBy,
+                'updated_at'  => date('Y-m-d H:i:s'),
+            ]);
+
+        return $this->db->affectedRows() > 0;
+    }
+
+    /**
+     * Canon III.9.4.d non-terminal hold pending Title IV inquiry on credible information.
+     */
+    public function placeOnHold(int $transferId, int $actorId, string $evidence): bool
+    {
+        $this->clearError();
+
+        $cleanEvidence = trim($evidence);
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
+            return $this->failBool('EVIDENCE_REQUIRED', 'Documentary reference for the canonical hold is required (max 255 characters).');
+        }
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ($transfer['status_code'] !== 'issued') {
+            return $this->failBool('INVALID_STATE', 'Only issued Letters Dimissory can be placed on canonical hold.');
+        }
+
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        $authorized = $this->authority->canActDirectly($actorId, $toDioceseId, $personId)
+            || $this->authority->canActAsCommitteeMember($actorId, $toDioceseId, $personId) !== null;
+        if (! $authorized) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may place a transfer on hold.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'issued')
+            ->update([
+                'status_code'                   => 'on_hold',
+                'decision_reason_code'          => 'credible_information',
+                'acceptance_evidence_reference' => $cleanEvidence,
+                'decided_by_user_id'            => $actorId,
+                'decided_at'                    => $now,
+                'updated_at'                    => $now,
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->failBool('CONFLICT', 'Transfer state changed before hold was recorded.');
+        }
+
+        $this->notify('on_hold', $this->findDetailed($transferId) ?? $transfer);
+
+        return true;
+    }
+
+    /**
+     * Release a Canon III.9.4.d hold after exculpation, returning the transfer to 'issued'.
+     */
+    public function resumeFromHold(int $transferId, int $actorId, string $evidence): bool
+    {
+        $this->clearError();
+
+        $cleanEvidence = trim($evidence);
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
+            return $this->failBool('EVIDENCE_REQUIRED', 'Documentary reference for exculpation/hold release is required (max 255 characters).');
+        }
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if ($transfer['status_code'] !== 'on_hold') {
+            return $this->failBool('INVALID_STATE', 'Only a transfer on hold can be resumed.');
+        }
+
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        $authorized = $this->authority->canActDirectly($actorId, $toDioceseId, $personId)
+            || $this->authority->canActAsCommitteeMember($actorId, $toDioceseId, $personId) !== null;
+        if (! $authorized) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may release a canonical hold.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'on_hold')
+            ->update([
+                'status_code'                   => 'issued',
+                'decision_reason_code'          => null,
+                'acceptance_evidence_reference' => $cleanEvidence,
+                'decided_by_user_id'            => $actorId,
+                'decided_at'                    => $now,
+                'updated_at'                    => $now,
+            ]);
+
+        return $this->db->affectedRows() > 0;
+    }
+
+    /**
+     * Receiving Ordinary (or active diocesan delegate) accepts Letters Dimissory
+     * and executes the canonical completion cascade in one transaction.
+     */
+    public function acceptLetters(
+        int $transferId,
+        int $actorId,
+        string $acceptanceEvidence,
+        bool $priorRefusalCleared,
+        ?string $receivedOn = null,
+        ?string $acceptedOn = null
+    ): bool {
+        $this->clearError();
+        $this->lastEndedPositionIds = [];
+        $this->lastAffectedParishIds = [];
+
+        $evidence = trim($acceptanceEvidence);
+        if ($evidence === '' || strlen($evidence) > 255) {
+            return $this->failBool('ACCEPTANCE_EVIDENCE_REQUIRED', 'Acceptance documentary reference is required (max 255 characters).');
+        }
+        if (! $priorRefusalCleared) {
+            return $this->failBool('PRIOR_REFUSAL_CLEARANCE_REQUIRED', 'Confirmation of Canon III.9.4.f prior-refusal clearance is required.');
+        }
+
+        $acceptDate = $acceptedOn !== null && $this->isValidDate($acceptedOn) ? $acceptedOn : date('Y-m-d');
+
+        $this->db->transBegin();
+        try {
+            $transfer = $this->lockTransfer($transferId);
+            if ($transfer === null) {
+                $this->db->transRollback();
+                return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+            }
+
+            $toDioceseId = (int) $transfer['to_diocese_id'];
+            $personId = (int) $transfer['person_id'];
+            if (! $this->authority->canActDirectly($actorId, $toDioceseId, $personId)) {
+                $this->db->transRollback();
+                return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving diocese Ordinary (or authorized delegate) may accept Letters Dimissory directly.');
+            }
+
+            $ok = $this->executeAcceptanceLocked(
+                $transfer,
+                EcclesiasticalAuthorityService::TYPE_ORDINARY,
+                $actorId,
+                null,
+                $evidence,
+                $receivedOn,
+                $acceptDate
+            );
+            if (! $ok) {
+                $this->db->transRollback();
+                return false;
+            }
+
+            if ($this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return $this->failBool('PERSISTENCE_FAILED', 'Unable to complete canonical transfer acceptance.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'ClergyTransferService::acceptLetters failed: ' . $e->getMessage());
+            return $this->failBool('PERSISTENCE_FAILED', 'Unable to complete canonical transfer acceptance.');
+        }
+
+        $this->notify('accepted', $this->findDetailed($transferId) ?? [], [
+            'ended_position_ids'  => $this->lastEndedPositionIds,
+            'affected_parish_ids' => $this->lastAffectedParishIds,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Receiving Ecclesiastical Authority declines Letters Dimissory.
+     */
+    public function declineLetters(int $transferId, int $actorId, string $reasonCode, string $evidence): bool
+    {
+        $this->clearError();
+
+        if (! in_array($reasonCode, self::DECLINE_REASONS, true)) {
+            return $this->failBool('INVALID_REASON_CODE', 'A valid decline reason code is required.');
+        }
+        $cleanEvidence = trim($evidence);
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
+            return $this->failBool('EVIDENCE_REQUIRED', 'Documentary reference is required (max 255 characters).');
+        }
+
+        $transfer = $this->findDetailed($transferId);
+        if ($transfer === null) {
+            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+        }
+        if (! in_array($transfer['status_code'], ['issued', 'on_hold'], true)) {
+            return $this->failBool('INVALID_STATE', 'Only issued or on-hold Letters Dimissory can be declined.');
+        }
+        if (! empty($transfer['called_to_cure']) && $reasonCode === 'no_ministry_need') {
+            return $this->failBool('CURE_DECLINE_DISALLOWED', 'Canon III.9.4.d does not permit declining a priest called to a cure on grounds of no ministry need.');
+        }
+
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+        $personId = (int) $transfer['person_id'];
+        if (! $this->authority->canActDirectly($actorId, $toDioceseId, $personId)) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may decline Letters Dimissory.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->whereIn('status_code', ['issued', 'on_hold'])
+            ->update([
+                'status_code'                   => 'declined',
+                'acceptance_evidence_reference' => $cleanEvidence,
+                'decided_by_user_id'            => $actorId,
+                'decided_at'                    => $now,
+                'decision_reason_code'          => $reasonCode,
+                'updated_at'                    => $now,
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->failBool('CONFLICT', 'Transfer state changed before decline completed.');
+        }
+
+        $this->notify('declined', $this->findDetailed($transferId) ?? $transfer);
+
+        return true;
+    }
+
+    /**
+     * Standing Committee collegial attestation during a vacant see (Constitution Art. IV,
+     * Canon III.5.2.a). Executes issuance or acceptance atomically once attestations
+     * reach `floor(committee_size_snapshot / 2) + 1`.
+     *
+     * @param array<string, mixed> $extra Optional act metadata:
+     *   - For 'issue': 'pension_statement_reference', 'good_standing_certified' (bool), 'issued_on'
+     *   - For 'accept': 'prior_refusal_cleared' (bool), 'received_on', 'accepted_on'
+     *
+     * @return array{
+     *   ok: bool,
+     *   code: ?string,
+     *   message: ?string,
+     *   executed: bool,
+     *   attestation_count: int,
+     *   threshold: int,
+     *   snapshot_size: int,
+     *   status_code: ?string
+     * }
+     */
+    public function attest(
+        int $transferId,
+        string $action,
+        int $memberUserId,
+        string $meetingDate,
+        string $minutesRef,
+        string $evidence,
+        array $extra = []
+    ): array {
+        $this->clearError();
+        $this->lastEndedPositionIds = [];
+        $this->lastAffectedParishIds = [];
+
+        $failResult = function (string $code, string $message): array {
+            $this->lastErrorCode = $code;
+            $this->lastErrorMessage = $message;
+
+            return [
+                'ok'                => false,
+                'code'              => $code,
+                'message'           => $message,
+                'executed'          => false,
+                'attestation_count' => 0,
+                'threshold'         => 0,
+                'snapshot_size'     => 0,
+                'status_code'       => null,
+            ];
+        };
+
+        if (! in_array($action, ['issue', 'accept'], true)) {
+            return $failResult('INVALID_ACTION', 'Attestation action must be issue or accept.');
+        }
+        if (! $this->isValidDate($meetingDate) || $meetingDate > date('Y-m-d')) {
+            return $failResult('INVALID_MEETING_DATE', 'A valid duly-convened meeting date (YYYY-MM-DD, not in the future) is required.');
+        }
+        $cleanMinutes = trim($minutesRef);
+        $cleanEvidence = trim($evidence);
+        if ($cleanMinutes === '' || strlen($cleanMinutes) > 255) {
+            return $failResult('MINUTES_REFERENCE_REQUIRED', 'Standing Committee meeting minutes reference is required (max 255 characters).');
+        }
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
+            return $failResult('EVIDENCE_REQUIRED', 'Documentary reference is required (max 255 characters).');
+        }
+
+        $executed = false;
+        $newCount = 0;
+        $threshold = 0;
+        $snapshotSize = 0;
+        $finalStatus = null;
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        try {
+            $transfer = $this->lockTransfer($transferId);
+            if ($transfer === null) {
+                $this->db->transRollback();
+                return $failResult('NOT_FOUND', 'Transfer request not found.');
+            }
+
+            $expectedStatus = $action === 'issue' ? 'requested' : 'issued';
+            if ($transfer['status_code'] !== $expectedStatus) {
+                $this->db->transRollback();
+                return $failResult('INVALID_STATE', sprintf('Transfer must be in %s status for %s attestation.', $expectedStatus, $action));
+            }
+
+            $targetDioceseId = $action === 'issue' ? (int) $transfer['from_diocese_id'] : (int) $transfer['to_diocese_id'];
+            $personId = (int) $transfer['person_id'];
+
+            $authorityInfo = $this->authority->authorityFor($targetDioceseId);
+            if ($authorityInfo['type'] !== EcclesiasticalAuthorityService::TYPE_STANDING_COMMITTEE) {
+                $this->db->transRollback();
+                $reason = $authorityInfo['type'] === EcclesiasticalAuthorityService::TYPE_ORDINARY
+                    ? 'Standing Committee attestation is unavailable while a Diocesan Bishop is installed.'
+                    : (! empty($authorityInfo['blocked_by_other_bishop'])
+                        ? 'Standing Committee does not act as Ecclesiastical Authority while a Coadjutor or Suffragan Bishop is authorized to act.'
+                        : 'No active Standing Committee is configured for this diocese.');
+                return $failResult('STANDING_COMMITTEE_NOT_AUTHORITY', $reason);
+            }
+
+            $seat = $this->authority->canActAsCommitteeMember($memberUserId, $targetDioceseId, $personId);
+            if ($seat === null) {
+                $this->db->transRollback();
+                return $failResult('COMMITTEE_SEAT_REQUIRED', 'Only an active, portal-enabled Standing Committee member (not the transferring cleric) may attest.');
+            }
+
+            $memberId = (int) $seat['id'];
+            $existing = $this->db->table('clergy_transfer_attestation')
+                ->where('transfer_id', $transferId)
+                ->where('action', $action)
+                ->orderBy('id', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            foreach ($existing as $row) {
+                if ((int) $row['member_id'] === $memberId) {
+                    $this->db->transRollback();
+                    return $failResult('DUPLICATE_ATTESTATION', 'You have already attested to this act.');
+                }
+            }
+
+            // Canon III.5.2.a: all attestations for an act belong to one duly convened meeting.
+            if ($existing !== []) {
+                $first = $existing[0];
+                if ((string) $first['meeting_date'] !== $meetingDate || (string) $first['minutes_reference'] !== $cleanMinutes) {
+                    $this->db->transRollback();
+                    return $failResult(
+                        'MEETING_MISMATCH',
+                        sprintf(
+                            'Attestation meeting date (%s) and minutes reference (%s) must match the first attestation for this act.',
+                            (string) $first['meeting_date'],
+                            (string) $first['minutes_reference']
+                        )
+                    );
+                }
+                $snapshotSize = (int) ($transfer['committee_size_snapshot'] ?? 0);
+                if ($snapshotSize <= 0) {
+                    $snapshotSize = (int) $authorityInfo['active_committee_count'];
+                }
+            } else {
+                $snapshotSize = (int) $authorityInfo['active_committee_count'];
+                $this->db->table('clergy_transfer')->where('id', $transferId)->update([
+                    'committee_size_snapshot' => $snapshotSize,
+                    'updated_at'              => $now,
+                ]);
+            }
+
+            // Re-verify cleric eligibility before recording attestation.
+            $eligibility = $this->resolveEligibility((int) $transfer['user_id'], (int) $transfer['from_diocese_id'], false);
+            if (! $eligibility['eligible']) {
+                $this->db->transRollback();
+                return $failResult((string) $eligibility['code'], (string) $eligibility['message']);
+            }
+
+            // Validate and stage act-specific canonical fields.
+            if ($action === 'issue') {
+                $pensionRef = trim((string) ($extra['pension_statement_reference'] ?? $transfer['pension_statement_reference'] ?? ''));
+                if ($pensionRef === '' || strlen($pensionRef) > 255) {
+                    $this->db->transRollback();
+                    return $failResult('PENSION_STATEMENT_REQUIRED', 'Church Pension Fund payment record reference is required (Canon III.9.4.a / III.7.6.b.4).');
+                }
+                $certified = ! empty($extra['good_standing_certified']) || ! empty($transfer['good_standing_certified_at']);
+                if (! $certified) {
+                    $this->db->transRollback();
+                    return $failResult('GOOD_STANDING_CERTIFICATION_REQUIRED', 'Good standing and three-year testimonial certification is required.');
+                }
+
+                $this->db->table('clergy_transfer')->where('id', $transferId)->update([
+                    'pension_statement_reference' => $pensionRef,
+                    'letters_evidence_reference'  => $cleanEvidence,
+                    'good_standing_certified_at'  => $transfer['good_standing_certified_at'] ?? $now,
+                    'updated_at'                  => $now,
+                ]);
+                $transfer['pension_statement_reference'] = $pensionRef;
+                $transfer['letters_evidence_reference'] = $cleanEvidence;
+                $transfer['good_standing_certified_at'] = $transfer['good_standing_certified_at'] ?? $now;
+            } else {
+                $priorCleared = ! empty($extra['prior_refusal_cleared']) || ! empty($transfer['prior_refusal_cleared']);
+                if (! $priorCleared) {
+                    $this->db->transRollback();
+                    return $failResult('PRIOR_REFUSAL_CLEARANCE_REQUIRED', 'Confirmation of Canon III.9.4.f prior-refusal clearance is required.');
+                }
+                $receivedOn = isset($extra['received_on']) && trim((string) $extra['received_on']) !== ''
+                    ? trim((string) $extra['received_on'])
+                    : ($transfer['received_on'] ?? null);
+
+                $this->db->table('clergy_transfer')->where('id', $transferId)->update([
+                    'prior_refusal_cleared'         => 1,
+                    'acceptance_evidence_reference' => $cleanEvidence,
+                    'updated_at'                    => $now,
+                ]);
+                $transfer['prior_refusal_cleared'] = 1;
+                $transfer['acceptance_evidence_reference'] = $cleanEvidence;
+            }
+
+            $this->db->table('clergy_transfer_attestation')->insert([
+                'transfer_id'        => $transferId,
+                'action'             => $action,
+                'member_id'          => $memberId,
+                'meeting_date'       => $meetingDate,
+                'minutes_reference'  => $cleanMinutes,
+                'evidence_reference' => $cleanEvidence,
+                'attested_at'        => $now,
+                'created_at'         => $now,
+            ]);
+
+            $newCount = count($existing) + 1;
+            $threshold = $this->authority->attestationThreshold($targetDioceseId, $snapshotSize);
+            $finalStatus = (string) $transfer['status_code'];
+
+            if ($threshold > 0 && $newCount >= $threshold) {
+                if ($action === 'issue') {
+                    $issueDate = isset($extra['issued_on']) && $this->isValidDate((string) $extra['issued_on'])
+                        ? (string) $extra['issued_on']
+                        : date('Y-m-d');
+                    $validUntil = (new \DateTimeImmutable($issueDate))->modify('+6 months')->format('Y-m-d');
+
+                    $this->db->table('clergy_transfer')
+                        ->where('id', $transferId)
+                        ->where('status_code', 'requested')
+                        ->update([
+                            'status_code'              => 'issued',
+                            'issued_on'                => $issueDate,
+                            'valid_until'              => $validUntil,
+                            'issued_authority_type'    => EcclesiasticalAuthorityService::TYPE_STANDING_COMMITTEE,
+                            'issued_by_user_id'        => null,
+                            'issued_attestation_count' => $newCount,
+                            'updated_at'               => $now,
+                        ]);
+
+                    if ($this->db->affectedRows() === 0) {
+                        $this->db->transRollback();
+                        return $failResult('CONFLICT', 'Transfer state changed before collegial issuance completed.');
+                    }
+                    $executed = true;
+                    $finalStatus = 'issued';
+                } else {
+                    $acceptDate = isset($extra['accepted_on']) && $this->isValidDate((string) $extra['accepted_on'])
+                        ? (string) $extra['accepted_on']
+                        : date('Y-m-d');
+                    $ok = $this->executeAcceptanceLocked(
+                        $transfer,
+                        EcclesiasticalAuthorityService::TYPE_STANDING_COMMITTEE,
+                        null,
+                        $newCount,
+                        $cleanEvidence,
+                        $receivedOn ?? null,
+                        $acceptDate,
+                        $memberUserId
+                    );
+                    if (! $ok) {
+                        $this->db->transRollback();
+                        return $failResult((string) ($this->lastErrorCode ?? 'ACCEPTANCE_FAILED'), (string) ($this->lastErrorMessage ?? 'Unable to complete acceptance.'));
+                    }
+                    $executed = true;
+                    $finalStatus = 'accepted';
+                }
+            }
+
+            if ($this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return $failResult('PERSISTENCE_FAILED', 'Unable to record Standing Committee attestation.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'ClergyTransferService::attest failed: ' . $e->getMessage());
+            return $failResult('PERSISTENCE_FAILED', 'Unable to record Standing Committee attestation.');
+        }
+
+        if ($executed) {
+            $event = $action === 'issue' ? 'issued' : 'accepted';
+            $this->notify($event, $this->findDetailed($transferId) ?? [], [
+                'ended_position_ids'  => $this->lastEndedPositionIds,
+                'affected_parish_ids' => $this->lastAffectedParishIds,
+            ]);
+        }
+
+        return [
+            'ok'                => true,
+            'code'              => null,
+            'message'           => null,
+            'executed'          => $executed,
+            'attestation_count' => $newCount,
+            'threshold'         => $threshold,
+            'snapshot_size'     => $snapshotSize,
+            'status_code'       => $finalStatus,
+        ];
+    }
+
+    /**
+     * Sweep issued Letters Dimissory that were never presented within 6 months
+     * (`received_on IS NULL AND valid_until < $asOf`).
+     *
+     * Canons III.9.4.c / III.7.6.b.3: letters already received on time remain valid
+     * past `valid_until` and are never voided by this sweep.
+     */
+    public function expireVoidLetters(?string $asOf = null): int
+    {
+        if (! $this->db->tableExists('clergy_transfer')) {
+            return 0;
+        }
+
+        $today = $asOf !== null && $this->isValidDate($asOf) ? $asOf : date('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+
+        $expired = $this->db->table('clergy_transfer')
+            ->select('id')
+            ->where('status_code', 'issued')
+            ->where('received_on IS NULL', null, false)
+            ->where('valid_until IS NOT NULL', null, false)
+            ->where('valid_until <', $today)
+            ->get()
+            ->getResultArray();
+
+        $voidedCount = 0;
+        foreach ($expired as $row) {
+            $id = (int) $row['id'];
+            $this->db->table('clergy_transfer')
+                ->where('id', $id)
+                ->where('status_code', 'issued')
+                ->where('received_on IS NULL', null, false)
+                ->update([
+                    'status_code'          => 'void',
+                    'decided_at'           => $now,
+                    'decision_reason_code' => 'letters_expired',
+                    'updated_at'           => $now,
+                ]);
+            if ($this->db->affectedRows() > 0) {
+                $voidedCount++;
+                $detailed = $this->findDetailed($id);
+                if ($detailed !== null) {
+                    $this->notify('void', $detailed);
+                }
+            }
+        }
+
+        return $voidedCount;
+    }
+
+    /**
+     * Fetch a transfer row enriched with cleric/diocese/parish labels and attestations.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findDetailed(int $transferId): ?array
+    {
+        if ($transferId <= 0 || ! $this->db->tableExists('clergy_transfer')) {
+            return null;
+        }
+
+        $row = $this->db->table('clergy_transfer ct')
+            ->select(
+                'ct.*, '
+                . 'p.nickname AS profile_nickname, p.first_name AS profile_first_name, p.last_name AS profile_last_name, '
+                . 'per.first_name AS person_first_name, per.last_name AS person_last_name, '
+                . 'ai.secret AS cleric_email, '
+                . 'fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name'
+            )
+            ->join('person per', 'per.id = ct.person_id', 'left')
+            ->join('profile p', 'p.user_id = ct.user_id', 'left')
+            ->join('auth_identities ai', "ai.user_id = ct.user_id AND ai.type = 'email_password'", 'left')
+            ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
+            ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
+            ->join('parish tp', 'tp.id = ct.to_parish_id', 'left')
+            ->where('ct.id', $transferId)
+            ->get()
+            ->getRowArray();
+
+        if (! is_array($row)) {
+            return null;
+        }
+
+        $row['cleric_name'] = $this->formatClericName($row);
+        $row['attestations'] = $this->listAttestations($transferId);
+
+        return $row;
+    }
+
+    /**
+     * List transfers for a diocese, split or filtered by direction ('outgoing'|'incoming'|'all')
+     * and optional status filter.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listForDiocese(int $dioceseId, string $direction = 'all', ?string $status = null): array
+    {
+        if ($dioceseId <= 0 || ! $this->db->tableExists('clergy_transfer')) {
+            return [];
+        }
+
+        $builder = $this->db->table('clergy_transfer ct')
+            ->select(
+                'ct.*, '
+                . 'p.nickname AS profile_nickname, p.first_name AS profile_first_name, p.last_name AS profile_last_name, '
+                . 'per.first_name AS person_first_name, per.last_name AS person_last_name, '
+                . 'fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name'
+            )
+            ->join('person per', 'per.id = ct.person_id', 'left')
+            ->join('profile p', 'p.user_id = ct.user_id', 'left')
+            ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
+            ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
+            ->join('parish tp', 'tp.id = ct.to_parish_id', 'left');
+
+        if ($direction === 'outgoing') {
+            $builder->where('ct.from_diocese_id', $dioceseId);
+        } elseif ($direction === 'incoming') {
+            $builder->where('ct.to_diocese_id', $dioceseId);
+        } else {
+            $builder->groupStart()
+                ->where('ct.from_diocese_id', $dioceseId)
+                ->orWhere('ct.to_diocese_id', $dioceseId)
+                ->groupEnd();
+        }
+
+        if ($status !== null && $status !== '') {
+            if ($status === 'open') {
+                $builder->whereIn('ct.status_code', ClergyTransferModel::OPEN_STATUSES);
+            } else {
+                $builder->where('ct.status_code', $status);
+            }
+        }
+
+        $rows = $builder
+            ->orderBy("CASE ct.status_code WHEN 'requested' THEN 1 WHEN 'issued' THEN 2 WHEN 'on_hold' THEN 3 WHEN 'accepted' THEN 4 WHEN 'declined' THEN 5 WHEN 'refused' THEN 6 WHEN 'withdrawn' THEN 7 ELSE 8 END", '', false)
+            ->orderBy('ct.updated_at', 'DESC')
+            ->orderBy('ct.id', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as &$row) {
+            $row['cleric_name'] = $this->formatClericName($row);
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * List all transfers (open and historical) for a specific person.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listForPerson(int $personId): array
+    {
+        if ($personId <= 0 || ! $this->db->tableExists('clergy_transfer')) {
+            return [];
+        }
+
+        return $this->db->table('clergy_transfer ct')
+            ->select('ct.*, fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name')
+            ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
+            ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
+            ->join('parish tp', 'tp.id = ct.to_parish_id', 'left')
+            ->where('ct.person_id', $personId)
+            ->orderBy('ct.id', 'DESC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listAttestations(int $transferId, ?string $action = null): array
+    {
+        if ($transferId <= 0 || ! $this->db->tableExists('clergy_transfer_attestation')) {
+            return [];
+        }
+
+        $builder = $this->db->table('clergy_transfer_attestation cta')
+            ->select(
+                'cta.*, lp.user_id, lp.role_code, lp.member_class, '
+                . 'COALESCE(p.nickname, p.first_name) AS first_name, p.last_name'
+            )
+            ->join('leadership_position lp', 'lp.id = cta.member_id', 'left')
+            ->join('profile p', 'p.user_id = lp.user_id', 'left')
+            ->where('cta.transfer_id', $transferId);
+
+        if ($action !== null) {
+            $builder->where('cta.action', $action);
+        }
+
+        return $builder->orderBy('cta.attested_at', 'ASC')->orderBy('cta.id', 'ASC')->get()->getResultArray();
+    }
+
+    /**
+     * Execute canonical transfer acceptance inside an open transaction with the
+     * transfer row already locked FOR UPDATE.
+     */
+    private function executeAcceptanceLocked(
+        array $transfer,
+        string $authorityType,
+        ?int $acceptedByUserId,
+        ?int $attestationCount,
+        string $acceptanceEvidence,
+        ?string $receivedOnInput,
+        string $acceptDate,
+        ?int $verifierUserIdFallback = null
+    ): bool {
+        if ($transfer['status_code'] !== 'issued') {
+            return $this->failBool('INVALID_STATE', 'Letters Dimissory must be in issued status to be accepted (release any canonical hold first).');
+        }
+
+        $transferId = (int) $transfer['id'];
+        $personId = (int) $transfer['person_id'];
+        $userId = (int) $transfer['user_id'];
+        $fromDioceseId = (int) $transfer['from_diocese_id'];
+        $toDioceseId = (int) $transfer['to_diocese_id'];
+
+        // Determine presentation/receipt date (Canons III.9.4.c / III.7.6.b.3):
+        // Valid if presented on or before valid_until; once received on time,
+        // acceptance may occur even after valid_until.
+        $effectiveReceivedOn = ! empty($transfer['received_on'])
+            ? (string) $transfer['received_on']
+            : ($receivedOnInput !== null && $this->isValidDate($receivedOnInput) ? $receivedOnInput : $acceptDate);
+
+        if (! empty($transfer['issued_on']) && $effectiveReceivedOn < (string) $transfer['issued_on']) {
+            return $this->failBool('INVALID_DATE', 'Receipt date cannot precede Letters Dimissory issuance date.');
+        }
+        if (! empty($transfer['valid_until']) && $effectiveReceivedOn > (string) $transfer['valid_until']) {
+            return $this->failBool('LETTERS_VOID', 'Letters Dimissory were not presented within the six-month canonical validity window.');
+        }
+        if ($acceptDate < $effectiveReceivedOn) {
+            return $this->failBool('INVALID_DATE', 'Acceptance date cannot precede the date letters were received.');
+        }
+
+        // Re-verify cleric eligibility (catches post-issuance suspension/inhibition,
+        // elevated admin group assignment, or canonical residence drift).
+        $eligibility = $this->resolveEligibility($userId, $fromDioceseId, false);
+        if (! $eligibility['eligible']) {
+            return $this->failBool((string) $eligibility['code'], (string) $eligibility['message']);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $isRetiredPath = (bool) $eligibility['is_retired'];
+        $receivingStatusCode = $isRetiredPath ? 'retired' : 'resident';
+        $closingCodes = $isRetiredPath ? ['retired', 'resident', 'licensed'] : ['resident', 'licensed'];
+        $dayBeforeAccept = (new \DateTimeImmutable($acceptDate))->modify('-1 day')->format('Y-m-d');
+        $verifierId = $acceptedByUserId ?? $verifierUserIdFallback;
+
+        // 1. Close open positive/retired standing rows in the sending diocese so no
+        //    same-day positive/transferred overlap exists. Third-diocese licenses stay untouched.
+        $sendingRows = $this->db->table('clergy_canonical_status')
+            ->where('person_id', $personId)
+            ->where('diocese_id', $fromDioceseId)
+            ->whereIn('status_code', $closingCodes)
+            ->where('effective_from <=', $acceptDate)
+            ->groupStart()
+                ->where('effective_to IS NULL', null, false)
+                ->orWhere('effective_to >=', $acceptDate)
+            ->groupEnd()
+            ->get()
+            ->getResultArray();
+
+        foreach ($sendingRows as $row) {
+            $rowStart = substr((string) $row['effective_from'], 0, 10);
+            $closeDate = $rowStart < $acceptDate ? $dayBeforeAccept : $rowStart;
+            $this->db->table('clergy_canonical_status')
+                ->where('id', (int) $row['id'])
+                ->update([
+                    'effective_to' => $closeDate,
+                    'updated_at'   => $now,
+                ]);
+        }
+
+        // 2. Write 'transferred' row in sending diocese effective on acceptance date.
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id'           => $personId,
+            'diocese_id'          => $fromDioceseId,
+            'status_code'         => 'transferred',
+            'effective_from'      => $acceptDate,
+            'effective_to'        => null,
+            'evidence_reference'  => substr(sprintf('Transfer #%d: %s', $transferId, $acceptanceEvidence), 0, 255),
+            'verified_by_user_id' => $verifierId,
+            'created_at'          => $now,
+            'updated_at'          => $now,
+        ]);
+
+        // 3. Write 'resident' (or 'retired') row in receiving diocese effective on acceptance date.
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id'           => $personId,
+            'diocese_id'          => $toDioceseId,
+            'status_code'         => $receivingStatusCode,
+            'effective_from'      => $acceptDate,
+            'effective_to'        => null,
+            'evidence_reference'  => substr(sprintf('Transfer #%d: %s', $transferId, $acceptanceEvidence), 0, 255),
+            'verified_by_user_id' => $verifierId,
+            'created_at'          => $now,
+            'updated_at'          => $now,
+        ]);
+
+        // 4. Auto-end all active clergy offices in the sending diocese (parish, deanery, diocese)
+        //    with grant revocation and managed-permission cleanup.
+        $sendingOffices = $this->findActiveSendingClergyOffices($personId, $userId, $fromDioceseId);
+        $cascadeNote = sprintf('Ended automatically by canonical transfer #%d accepted %s.', $transferId, $acceptDate);
+        $endedIds = [];
+        $affectedParishes = [];
+
+        foreach ($sendingOffices as $office) {
+            $posId = (int) $office['id'];
+            if ($this->review->endOfficeForCanonicalTransfer($posId, $acceptDate, $cascadeNote)) {
+                $endedIds[] = $posId;
+                if ((string) ($office['scope_type'] ?? '') === 'parish' && (int) ($office['parish_id'] ?? 0) > 0) {
+                    $affectedParishes[] = (int) $office['parish_id'];
+                }
+            }
+        }
+        $this->lastEndedPositionIds = $endedIds;
+        $this->lastAffectedParishIds = array_values(array_unique($affectedParishes));
+
+        // 5. Auto-end any active Standing Committee seats held in the sending diocese.
+        $this->committee->endActiveSeatsForPersonInDiocese($personId, $fromDioceseId, $acceptDate, $cascadeNote);
+
+        // 6. Flip profile.diocese_id to receiving diocese and clear sending-diocese profile.parish_id.
+        $profile = $this->db->table('profile')
+            ->select('id, parish_id')
+            ->where('user_id', $userId)
+            ->get()
+            ->getRowArray();
+
+        if (is_array($profile)) {
+            $profileUpdate = [
+                'diocese_id' => $toDioceseId,
+                'updated_at' => $now,
+            ];
+            $currentParishId = (int) ($profile['parish_id'] ?? 0);
+            if ($currentParishId > 0) {
+                $parish = $this->db->table('parish')->select('diocese_id')->where('id', $currentParishId)->get()->getRowArray();
+                if (is_array($parish) && (int) ($parish['diocese_id'] ?? 0) === $fromDioceseId) {
+                    $profileUpdate['parish_id'] = null;
+                }
+            }
+            $this->db->table('profile')->where('id', (int) $profile['id'])->update($profileUpdate);
+        }
+
+        // 7. Mark transfer accepted & issue Canon III.9.4.e certificate on acceptance date.
+        $acceptBy = $transfer['accept_by'];
+        if (empty($acceptBy) && ! empty($transfer['called_to_cure'])) {
+            $acceptBy = (new \DateTimeImmutable($effectiveReceivedOn))->modify('+3 months')->format('Y-m-d');
+        }
+
+        $this->db->table('clergy_transfer')
+            ->where('id', $transferId)
+            ->where('status_code', 'issued')
+            ->update([
+                'status_code'                   => 'accepted',
+                'received_on'                   => $effectiveReceivedOn,
+                'accept_by'                     => $acceptBy,
+                'acceptance_evidence_reference' => $acceptanceEvidence,
+                'accepted_on'                   => $acceptDate,
+                'accepted_authority_type'       => $authorityType,
+                'accepted_by_user_id'           => $acceptedByUserId,
+                'accepted_attestation_count'    => $attestationCount,
+                'certificate_issued_on'         => $acceptDate,
+                'prior_refusal_cleared'         => 1,
+                'updated_at'                    => $now,
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->failBool('CONFLICT', 'Transfer state changed before acceptance completed.');
+        }
+
+        return true;
+    }
+
+    /**
+     * Resolve single diocese of canonical residence:
+     *   1. Single active 'resident' diocese (not retired/transferred) -> active residence
+     *   2. Else single active 'retired' diocese (not transferred) -> retired residence
+     *   3. Else single active 'licensed' diocese (not transferred) -> fallback residence
+     * Multiple matching dioceses at the winning tier => MULTIPLE_RESIDENCE_DRIFT.
+     *
+     * @return array{ok: bool, code: ?string, message: ?string, diocese_id: ?int, is_retired: bool, status_code: ?string}
+     */
+    private function resolveCanonicalResidence(int $personId): array
+    {
+        $today = date('Y-m-d');
+        $rows = $this->db->table('clergy_canonical_status')
+            ->select('diocese_id, status_code')
+            ->where('person_id', $personId)
+            ->where('effective_from <=', $today)
+            ->groupStart()
+                ->where('effective_to IS NULL', null, false)
+                ->orWhere('effective_to >=', $today)
+            ->groupEnd()
+            ->get()
+            ->getResultArray();
+
+        $byDiocese = [];
+        foreach ($rows as $row) {
+            $dId = (int) ($row['diocese_id'] ?? 0);
+            if ($dId <= 0) {
+                continue;
+            }
+            $byDiocese[$dId][(string) $row['status_code']] = true;
+        }
+
+        $residentDioceses = [];
+        $retiredDioceses = [];
+        $licensedDioceses = [];
+
+        foreach ($byDiocese as $dId => $codes) {
+            if (isset($codes['transferred'])) {
+                continue;
+            }
+            if (isset($codes['retired'])) {
+                $retiredDioceses[] = $dId;
+                continue;
+            }
+            if (isset($codes['resident'])) {
+                $residentDioceses[] = $dId;
+                continue;
+            }
+            if (isset($codes['licensed'])) {
+                $licensedDioceses[] = $dId;
+            }
+        }
+
+        if ($residentDioceses !== []) {
+            if (count($residentDioceses) > 1) {
+                return [
+                    'ok' => false, 'code' => 'MULTIPLE_RESIDENCE_DRIFT',
+                    'message' => 'Canonical data drift: multiple dioceses record active resident standing for this cleric. Reconcile standing before transferring.',
+                    'diocese_id' => null, 'is_retired' => false, 'status_code' => null,
+                ];
+            }
+
+            return [
+                'ok' => true, 'code' => null, 'message' => null,
+                'diocese_id' => $residentDioceses[0], 'is_retired' => false, 'status_code' => 'resident',
+            ];
+        }
+
+        if ($retiredDioceses !== []) {
+            if (count($retiredDioceses) > 1) {
+                return [
+                    'ok' => false, 'code' => 'MULTIPLE_RESIDENCE_DRIFT',
+                    'message' => 'Canonical data drift: multiple dioceses record active retired standing for this cleric. Reconcile standing before transferring.',
+                    'diocese_id' => null, 'is_retired' => false, 'status_code' => null,
+                ];
+            }
+
+            return [
+                'ok' => true, 'code' => null, 'message' => null,
+                'diocese_id' => $retiredDioceses[0], 'is_retired' => true, 'status_code' => 'retired',
+            ];
+        }
+
+        if ($licensedDioceses !== []) {
+            if (count($licensedDioceses) > 1) {
+                return [
+                    'ok' => false, 'code' => 'MULTIPLE_RESIDENCE_DRIFT',
+                    'message' => 'Canonical data drift: multiple dioceses record active licensed standing without a single diocese of canonical residence. Reconcile standing before transferring.',
+                    'diocese_id' => null, 'is_retired' => false, 'status_code' => null,
+                ];
+            }
+
+            return [
+                'ok' => true, 'code' => null, 'message' => null,
+                'diocese_id' => $licensedDioceses[0], 'is_retired' => false, 'status_code' => 'licensed',
+            ];
+        }
+
+        return [
+            'ok' => false, 'code' => 'NO_CANONICAL_RESIDENCE',
+            'message' => 'No active diocese of canonical residence was found for this cleric.',
+            'diocese_id' => null, 'is_retired' => false, 'status_code' => null,
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function findActiveSendingClergyOffices(int $personId, int $userId, int $fromDioceseId): array
+    {
+        if ($fromDioceseId <= 0 || ! $this->db->tableExists('leadership_position')) {
+            return [];
+        }
+
+        $parishIds = array_map(
+            'intval',
+            array_column(
+                $this->db->table('parish')->select('id')->where('diocese_id', $fromDioceseId)->get()->getResultArray(),
+                'id'
+            )
+        );
+        $deaneryIds = $this->db->tableExists('deanery')
+            ? array_map(
+                'intval',
+                array_column(
+                    $this->db->table('deanery')->select('id')->where('diocese_id', $fromDioceseId)->get()->getResultArray(),
+                    'id'
+                )
+            )
+            : [];
+
+        $builder = $this->db->table('leadership_position lp')
+            ->select('lp.id, lp.scope_type, lp.parish_id, lp.deanery_id, lp.diocese_id, lp.title, lp.role_code, lp.started_at, p.name AS parish_name')
+            ->join('parish p', 'p.id = lp.parish_id', 'left')
+            ->where('lp.active', 1)
+            ->where('lp.revoked_at IS NULL', null, false)
+            ->where('lp.role_category', 'clergy')
+            ->groupStart()
+                ->where('lp.person_id', $personId)
+                ->orWhere('lp.user_id', $userId)
+            ->groupEnd()
+            ->groupStart()
+                ->groupStart()
+                    ->where('lp.scope_type', 'diocese')
+                    ->where('lp.diocese_id', $fromDioceseId)
+                ->groupEnd();
+
+        if ($parishIds !== []) {
+            $builder->orGroupStart()
+                ->where('lp.scope_type', 'parish')
+                ->whereIn('lp.parish_id', $parishIds)
+                ->groupEnd();
+        }
+        if ($deaneryIds !== []) {
+            $builder->orGroupStart()
+                ->where('lp.scope_type', 'deanery')
+                ->whereIn('lp.deanery_id', $deaneryIds)
+                ->groupEnd();
+        }
+
+        return $builder->groupEnd()->orderBy('lp.id', 'ASC')->get()->getResultArray();
+    }
+
+    private function lockTransfer(int $transferId): ?array
+    {
+        if ($transferId <= 0) {
+            return null;
+        }
+        if ($this->db->DBDriver === 'MySQLi') {
+            $row = $this->db->query('SELECT * FROM clergy_transfer WHERE id = ? FOR UPDATE', [$transferId])->getRowArray();
+            return is_array($row) ? $row : null;
+        }
+        $row = $this->db->table('clergy_transfer')->where('id', $transferId)->get()->getRowArray();
+
+        return is_array($row) ? $row : null;
+    }
+
+    private function findOpenTransferForPerson(int $personId): ?array
+    {
+        $row = $this->db->table('clergy_transfer')
+            ->where('person_id', $personId)
+            ->whereIn('status_code', ClergyTransferModel::OPEN_STATUSES)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+
+        return is_array($row) ? $row : null;
+    }
+
+    private function hasVerifiedOrder(int $personId, string $orderCode): bool
+    {
+        return $this->db->table('clergy_ordination')
+            ->where('person_id', $personId)
+            ->where('order_code', $orderCode)
+            ->where('verification_status', 'verified')
+            ->where('verified_at IS NOT NULL', null, false)
+            ->countAllResults() > 0;
+    }
+
+    private function hasActiveEpiscopalOffice(int $personId, int $userId): bool
+    {
+        $today = date('Y-m-d');
+
+        return $this->db->table('leadership_position')
+            ->whereIn('role_code', self::EPISCOPAL_OFFICES)
+            ->where('active', 1)
+            ->where('revoked_at IS NULL', null, false)
+            ->groupStart()
+                ->where('person_id', $personId)
+                ->orWhere('user_id', $userId)
+            ->groupEnd()
+            ->groupStart()
+                ->where('started_at IS NULL', null, false)
+                ->orWhere('started_at <=', $today)
+            ->groupEnd()
+            ->groupStart()
+                ->where('ended_at IS NULL', null, false)
+                ->orWhere('ended_at >=', $today)
+            ->groupEnd()
+            ->countAllResults() > 0;
+    }
+
+    private function holdsElevatedAdminGroup(int $userId): bool
+    {
+        return $this->db->table('auth_groups_users')
+            ->where('user_id', $userId)
+            ->whereIn('group', self::ELEVATED_GROUPS)
+            ->countAllResults() > 0;
+    }
+
+    /**
+     * Dispatch post-commit canonical notice. Errors are logged and swallowed so mail
+     * outages never roll back committed canonical state.
+     *
+     * @param array<string, mixed> $transfer
+     * @param array<string, mixed> $context
+     */
+    private function notify(string $event, array $transfer, array $context = []): void
+    {
+        if ($transfer === []) {
+            return;
+        }
+        try {
+            if ($this->notificationCallback !== null) {
+                ($this->notificationCallback)($event, $transfer, $context);
+                return;
+            }
+            if (class_exists(ClergyTransferNotificationService::class)) {
+                (new ClergyTransferNotificationService($this->db, $this->authority))
+                    ->dispatch($event, $transfer, $context);
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', sprintf('ClergyTransferService notify(%s) failed: %s', $event, $e->getMessage()));
+        }
+    }
+
+    private function isValidDate(string $value): bool
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function formatClericName(array $row): string
+    {
+        $first = trim((string) ($row['profile_nickname'] ?? ''));
+        if ($first === '') {
+            $first = trim((string) ($row['profile_first_name'] ?? ''));
+        }
+        $last = trim((string) ($row['profile_last_name'] ?? ''));
+        $name = trim($first . ' ' . $last);
+        if ($name !== '') {
+            return $name;
+        }
+
+        return trim((string) ($row['person_first_name'] ?? '') . ' ' . (string) ($row['person_last_name'] ?? ''));
+    }
+
+    private function clearError(): void
+    {
+        $this->lastErrorCode = null;
+        $this->lastErrorMessage = null;
+    }
+
+    private function fail(string $code, string $message): null
+    {
+        $this->lastErrorCode = $code;
+        $this->lastErrorMessage = $message;
+
+        return null;
+    }
+
+    private function failBool(string $code, string $message): bool
+    {
+        $this->lastErrorCode = $code;
+        $this->lastErrorMessage = $message;
+
+        return false;
+    }
+}

@@ -637,6 +637,8 @@ class ClergyAccounts extends BaseController
                 ->getResultArray()
             : [];
 
+        $transfers = (new \App\Services\ClergyTransferService($db))->listForPerson((int) ($clergy['person_id'] ?? 0));
+
         return view('Diocese\Views\Clergy/detail', array_merge(
             $this->getCommonViewData(lang('Clergy.detailTitle')),
             [
@@ -647,6 +649,7 @@ class ClergyAccounts extends BaseController
                 'identity'  => $db->table('auth_identities')
                     ->where('user_id', $id)->where('type', 'email_password')->get()->getRowArray(),
                 'canonical' => $this->canonicalSummary((int) ($clergy['person_id'] ?? 0), $dioceseId, (int) $clergy['id']),
+                'transfers' => $transfers,
             ]
         ));
     }
