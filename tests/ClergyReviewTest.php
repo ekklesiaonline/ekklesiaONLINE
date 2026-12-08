@@ -454,6 +454,35 @@ final class ClergyReviewTest extends CIUnitTestCase
             date('Y-m-d', strtotime('-1 year')), 'episcopal-ordination-register', $reviewer));
     }
 
+    public function testVerifyOrdinationDoesNotOverwriteExistingVerifiedEvidence(): void
+    {
+        [$diocese] = $this->places();
+        [$reviewer] = $this->ordinary($diocese);
+        [, $person] = $this->account();
+        $originalDate = date('Y-m-d', strtotime('-3 years'));
+        $ordinationId = $this->row('clergy_ordination', [
+            'person_id' => $person,
+            'order_code' => 'deacon',
+            'deacon_track' => 'transitional',
+            'ordained_on' => $originalDate,
+            'evidence_reference' => 'original-register-citation',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $review = new ClergyReviewService($this->db, $this->authorization());
+
+        self::assertNull($review->verifyOrdination($person, $diocese, 'deacon', 'transitional',
+            date('Y-m-d', strtotime('-2 years')), 'conflicting-citation', $reviewer));
+
+        self::assertSame(1, $this->db->table('clergy_ordination')
+            ->where('person_id', $person)->where('order_code', 'deacon')->countAllResults());
+        $row = $this->db->table('clergy_ordination')->where('id', $ordinationId)->get()->getRowArray();
+        self::assertSame('original-register-citation', $row['evidence_reference']);
+        self::assertSame($originalDate, $row['ordained_on']);
+        self::assertSame(999, (int) $row['verified_by_user_id']);
+    }
+
     public function testVerifyOrdinationUpdatesPendingExpectationInsteadOfDuplicatingIt(): void
     {
         [$diocese] = $this->places();
