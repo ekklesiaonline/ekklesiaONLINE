@@ -112,9 +112,10 @@ final class ClergySuccessionTest extends CIUnitTestCase
             self::assertNotEmpty($ended['revoked_at'], $label . ' revoked_at missing');
         }
 
-        self::assertSame(3, $this->db->table('clergy_access_grant')
+        $ordinaryPermCount = count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']);
+        self::assertSame($ordinaryPermCount, $this->db->table('clergy_access_grant')
             ->where('source_position_id', $positionId)->countAllResults());
-        self::assertSame(3, $this->db->table('clergy_access_grant')
+        self::assertSame($ordinaryPermCount, $this->db->table('clergy_access_grant')
             ->where('source_position_id', $ordinaryId)->where('revoked_at IS NOT NULL', null, false)
             ->countAllResults());
         self::assertNotNull($this->db->table('clergy_access_grant')->where('id', $delegationId)
@@ -339,7 +340,7 @@ final class ClergySuccessionTest extends CIUnitTestCase
 
         $grants = $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
             ->where('revoked_at', null)->get()->getResultArray();
-        self::assertCount(3, $grants);
+        self::assertCount(count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']), $grants);
         foreach ($grants as $grant) {
             self::assertSame($retirementOn, substr((string) $grant['ends_at'], 0, 10));
         }
@@ -398,7 +399,7 @@ final class ClergySuccessionTest extends CIUnitTestCase
             $actor, $ordinaryId, $rescheduledRetirement, 'amended-retirement-instrument'));
         self::assertSame($rescheduledRetirement, $this->db->table('leadership_position')
             ->where('id', $ordinaryId)->get()->getRow('ended_at'));
-        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']), $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
             ->where('revoked_at', null)->where('ends_at', $rescheduledRetirement . ' 23:59:59')->countAllResults());
     }
 
@@ -467,7 +468,7 @@ final class ClergySuccessionTest extends CIUnitTestCase
         $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
         self::assertNull($ordinary['approved_at']);
         self::assertNotNull($ordinary['revoked_at']);
-        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']), $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
             ->where('revoked_at IS NOT NULL', null, false)->countAllResults());
     }
 

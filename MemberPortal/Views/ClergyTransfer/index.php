@@ -149,6 +149,13 @@ $fromDioceseId = (int) ($eligibility['from_diocese_id'] ?? 0);
                                             <?php if (! empty($t['accepted_on'])): ?>
                                                 <div class="text-success"><?= lang('Clergy.transferAcceptedOn') ?>: <?= esc((string) $t['accepted_on']) ?></div>
                                             <?php endif; ?>
+                                            <?php if ($st === 'accepted'): ?>
+                                                <?php if (! empty($t['certificate_issued_on'])): ?>
+                                                    <div class="text-success"><?= lang('Clergy.transferCertificateIssuedOn') ?>: <?= esc((string) $t['certificate_issued_on']) ?></div>
+                                                <?php else: ?>
+                                                    <div><span class="badge border border-warning text-warning fw-normal"><?= lang('Clergy.transferCertificatePendingBadge') ?></span></div>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="text-end">
                                             <div class="d-inline-flex gap-1">

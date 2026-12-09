@@ -543,6 +543,7 @@ $queueName = static function (array $row): string {
                         <option value="governance.diocese.approve">governance.diocese.approve</option>
                         <option value="clergy.ordination.verify">clergy.ordination.verify</option>
                         <option value="clergy.appointment.manage">clergy.appointment.manage</option>
+                        <option value="clergy.transfer.sign">clergy.transfer.sign</option>
                     </select>
                 </div>
                 <div class="col-6">

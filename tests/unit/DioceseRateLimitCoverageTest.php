@@ -58,6 +58,7 @@ final class DioceseRateLimitCoverageTest extends CIUnitTestCase
             'diocese/clergy-review/transfers/resume/5',
             'diocese/clergy-review/transfers/accept/5',
             'diocese/clergy-review/transfers/decline/5',
+            'diocese/clergy-review/transfers/issue-certificate/5',
             'diocese/clergy-review/transfers/attest/5',
             // diocese/standing-committee/*
             'diocese/standing-committee/store',

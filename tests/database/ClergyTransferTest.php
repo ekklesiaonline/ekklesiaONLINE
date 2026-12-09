@@ -138,12 +138,18 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertFalse($service->acceptLetters($transferId, $toOrd['user_id'], 'ACC-2026-02', true));
         self::assertSame('INVALID_STATE', $service->lastErrorCode());
 
-        // Verify transfer record + Canon III.9.4.e certificate.
+        // Verify transfer record; Canon III.9.4.e certificate is NOT auto-issued on acceptance.
         $accepted = $service->findDetailed($transferId);
         self::assertSame('accepted', $accepted['status_code']);
         self::assertSame($today, $accepted['accepted_on']);
-        self::assertSame($today, $accepted['certificate_issued_on']);
-        self::assertStringContainsString('canonically transferred', $service->renderTransferCertificateText($accepted));
+        self::assertNull($accepted['certificate_issued_on']);
+
+        // Explicitly issue Canon III.9.4.e Certificate of Canonical Transfer.
+        self::assertTrue($service->issueTransferCertificate($transferId, $toOrd['user_id'], $today));
+        $certified = $service->findDetailed($transferId);
+        self::assertSame($today, $certified['certificate_issued_on']);
+        self::assertSame($toOrd['user_id'], (int) $certified['certificate_issued_by_user_id']);
+        self::assertStringContainsString('canonically transferred', $service->renderTransferCertificateText($certified));
 
         // Verify standing rows: sending resident closed on accepted_on - 1 day, sending transferred + receiving resident active today, third-diocese license untouched.
         $yesterday = (new \DateTimeImmutable($today))->modify('-1 day')->format('Y-m-d');
@@ -179,9 +185,9 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertSame($toDiocese, (int) $profile['diocese_id']);
         self::assertNull($profile['parish_id']);
 
-        // Notifications fired for requested, issued, and accepted.
+        // Notifications fired for requested, issued, accepted, and certificate_issued.
         $events = array_column($this->notifications, 'event');
-        self::assertSame(['requested', 'issued', 'accepted'], $events);
+        self::assertSame(['requested', 'issued', 'accepted', 'certificate_issued'], $events);
     }
 
     public function testEligibilityGatesRetiredDeaconBishopDriftAndElevatedAdmin(): void
@@ -387,13 +393,13 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertTrue($service->acceptLetters((int) $t2, $ord2['user_id'], 'ACC-OK', true));
 
         // Canon III.9.4.e guard on ClergyReviewService::approveOffice():
-        // If certificate_issued_on is NULL on an accepted transfer into d2, approving Rector in d2 fails; when set, succeeds!
+        // Because certificate_issued_on is NULL immediately after acceptLetters(), approving Rector in d2 fails organically;
+        // once issueTransferCertificate() is called, approveOffice() succeeds!
         $stagedPosId = $this->stageRectorOffice($toParish, $p2['user_id'], $p2['person_id'], $ord2['user_id']);
-        $this->db->table('clergy_transfer')->where('id', $t2)->update(['certificate_issued_on' => null]);
         $review = new ClergyReviewService($this->db, $this->authz());
         self::assertFalse($review->approveOffice($stagedPosId, $ord2['user_id'], 'Rector Call Approval'));
 
-        $this->db->table('clergy_transfer')->where('id', $t2)->update(['certificate_issued_on' => date('Y-m-d')]);
+        self::assertTrue($service->issueTransferCertificate((int) $t2, $ord2['user_id']));
         self::assertTrue($review->approveOffice($stagedPosId, $ord2['user_id'], 'Rector Call Approval'));
     }
 
@@ -430,8 +436,10 @@ final class ClergyTransferTest extends CIUnitTestCase
 
         $r1 = $this->seedUser($d2, 'hold.sc.recv1');
         $r2 = $this->seedUser($d2, 'hold.sc.recv2');
+        $r3 = $this->seedUser($d2, 'hold.sc.recv3');
         $committee->addMember($d2, $r1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $admin);
         $committee->addMember($d2, $r2['user_id'], StandingCommitteeService::ROLE_SECRETARY, 'lay', '2026-01-01', null, 'Conv 2026', $admin);
+        $committee->addMember($d2, $r3['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $admin);
 
         $priest = $this->seedCleric($d1, 'priest', 'resident');
         $service = $this->transferService();
@@ -458,7 +466,11 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertFalse($att1['executed']);
         self::assertCount(1, $service->listAttestations($tid, 'accept'));
 
-        // Placing on hold clears unexecuted 'accept' attestations while preserving 'issue' attestations.
+        // Non-officer Standing Committee member CANNOT unilaterally place a canonical hold.
+        self::assertFalse($service->placeOnHold($tid, $r3['user_id'], 'Unauthorized member hold'));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+
+        // President places hold -> clears unexecuted 'accept' attestations while preserving 'issue' attestations.
         self::assertTrue($service->placeOnHold($tid, $r1['user_id'], 'Title IV inquiry opened'));
         self::assertSame(1, $service->lastClearedAttestationCount());
         self::assertCount(0, $service->listAttestations($tid, 'accept'));
@@ -469,8 +481,20 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertNull($heldRow['accepted_committee_size_snapshot']);
         self::assertSame(0, (int) $heldRow['prior_refusal_cleared']);
 
-        // Resume from hold -> Meeting B attestations succeed without MEETING_MISMATCH.
-        self::assertTrue($service->resumeFromHold($tid, $r1['user_id'], 'Title IV exculpated'));
+        // Direct resumeFromHold() is blocked during a vacancy (requires committee majority attestation).
+        self::assertFalse($service->resumeFromHold($tid, $r1['user_id'], 'Unilateral resume blocked'));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+
+        // Collegial attest('resume') (2 of 3) resumes transfer to 'issued', then Meeting B accepts.
+        $meetingResume = date('Y-m-d', strtotime('-1 day'));
+        $res1 = $service->attest($tid, 'resume', $r1['user_id'], $meetingResume, 'RECV-MIN-RES', 'EXCULPATED-1');
+        self::assertTrue($res1['ok']);
+        self::assertFalse($res1['executed']);
+        $res2 = $service->attest($tid, 'resume', $r3['user_id'], $meetingResume, 'RECV-MIN-RES', 'EXCULPATED-2');
+        self::assertTrue($res2['ok']);
+        self::assertTrue($res2['executed']);
+        self::assertSame('issued', $res2['status_code']);
+
         $meetingB = date('Y-m-d');
         $b1 = $service->attest($tid, 'accept', $r1['user_id'], $meetingB, 'RECV-MIN-B', 'ACC-B1', [
             'prior_refusal_cleared' => true,
@@ -594,6 +618,102 @@ final class ClergyTransferTest extends CIUnitTestCase
         $profile = $this->db->table('profile')->where('user_id', $priest['user_id'])->get()->getRowArray();
         self::assertSame($d1, (int) $profile['diocese_id']);
         self::assertSame($fromParish, (int) $profile['parish_id']);
+    }
+
+    public function testStandingCommitteeNegativeActsExplicitCertificateAndDelegationSeparation(): void
+    {
+        $d1 = $this->seedDiocese('Neg From');
+        $d2 = $this->seedDiocese('Neg To');
+        $d3 = $this->seedDiocese('Neg Third');
+        $sysAdmin = $this->seedUser($d1, 'neg.sys')['user_id'];
+        $committee = new StandingCommitteeService($this->db);
+
+        // 1. Vacant sending diocese (2 members -> threshold 2) collegially refuses a suspended cleric.
+        $s1 = $this->seedUser($d1, 'neg.sc.s1');
+        $s2 = $this->seedUser($d1, 'neg.sc.s2');
+        $committee->addMember($d1, $s1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        $committee->addMember($d1, $s2['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+
+        $priest1 = $this->seedCleric($d1, 'priest', 'resident');
+        $service = $this->transferService();
+        $tRefuse = (int) $service->requestTransfer($priest1['user_id'], $d2);
+
+        // Cleric becomes suspended post-request; committee can STILL collegially refuse!
+        $this->seedStanding($priest1['person_id'], $d1, 'suspended', date('Y-m-d'));
+        $today = date('Y-m-d');
+        $ref1 = $service->attest($tRefuse, 'refuse', $s1['user_id'], $today, 'SC-REF-1', 'REF-EV-1', ['reason_code' => 'discipline_pending']);
+        self::assertTrue($ref1['ok']);
+        self::assertFalse($ref1['executed']);
+        $ref2 = $service->attest($tRefuse, 'refuse', $s2['user_id'], $today, 'SC-REF-1', 'REF-EV-2', ['reason_code' => 'discipline_pending']);
+        self::assertTrue($ref2['ok']);
+        self::assertTrue($ref2['executed']);
+        self::assertSame('refused', $ref2['status_code']);
+
+        // 2. Vacant receiving diocese (3 members -> threshold 2) collegially declines while called_to_cure blocks no_ministry_need.
+        $r1 = $this->seedUser($d2, 'neg.sc.r1');
+        $r2 = $this->seedUser($d2, 'neg.sc.r2');
+        $r3 = $this->seedUser($d2, 'neg.sc.r3');
+        $committee->addMember($d2, $r1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        $committee->addMember($d2, $r2['user_id'], StandingCommitteeService::ROLE_SECRETARY, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        $committee->addMember($d2, $r3['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+
+        $priest2 = $this->seedCleric($d1, 'priest', 'resident');
+        $toParish = $this->seedParish($d2, 'St. Cure');
+        $tDecline = (int) $service->requestTransfer($priest2['user_id'], $d2, true, $toParish);
+        self::assertTrue($service->attest($tDecline, 'issue', $s1['user_id'], $today, 'SC-ISS-1', 'LD-1', [
+            'pension_statement_reference' => 'CPG-1',
+            'good_standing_certified'     => true,
+        ])['ok']);
+        self::assertTrue($service->attest($tDecline, 'issue', $s2['user_id'], $today, 'SC-ISS-1', 'LD-2')['executed']);
+
+        // CURE_DECLINE_DISALLOWED enforced inside attest('decline').
+        $badDecline = $service->attest($tDecline, 'decline', $r1['user_id'], $today, 'SC-DEC-1', 'DEC-1', ['reason_code' => 'no_ministry_need']);
+        self::assertFalse($badDecline['ok']);
+        self::assertSame('CURE_DECLINE_DISALLOWED', $badDecline['code']);
+
+        $dec1 = $service->attest($tDecline, 'decline', $r1['user_id'], $today, 'SC-DEC-1', 'DEC-1', ['reason_code' => 'other_canonical']);
+        self::assertTrue($dec1['ok']);
+        self::assertFalse($dec1['executed']);
+        $dec2 = $service->attest($tDecline, 'decline', $r3['user_id'], $today, 'SC-DEC-1', 'DEC-2', ['reason_code' => 'other_canonical']);
+        self::assertTrue($dec2['ok']);
+        self::assertTrue($dec2['executed']);
+        self::assertSame('declined', $dec2['status_code']);
+
+        // 3. Explicit post-acceptance Certificate of Transfer rules (Standing Committee officer vs non-officer, validation, duplicate).
+        $priest3 = $this->seedCleric($d1, 'priest', 'resident');
+        $tCert = (int) $service->requestTransfer($priest3['user_id'], $d2);
+        self::assertTrue($service->attest($tCert, 'issue', $s1['user_id'], $today, 'SC-ISS-2', 'LD-3', [
+            'pension_statement_reference' => 'CPG-3',
+            'good_standing_certified'     => true,
+        ])['ok']);
+        self::assertTrue($service->attest($tCert, 'issue', $s2['user_id'], $today, 'SC-ISS-2', 'LD-4')['executed']);
+        self::assertTrue($service->attest($tCert, 'accept', $r1['user_id'], $today, 'SC-ACC-2', 'ACC-1', ['prior_refusal_cleared' => true])['ok']);
+        self::assertTrue($service->attest($tCert, 'accept', $r2['user_id'], $today, 'SC-ACC-2', 'ACC-2')['executed']);
+
+        // Non-officer member cannot issue certificate; pre-acceptance date invalid; officer succeeds; duplicate blocked.
+        self::assertFalse($service->issueTransferCertificate($tCert, $r3['user_id']));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+
+        self::assertFalse($service->issueTransferCertificate($tCert, $r2['user_id'], date('Y-m-d', strtotime('-1 day'))));
+        self::assertSame('INVALID_DATE', $service->lastErrorCode());
+
+        self::assertTrue($service->issueTransferCertificate($tCert, $r2['user_id']));
+        self::assertFalse($service->issueTransferCertificate($tCert, $r1['user_id']));
+        self::assertSame('CERTIFICATE_ALREADY_ISSUED', $service->lastErrorCode());
+
+        // 4. Delegation separation: clergy.ordination.verify delegate CANNOT issue/sign transfers; clergy.transfer.sign delegate CAN.
+        $ord3 = $this->seedOrdinary($d3, $sysAdmin);
+        $verifyOnly = $this->seedUser($d3, 'verify.only');
+        $transferDelegate = $this->seedUser($d3, 'transfer.del');
+        $review = new ClergyReviewService($this->db, $this->authz());
+        self::assertNotNull($review->issueDelegation($ord3['user_id'], $verifyOnly['user_id'], $d3, 'clergy.ordination.verify', date('Y-m-d', strtotime('+7 days')), 'Del Verify'));
+        self::assertNotNull($review->issueDelegation($ord3['user_id'], $transferDelegate['user_id'], $d3, 'clergy.transfer.sign', date('Y-m-d', strtotime('+7 days')), 'Del Transfer'));
+
+        $priest4 = $this->seedCleric($d3, 'priest', 'resident');
+        $tDel = (int) $service->requestTransfer($priest4['user_id'], $d2);
+        self::assertFalse($service->issueLetters($tDel, $verifyOnly['user_id'], 'LD-DENY', 'CPG-DENY', true));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+        self::assertTrue($service->issueLetters($tDel, $transferDelegate['user_id'], 'LD-ALLOW', 'CPG-ALLOW', true));
     }
 
     private function authz(): ClergyAuthorizationService

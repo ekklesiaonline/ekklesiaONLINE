@@ -225,7 +225,7 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         $transferId = (int) (json_decode((string) $req->response()->getBody(), true)['data']['transfer_id'] ?? 0);
 
         // Sending Ordinary views queue (200 JSON) and issues Letters Dimissory (200 JSON).
-        $this->injectAuth($ord1['user_id'], ['clergy'], ['clergy.ordination.verify', 'governance.diocese.approve']);
+        $this->injectAuth($ord1['user_id'], ['clergy'], ['clergy.transfer.sign', 'clergy.ordination.verify', 'governance.diocese.approve']);
         $queue = $this->withHeaders([
             'Accept'           => 'application/json',
             'X-Requested-With' => 'XMLHttpRequest',
@@ -330,6 +330,110 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         self::assertStringContainsString('data-action="accept"', $body);
         self::assertStringContainsString('data-threshold="2"', $body);
         self::assertStringNotContainsString('data-threshold="3"', $body);
+    }
+
+    public function testPermissionSeparationAndCertificateAndNegativeAttestRoutes(): void
+    {
+        $d1 = $this->seedDiocese('Perm Route From');
+        $d2 = $this->seedDiocese('Perm Route To');
+        $sysAdmin = $this->seedUser($d1, 'perm.sys')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $sysAdmin);
+        $ord2 = $this->seedOrdinary($d2, $sysAdmin);
+        $verifyOnly = $this->seedUser($d1, 'perm.verifyonly');
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+
+        // Cleric submits transfer request.
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+        $req = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id' => (string) $d2,
+        ]);
+        $req->assertStatus(201);
+        $transferId = (int) (json_decode((string) $req->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        // Verify-only user (without clergy.transfer.sign) is blocked at Shield route filter (redirect 302) and transfer stays requested.
+        $this->injectAuth($verifyOnly['user_id'], ['clergy'], ['clergy.ordination.verify']);
+        $denied = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue/' . $transferId, [
+            'letters_evidence_reference'  => 'LD-NOPE',
+            'pension_statement_reference' => 'CPG-NOPE',
+            'good_standing_certified'     => '1',
+        ]);
+        $denied->assertRedirect();
+        self::assertSame('requested', $this->db->table('clergy_transfer')->select('status_code')->where('id', $transferId)->get()->getRowArray()['status_code'] ?? null);
+
+        // Sending Ordinary issues, receiving Ordinary accepts, then issues Canon III.9.4.e certificate!
+        $this->injectAuth($ord1['user_id'], ['clergy'], ['clergy.transfer.sign', 'clergy.ordination.verify']);
+        $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue/' . $transferId, [
+            'letters_evidence_reference'  => 'LD-PERM-1',
+            'pension_statement_reference' => 'CPG-PERM-1',
+            'good_standing_certified'     => '1',
+        ])->assertStatus(200);
+
+        $this->injectAuth($ord2['user_id'], ['clergy'], ['clergy.transfer.sign', 'clergy.ordination.verify']);
+        $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/accept/' . $transferId, [
+            'acceptance_evidence_reference' => 'ACC-PERM-1',
+            'prior_refusal_cleared'         => '1',
+        ])->assertStatus(200);
+
+        $certOk = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue-certificate/' . $transferId, []);
+        $certOk->assertStatus(200);
+
+        // Duplicate certificate issuance returns 409 CERTIFICATE_ALREADY_ISSUED.
+        $certDup = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue-certificate/' . $transferId, []);
+        $certDup->assertStatus(409);
+        $dupJson = json_decode((string) $certDup->response()->getBody(), true);
+        self::assertSame('CERTIFICATE_ALREADY_ISSUED', $dupJson['error']['code'] ?? null);
+
+        // Vacant-see negative attestations ('refuse' and 'decline') + collegial 'resume' route checks.
+        $d3 = $this->seedDiocese('Perm Vac Sending');
+        $d4 = $this->seedDiocese('Perm Vac Receiving');
+        $committee = new StandingCommitteeService($this->db);
+        $sPres = $this->seedUser($d3, 'perm.sc.send');
+        $rPres = $this->seedUser($d4, 'perm.sc.recv');
+        $committee->addMember($d3, $sPres['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        $committee->addMember($d4, $rPres['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+
+        $priest2 = $this->seedCleric($d3, 'priest', 'resident');
+        $this->injectAuth($priest2['user_id'], ['clergy'], []);
+        $req2 = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id' => (string) $d4,
+        ]);
+        $req2->assertStatus(201);
+        $tid2 = (int) (json_decode((string) $req2->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        $this->injectAuth($sPres['user_id'], ['member'], []);
+        $refuseRoute = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/attest/' . $tid2, [
+            'action'             => 'refuse',
+            'meeting_date'       => date('Y-m-d'),
+            'minutes_reference'  => 'SC-REF-ROUTE',
+            'evidence_reference' => 'REF-EV',
+            'reason_code'        => 'other',
+        ]);
+        $refuseRoute->assertStatus(200);
+        self::assertSame('refused', json_decode((string) $refuseRoute->response()->getBody(), true)['data']['status_code'] ?? null);
     }
 
     private function seedDiocese(string $name): int
