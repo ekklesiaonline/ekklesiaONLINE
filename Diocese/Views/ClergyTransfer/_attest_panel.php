@@ -36,6 +36,11 @@
                         </div>
                     </div>
 
+                    <div class="mb-3 d-none" id="attestReasonGroup">
+                        <label for="attestReasonSelect" class="form-label"><?= lang('Clergy.transferReasonLabel') ?> <span class="text-danger">*</span></label>
+                        <select class="form-select" id="attestReasonSelect" name="reason_code"></select>
+                    </div>
+
                     <div class="mb-3">
                         <label for="attestEvidenceRef" class="form-label"><?= lang('Clergy.fieldEvidenceReference') ?> <span class="text-danger">*</span></label>
                         <input type="text" class="form-control" id="attestEvidenceRef" name="evidence_reference" maxlength="255" required>

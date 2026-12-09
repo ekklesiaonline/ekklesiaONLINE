@@ -107,7 +107,7 @@ final class EcclesiasticalAuthorityService
 
     /**
      * Whether a user may directly execute an Ecclesiastical Authority act
-     * (installed Ordinary or active diocesan delegate with clergy.ordination.verify).
+     * (installed Ordinary or active diocesan delegate with clergy.transfer.sign).
      */
     public function canActDirectly(int $userId, int $dioceseId, int $excludePersonId = 0): bool
     {
@@ -123,7 +123,7 @@ final class EcclesiasticalAuthorityService
             return false;
         }
 
-        return $this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId);
+        return $this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId);
     }
 
     /**
@@ -150,6 +150,24 @@ final class EcclesiasticalAuthorityService
     }
 
     /**
+     * Returns the user's active Standing Committee officer seat (President or Secretary)
+     * during a vacant see, or null otherwise.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function canActAsCommitteeOfficer(int $userId, int $dioceseId, int $excludePersonId = 0): ?array
+    {
+        $seat = $this->canActAsCommitteeMember($userId, $dioceseId, $excludePersonId);
+        if ($seat === null) {
+            return null;
+        }
+
+        return in_array((string) ($seat['role_code'] ?? ''), StandingCommitteeService::OFFICER_ROLES, true)
+            ? $seat
+            : null;
+    }
+
+    /**
      * Whether a user may view the diocesan transfer queue (Ordinary / delegate OR
      * active Standing Committee member of that diocese).
      */
@@ -158,7 +176,8 @@ final class EcclesiasticalAuthorityService
         if ($userId <= 0 || $dioceseId <= 0) {
             return false;
         }
-        if ($this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId)) {
+        if ($this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId)
+            || $this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId)) {
             return true;
         }
 
@@ -167,7 +186,7 @@ final class EcclesiasticalAuthorityService
 
     /**
      * Resolve user IDs that should receive canonical notices for this diocese's
-     * Ecclesiastical Authority (Ordinary + active diocesan verification delegates,
+     * Ecclesiastical Authority (Ordinary + active diocesan transfer-signing delegates,
      * or active portal-enabled Standing Committee members during vacancy).
      *
      * @return list<int>
@@ -183,7 +202,7 @@ final class EcclesiasticalAuthorityService
                 $delegates = $this->db->table('clergy_access_grant')
                     ->select('user_id, granted_by_user_id')
                     ->where('grant_type', 'delegation')
-                    ->where('permission', 'clergy.ordination.verify')
+                    ->where('permission', 'clergy.transfer.sign')
                     ->where('scope_type', 'diocese')
                     ->where('scope_id', $dioceseId)
                     ->where('starts_at <=', $now)
@@ -194,7 +213,7 @@ final class EcclesiasticalAuthorityService
                 foreach ($delegates as $row) {
                     $uid = (int) ($row['user_id'] ?? 0);
                     $grantedBy = (int) ($row['granted_by_user_id'] ?? 0);
-                    if ($this->isActiveDelegateForNotification($uid, $grantedBy, $dioceseId, 'clergy.ordination.verify')) {
+                    if ($this->isActiveDelegateForNotification($uid, $grantedBy, $dioceseId, 'clergy.transfer.sign')) {
                         $ids[] = $uid;
                     }
                 }

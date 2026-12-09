@@ -133,15 +133,24 @@ $authorityLabel = match ($authorityType) {
                             };
                             $dirColor = ! empty($t['is_outgoing']) ? 'warning' : 'info';
                             $dirLabel = ! empty($t['is_outgoing']) ? lang('Clergy.transferDirectionOutgoing') : lang('Clergy.transferDirectionIncoming');
+                            $isCommitteeOfficer = $committee_seat !== null && in_array((string) ($committee_seat['role_code'] ?? ''), ['standing_committee_president', 'standing_committee_secretary'], true);
                             $issueAtts = array_values(array_filter($t['attestations'] ?? [], static fn ($a) => ($a['action'] ?? '') === 'issue'));
+                            $refuseAtts = array_values(array_filter($t['attestations'] ?? [], static fn ($a) => ($a['action'] ?? '') === 'refuse'));
                             $acceptAtts = array_values(array_filter($t['attestations'] ?? [], static fn ($a) => ($a['action'] ?? '') === 'accept'));
+                            $declineAtts = array_values(array_filter($t['attestations'] ?? [], static fn ($a) => ($a['action'] ?? '') === 'decline'));
+                            $resumeAtts = array_values(array_filter($t['attestations'] ?? [], static fn ($a) => ($a['action'] ?? '') === 'resume'));
                             $isOutgoing = ! empty($t['is_outgoing']);
                             $isIncoming = ! empty($t['is_incoming']);
                             $threshold = (int) ($authority['threshold'] ?? 0);
-                            $issueSnapshotSize = (int) ($t['issued_committee_size_snapshot'] ?? ($issueAtts !== [] ? ($t['committee_size_snapshot'] ?? 0) : 0));
-                            $acceptSnapshotSize = (int) ($t['accepted_committee_size_snapshot'] ?? ($acceptAtts !== [] ? ($t['committee_size_snapshot'] ?? 0) : 0));
-                            $issueThreshold = $issueSnapshotSize > 0 ? intdiv($issueSnapshotSize, 2) + 1 : $threshold;
-                            $acceptThreshold = $acceptSnapshotSize > 0 ? intdiv($acceptSnapshotSize, 2) + 1 : $threshold;
+                            $resolveActThreshold = static function (array $atts, ?int $rowSnapshot) use ($threshold): int {
+                                $snap = (int) ($atts[0]['committee_size_snapshot'] ?? $rowSnapshot ?? 0);
+                                return $snap > 0 ? intdiv($snap, 2) + 1 : $threshold;
+                            };
+                            $issueThreshold = $resolveActThreshold($issueAtts, $t['issued_committee_size_snapshot'] ?? ($issueAtts !== [] ? ($t['committee_size_snapshot'] ?? null) : null));
+                            $refuseThreshold = $resolveActThreshold($refuseAtts, null);
+                            $acceptThreshold = $resolveActThreshold($acceptAtts, $t['accepted_committee_size_snapshot'] ?? ($acceptAtts !== [] ? ($t['committee_size_snapshot'] ?? null) : null));
+                            $declineThreshold = $resolveActThreshold($declineAtts, null);
+                            $resumeThreshold = $resolveActThreshold($resumeAtts, null);
                             ?>
                             <tr>
                                 <td>
@@ -175,11 +184,27 @@ $authorityLabel = match ($authorityType) {
                                     </span>
                                     <?php if ($st === 'requested' && $issueAtts !== []): ?>
                                         <div class="small text-muted mt-1">
-                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($issueAtts), $issueThreshold])) ?>
+                                            <?= esc(lang('Clergy.transferActionIssue')) ?>: <?= esc(lang('Clergy.transferAttestationProgress', [count($issueAtts), $issueThreshold])) ?>
                                         </div>
-                                    <?php elseif ($st === 'issued' && $acceptAtts !== []): ?>
+                                    <?php endif; ?>
+                                    <?php if ($st === 'requested' && $refuseAtts !== []): ?>
                                         <div class="small text-muted mt-1">
-                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($acceptAtts), $acceptThreshold])) ?>
+                                            <?= esc(lang('Clergy.transferActionRefuse')) ?>: <?= esc(lang('Clergy.transferAttestationProgress', [count($refuseAtts), $refuseThreshold])) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($st === 'issued' && $acceptAtts !== []): ?>
+                                        <div class="small text-muted mt-1">
+                                            <?= esc(lang('Clergy.transferActionAccept')) ?>: <?= esc(lang('Clergy.transferAttestationProgress', [count($acceptAtts), $acceptThreshold])) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if (in_array($st, ['issued', 'on_hold'], true) && $declineAtts !== []): ?>
+                                        <div class="small text-muted mt-1">
+                                            <?= esc(lang('Clergy.transferActionDecline')) ?>: <?= esc(lang('Clergy.transferAttestationProgress', [count($declineAtts), $declineThreshold])) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($st === 'on_hold' && $resumeAtts !== []): ?>
+                                        <div class="small text-muted mt-1">
+                                            <?= esc(lang('Clergy.transferActionResumeHold')) ?>: <?= esc(lang('Clergy.transferAttestationProgress', [count($resumeAtts), $resumeThreshold])) ?>
                                         </div>
                                     <?php endif; ?>
                                     <?php if (! empty($t['decision_reason_code'])): ?>
@@ -201,6 +226,13 @@ $authorityLabel = match ($authorityType) {
                                     <?php endif; ?>
                                     <?php if (! empty($t['accepted_on'])): ?>
                                         <div class="text-success"><?= lang('Clergy.transferAcceptedOn') ?>: <?= esc((string) $t['accepted_on']) ?></div>
+                                    <?php endif; ?>
+                                    <?php if ($st === 'accepted'): ?>
+                                        <?php if (! empty($t['certificate_issued_on'])): ?>
+                                            <div class="text-success"><?= lang('Clergy.transferCertificateIssuedOn') ?>: <?= esc((string) $t['certificate_issued_on']) ?></div>
+                                        <?php else: ?>
+                                            <div><span class="badge border border-warning text-warning fw-normal"><?= lang('Clergy.transferCertificatePendingBadge') ?></span></div>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-end">
@@ -242,6 +274,19 @@ $authorityLabel = match ($authorityType) {
                                                         data-minutes-ref="<?= esc((string) ($issueAtts[0]['minutes_reference'] ?? ''), 'attr') ?>"
                                                         data-pension-ref="<?= esc((string) ($t['pension_statement_reference'] ?? ''), 'attr') ?>">
                                                         <i class="bi bi-pen me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionAttestIssue') ?>
+                                                    </button>
+                                                </li>
+                                                <li><hr class="dropdown-divider"></li>
+                                                <li>
+                                                    <button type="button" class="dropdown-item text-danger js-open-attest"
+                                                        data-transfer-id="<?= (int) $t['id'] ?>"
+                                                        data-action="refuse"
+                                                        data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
+                                                        data-count="<?= count($refuseAtts) ?>"
+                                                        data-threshold="<?= $refuseThreshold ?>"
+                                                        data-meeting-date="<?= esc((string) ($refuseAtts[0]['meeting_date'] ?? ''), 'attr') ?>"
+                                                        data-minutes-ref="<?= esc((string) ($refuseAtts[0]['minutes_reference'] ?? ''), 'attr') ?>">
+                                                        <i class="bi bi-x-circle me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionAttestRefuse') ?>
                                                     </button>
                                                 </li>
                                             <?php endif; ?>
@@ -295,7 +340,7 @@ $authorityLabel = match ($authorityType) {
                                                 </li>
                                             <?php endif; ?>
 
-                                            <?php if ($isIncoming && $st === 'issued' && ! empty($t['received_on']) && ($can_act_directly || $committee_seat !== null)): ?>
+                                            <?php if ($isIncoming && $st === 'issued' && ! empty($t['received_on']) && ($can_act_directly || $isCommitteeOfficer)): ?>
                                                 <li>
                                                     <button type="button" class="dropdown-item text-warning js-open-hold"
                                                         data-transfer-id="<?= (int) $t['id'] ?>">
@@ -304,11 +349,26 @@ $authorityLabel = match ($authorityType) {
                                                 </li>
                                             <?php endif; ?>
 
-                                            <?php if ($isIncoming && $st === 'on_hold' && ($can_act_directly || $committee_seat !== null)): ?>
+                                            <?php if ($isIncoming && $st === 'on_hold' && $can_act_directly): ?>
                                                 <li>
                                                     <button type="button" class="dropdown-item js-open-resume"
                                                         data-transfer-id="<?= (int) $t['id'] ?>">
                                                         <i class="bi bi-play-circle me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionResumeHold') ?>
+                                                    </button>
+                                                </li>
+                                            <?php endif; ?>
+
+                                            <?php if ($isIncoming && $st === 'on_hold' && $committee_seat !== null): ?>
+                                                <li>
+                                                    <button type="button" class="dropdown-item js-open-attest"
+                                                        data-transfer-id="<?= (int) $t['id'] ?>"
+                                                        data-action="resume"
+                                                        data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
+                                                        data-count="<?= count($resumeAtts) ?>"
+                                                        data-threshold="<?= $resumeThreshold ?>"
+                                                        data-meeting-date="<?= esc((string) ($resumeAtts[0]['meeting_date'] ?? ''), 'attr') ?>"
+                                                        data-minutes-ref="<?= esc((string) ($resumeAtts[0]['minutes_reference'] ?? ''), 'attr') ?>">
+                                                        <i class="bi bi-play-circle me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionAttestResume') ?>
                                                     </button>
                                                 </li>
                                             <?php endif; ?>
@@ -320,6 +380,34 @@ $authorityLabel = match ($authorityType) {
                                                         data-transfer-id="<?= (int) $t['id'] ?>"
                                                         data-called-to-cure="<?= ! empty($t['called_to_cure']) ? '1' : '0' ?>">
                                                         <i class="bi bi-slash-circle me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionDecline') ?>
+                                                    </button>
+                                                </li>
+                                            <?php endif; ?>
+
+                                            <?php if ($isIncoming && in_array($st, ['issued', 'on_hold'], true) && $committee_seat !== null): ?>
+                                                <li><hr class="dropdown-divider"></li>
+                                                <li>
+                                                    <button type="button" class="dropdown-item text-danger js-open-attest"
+                                                        data-transfer-id="<?= (int) $t['id'] ?>"
+                                                        data-action="decline"
+                                                        data-called-to-cure="<?= ! empty($t['called_to_cure']) ? '1' : '0' ?>"
+                                                        data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
+                                                        data-count="<?= count($declineAtts) ?>"
+                                                        data-threshold="<?= $declineThreshold ?>"
+                                                        data-meeting-date="<?= esc((string) ($declineAtts[0]['meeting_date'] ?? ''), 'attr') ?>"
+                                                        data-minutes-ref="<?= esc((string) ($declineAtts[0]['minutes_reference'] ?? ''), 'attr') ?>">
+                                                        <i class="bi bi-slash-circle me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionAttestDecline') ?>
+                                                    </button>
+                                                </li>
+                                            <?php endif; ?>
+
+                                            <?php if ($isIncoming && $st === 'accepted' && empty($t['certificate_issued_on']) && ($can_act_directly || $isCommitteeOfficer)): ?>
+                                                <li>
+                                                    <button type="button" class="dropdown-item text-success js-open-certificate"
+                                                        data-transfer-id="<?= (int) $t['id'] ?>"
+                                                        data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
+                                                        data-accepted-on="<?= esc((string) ($t['accepted_on'] ?? ''), 'attr') ?>">
+                                                        <i class="bi bi-award me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionIssueCertificate') ?>
                                                     </button>
                                                 </li>
                                             <?php endif; ?>
@@ -398,6 +486,31 @@ $authorityLabel = match ($authorityType) {
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
                     <button type="submit" class="btn btn-outline-danger" id="decisionSubmitBtn"><?= lang('App.confirm') ?></button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="issueCertificateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="issueCertificateForm">
+                <div class="modal-header">
+                    <h5 class="modal-title"><?= lang('Clergy.transferCertificateModalTitle') ?></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= esc(lang('App.close')) ?>"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="certificateTransferId">
+                    <p class="mb-2"><strong><?= lang('Clergy.transferClericLabel') ?>:</strong> <span id="certificateClericName"></span></p>
+                    <div class="mb-3">
+                        <label for="certificateIssuedOnInput" class="form-label"><?= lang('Clergy.transferCertificateDateLabel') ?> <span class="text-danger">*</span></label>
+                        <input type="date" class="form-control" id="certificateIssuedOnInput" name="certificate_issued_on" max="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
+                    <button type="submit" class="btn btn-outline-success"><?= lang('Clergy.transferActionIssueCertificate') ?></button>
                 </div>
             </form>
         </div>
@@ -576,6 +689,31 @@ $authorityLabel = match ($authorityType) {
             document.getElementById('attestReceivedOn').value = btn.dataset.receivedOn || '';
             document.getElementById('attestIssueFields').classList.toggle('d-none', action !== 'issue');
             document.getElementById('attestAcceptFields').classList.toggle('d-none', action !== 'accept');
+
+            const reasonGroup = document.getElementById('attestReasonGroup');
+            const reasonSel = document.getElementById('attestReasonSelect');
+            reasonSel.innerHTML = '';
+            let reasons = [];
+            if (action === 'refuse') {
+                reasons = refuseReasons;
+            } else if (action === 'decline') {
+                const called = btn.dataset.calledToCure === '1';
+                reasons = called ? declineReasons.filter(function (r) { return r !== 'no_ministry_need'; }) : declineReasons;
+            }
+            if (reasons.length > 0) {
+                reasons.forEach(function (r) {
+                    const opt = document.createElement('option');
+                    opt.value = r;
+                    opt.textContent = r.replace(/_/g, ' ');
+                    reasonSel.appendChild(opt);
+                });
+                reasonGroup.classList.remove('d-none');
+                reasonSel.required = true;
+            } else {
+                reasonGroup.classList.add('d-none');
+                reasonSel.required = false;
+            }
+
             new bootstrap.Modal(document.getElementById('attestTransferModal')).show();
         });
     });
@@ -583,7 +721,7 @@ $authorityLabel = match ($authorityType) {
     document.getElementById('attestTransferForm')?.addEventListener('submit', function (e) {
         e.preventDefault();
         const id = document.getElementById('attestTransferId').value;
-        postForm(baseUrl + '/attest/' + id, {
+        const payload = {
             action: document.getElementById('attestAction').value,
             meeting_date: document.getElementById('attestMeetingDate').value,
             minutes_reference: document.getElementById('attestMinutesRef').value,
@@ -592,6 +730,29 @@ $authorityLabel = match ($authorityType) {
             good_standing_certified: document.getElementById('attestGoodStandingCert').checked ? '1' : '0',
             prior_refusal_cleared: document.getElementById('attestPriorRefusalCleared').checked ? '1' : '0',
             received_on: document.getElementById('attestReceivedOn').value,
+        };
+        if (!document.getElementById('attestReasonGroup').classList.contains('d-none')) {
+            payload.reason_code = document.getElementById('attestReasonSelect').value;
+        }
+        postForm(baseUrl + '/attest/' + id, payload).then(notifyResult).catch(function () { notifyResult(null); });
+    });
+
+    document.querySelectorAll('.js-open-certificate').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('certificateTransferId').value = btn.dataset.transferId;
+            document.getElementById('certificateClericName').textContent = btn.dataset.clericName || '';
+            const dateInput = document.getElementById('certificateIssuedOnInput');
+            dateInput.min = btn.dataset.acceptedOn || '';
+            dateInput.value = '<?= date('Y-m-d') ?>';
+            new bootstrap.Modal(document.getElementById('issueCertificateModal')).show();
+        });
+    });
+
+    document.getElementById('issueCertificateForm')?.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const id = document.getElementById('certificateTransferId').value;
+        postForm(baseUrl + '/issue-certificate/' + id, {
+            certificate_issued_on: document.getElementById('certificateIssuedOnInput').value,
         }).then(notifyResult).catch(function () { notifyResult(null); });
     });
 

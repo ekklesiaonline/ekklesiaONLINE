@@ -17,15 +17,16 @@ class ClergyTransferAttestationModel extends Model
     protected $protectFields    = true;
     protected $allowedFields    = [
         'transfer_id', 'action', 'member_id', 'meeting_date', 'minutes_reference',
-        'evidence_reference', 'attested_at',
+        'evidence_reference', 'committee_size_snapshot', 'attested_at',
     ];
 
     protected bool $allowEmptyInserts = false;
     protected bool $updateOnlyChanged = true;
 
     protected array $casts = [
-        'transfer_id' => '?int',
-        'member_id'   => '?int',
+        'transfer_id'             => '?int',
+        'member_id'               => '?int',
+        'committee_size_snapshot' => '?int',
     ];
 
     protected $useTimestamps = true;

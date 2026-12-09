@@ -15,7 +15,7 @@ use CodeIgniter\HTTP\ResponseInterface;
  * Diocesan Letters Dimissory transfer queue and canonical action endpoints.
  *
  * Authorization is resolved server-side via EcclesiasticalAuthorityService:
- * - Installed Ordinary / active diocesan delegate (clergy.ordination.verify)
+ * - Installed Ordinary / active diocesan delegate (clergy.transfer.sign)
  * - Active Standing Committee member during a vacant see (attestation path)
  * - Scoped diocesan admin may view the queue read-only.
  */
@@ -396,7 +396,7 @@ class ClergyTransfers extends BaseController
     public function attest(int $transferId): ResponseInterface
     {
         if (! $this->validate([
-            'action'                      => 'required|in_list[issue,accept]',
+            'action'                      => 'required|in_list[issue,refuse,accept,decline,resume]',
             'meeting_date'                => 'required|valid_date[Y-m-d]',
             'minutes_reference'           => 'required|max_length[255]',
             'evidence_reference'          => 'required|max_length[255]',
@@ -404,6 +404,7 @@ class ClergyTransfers extends BaseController
             'good_standing_certified'     => 'permit_empty|in_list[0,1,true,false,yes,on]',
             'prior_refusal_cleared'       => 'permit_empty|in_list[0,1,true,false,yes,on]',
             'received_on'                 => 'permit_empty|valid_date[Y-m-d]',
+            'reason_code'                 => 'permit_empty|max_length[32]',
         ])) {
             return $this->jsonResponse(
                 $this->apiErrorPayload(lang('Clergy.transferValidationFailed'), 422, 'VALIDATION_FAILED', $this->validator->getErrors()),
@@ -417,6 +418,7 @@ class ClergyTransfers extends BaseController
             'good_standing_certified'     => in_array((string) ($this->request->getPost('good_standing_certified') ?? ''), ['1', 'true', 'yes', 'on'], true),
             'prior_refusal_cleared'       => in_array((string) ($this->request->getPost('prior_refusal_cleared') ?? ''), ['1', 'true', 'yes', 'on'], true),
             'received_on'                 => trim((string) ($this->request->getPost('received_on') ?? '')),
+            'reason_code'                 => trim((string) ($this->request->getPost('reason_code') ?? '')),
         ];
 
         $service = new ClergyTransferService();
@@ -444,7 +446,14 @@ class ClergyTransfers extends BaseController
         ]);
 
         if ($result['executed']) {
-            $this->audit()->log($action === 'issue' ? 'clergy.transfer.issued' : 'clergy.transfer.accepted', [
+            $auditEvent = match ($action) {
+                'issue'   => 'clergy.transfer.issued',
+                'refuse'  => 'clergy.transfer.refused',
+                'accept'  => 'clergy.transfer.accepted',
+                'decline' => 'clergy.transfer.declined',
+                'resume'  => 'clergy.transfer.resumed',
+            };
+            $this->audit()->log($auditEvent, [
                 'entity_type'       => 'clergy_transfer',
                 'entity_id'         => $transferId,
                 'authority_type'    => EcclesiasticalAuthorityService::TYPE_STANDING_COMMITTEE,
@@ -452,12 +461,18 @@ class ClergyTransfers extends BaseController
             ]);
         }
 
+        $executedMessage = match ($action) {
+            'issue'   => lang('Clergy.transferIssuedSuccess'),
+            'refuse'  => lang('Clergy.transferRefusedSuccess'),
+            'accept'  => lang('Clergy.transferAcceptedSuccess'),
+            'decline' => lang('Clergy.transferDeclinedSuccess'),
+            'resume'  => lang('Clergy.transferResumedSuccess'),
+        };
+
         return $this->jsonResponse([
             'success' => true,
-            'message' => $result['executed']
-                ? ($action === 'issue' ? lang('Clergy.transferIssuedSuccess') : lang('Clergy.transferAcceptedSuccess'))
-                : lang('Clergy.transferAttestationRecorded'),
-            'data' => [
+            'message' => $result['executed'] ? $executedMessage : lang('Clergy.transferAttestationRecorded'),
+            'data'    => [
                 'transfer_id'       => $transferId,
                 'action'            => $action,
                 'executed'          => $result['executed'],
@@ -465,6 +480,42 @@ class ClergyTransfers extends BaseController
                 'threshold'         => $result['threshold'],
                 'snapshot_size'     => $result['snapshot_size'],
                 'status_code'       => $result['status_code'],
+            ],
+        ]);
+    }
+
+    public function issueCertificate(int $transferId): ResponseInterface
+    {
+        if (! $this->validate([
+            'certificate_issued_on' => 'permit_empty|valid_date[Y-m-d]',
+        ])) {
+            return $this->jsonResponse(
+                $this->apiErrorPayload(lang('Clergy.transferValidationFailed'), 422, 'VALIDATION_FAILED', $this->validator->getErrors()),
+                422
+            );
+        }
+
+        $issuedOn = trim((string) ($this->request->getPost('certificate_issued_on') ?? ''));
+        $service = new ClergyTransferService();
+        if (! $service->issueTransferCertificate($transferId, (int) auth()->id(), $issuedOn !== '' ? $issuedOn : null)) {
+            return $this->serviceFailureResponse($service);
+        }
+
+        $detailed = $service->findDetailed($transferId);
+        $certDate = (string) ($detailed['certificate_issued_on'] ?? ($issuedOn !== '' ? $issuedOn : date('Y-m-d')));
+
+        $this->audit()->log('clergy.transfer.certificate_issued', [
+            'entity_type'           => 'clergy_transfer',
+            'entity_id'             => $transferId,
+            'certificate_issued_on' => $certDate,
+        ]);
+
+        return $this->jsonResponse([
+            'success' => true,
+            'message' => lang('Clergy.transferCertificateIssuedSuccess'),
+            'data'    => [
+                'transfer_id'           => $transferId,
+                'certificate_issued_on' => $certDate,
             ],
         ]);
     }
@@ -507,14 +558,14 @@ class ClergyTransfers extends BaseController
             return (int) $seat['diocese_id'];
         }
 
-        // 2. Active diocesan verification delegation.
+        // 2. Active diocesan transfer-signing or verification delegation.
         if ($db->tableExists('clergy_access_grant')) {
             $now = date('Y-m-d H:i:s');
             $grant = $db->table('clergy_access_grant')
                 ->select('scope_id')
                 ->where('user_id', $userId)
                 ->where('scope_type', 'diocese')
-                ->where('permission', 'clergy.ordination.verify')
+                ->whereIn('permission', ['clergy.transfer.sign', 'clergy.ordination.verify'])
                 ->where('starts_at <=', $now)
                 ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
                 ->where('revoked_at', null)

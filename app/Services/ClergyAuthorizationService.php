@@ -28,6 +28,9 @@ final class ClergyAuthorizationService
         'clergy.appointment.manage' => [
             'target' => 'diocese', 'scopes' => ['diocese'], 'offices' => ['diocesan_bishop'], 'order' => 'bishop',
         ],
+        'clergy.transfer.sign' => [
+            'target' => 'diocese', 'scopes' => ['diocese'], 'offices' => ['diocesan_bishop'], 'order' => 'bishop',
+        ],
         'deanery.view' => [
             'target' => 'deanery', 'scopes' => ['deanery'],
             'offices' => ['regional_dean', 'deanery_dean'], 'order' => 'priest',
@@ -175,7 +178,7 @@ final class ClergyAuthorizationService
                 return $grant;
             }
             if ($grant['grant_type'] === 'delegation'
-                && in_array($permission, ['governance.diocese.approve', 'clergy.ordination.verify', 'clergy.appointment.manage'], true)
+                && in_array($permission, ['governance.diocese.approve', 'clergy.ordination.verify', 'clergy.appointment.manage', 'clergy.transfer.sign'], true)
                 && $scopeType === 'diocese' && $scopeId === $targetId
                 && (int) $grant['granted_by_user_id'] !== $actorId
                 && ! $this->hasSystemWideSuspension($this->personForUser($actorId))

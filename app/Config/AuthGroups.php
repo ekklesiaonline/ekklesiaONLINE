@@ -251,6 +251,7 @@ class AuthGroups extends ShieldAuthGroups
         'clergy.directory.view'     => 'View the scoped clergy directory',
         'clergy.ordination.verify'  => 'Verify documented ordination',
         'clergy.appointment.manage' => 'Review ecclesial appointments',
+        'clergy.transfer.sign'      => 'Sign and decide inter-diocese Letters Dimissory transfers',
         'pastoral.parish.view'      => 'View assigned parish pastoral information',
         'pastoral.parish.manage'    => 'Manage assigned parish pastoral activities',
         'deanery.view'             => 'View deaneries within the authorized diocese or office scope',

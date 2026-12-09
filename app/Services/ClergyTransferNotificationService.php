@@ -33,7 +33,7 @@ final class ClergyTransferNotificationService
     /**
      * Dispatch canonical prompt notices for a transfer lifecycle event.
      *
-     * @param string               $event   requested|issued|accepted|on_hold|declined|refused|withdrawn|void
+     * @param string               $event   requested|issued|accepted|certificate_issued|on_hold|resumed|declined|refused|withdrawn|void
      * @param array<string, mixed> $transfer Enriched transfer row
      * @param array<string, mixed> $context  Optional context (e.g. affected_parish_ids)
      * @return int Number of emails successfully queued/sent
@@ -56,11 +56,11 @@ final class ClergyTransferNotificationService
                 $this->authority->notifyRecipients($toDioceseId),
                 $this->parishPrimaryAdminUserIds((array) ($context['affected_parish_ids'] ?? []))
             ),
-            'on_hold' => array_merge(
+            'certificate_issued' => array_merge(
                 [$clericUserId],
-                $this->authority->notifyRecipients($fromDioceseId)
+                $this->authority->notifyRecipients($toDioceseId)
             ),
-            'declined' => array_merge(
+            'on_hold', 'resumed', 'declined' => array_merge(
                 [$clericUserId],
                 $this->authority->notifyRecipients($fromDioceseId)
             ),
@@ -81,7 +81,7 @@ final class ClergyTransferNotificationService
             return 0;
         }
 
-        $scopeDioceseId = in_array($event, ['accepted', 'declined', 'on_hold'], true)
+        $scopeDioceseId = in_array($event, ['accepted', 'certificate_issued', 'declined', 'on_hold', 'resumed'], true)
             ? $toDioceseId
             : $fromDioceseId;
         $scope = $this->emailScope->resolveScope(['diocese_id' => $scopeDioceseId]);
@@ -154,7 +154,7 @@ final class ClergyTransferNotificationService
                     "Prompt Canonical Notice (Canons III.9.4.b / III.7.6.b.2):\n\n"
                     . "Letters Dimissory (#%d) for %s have been accepted by the Ecclesiastical Authority of %s effective %s.\n"
                     . "Canonical residence has transferred from %s to %s, and any active clergy offices in %s have been ended effective on the acceptance date.\n"
-                    . "Certificate of Transfer issued on: %s."
+                    . "Per Canon III.9.4.e, the Certificate of Canonical Transfer must be issued separately by %s before taking charge of a congregation."
                     . '%s',
                     $transferId,
                     $clericName,
@@ -163,8 +163,21 @@ final class ClergyTransferNotificationService
                     $fromName,
                     $toName,
                     $fromName,
-                    (string) ($transfer['certificate_issued_on'] ?? $transfer['accepted_on'] ?? ''),
+                    $toName,
                     $cpgReminder
+                ),
+            ],
+            'certificate_issued' => [
+                sprintf('[ekklesiaONLINE] Certificate of Canonical Transfer Issued — %s', $clericName),
+                sprintf(
+                    "Canon III.9.4.e Certificate Issued:\n\n"
+                    . "A Certificate of Canonical Transfer (#%d) for %s has been issued by the Ecclesiastical Authority of %s on %s.\n"
+                    . 'The cleric is now eligible to take charge of a congregation in %s.',
+                    $transferId,
+                    $clericName,
+                    $toName,
+                    (string) ($transfer['certificate_issued_on'] ?? ''),
+                    $toName
                 ),
             ],
             'on_hold' => [
@@ -173,6 +186,17 @@ final class ClergyTransferNotificationService
                     "Canonical Notice (Canon III.9.4.d):\n\n"
                     . "Transfer #%d for %s (%s -> %s) has been placed on canonical hold by the receiving Ecclesiastical Authority pending inquiry.\n"
                     . 'Please consult the diocesan offices directly for canonical follow-up.',
+                    $transferId,
+                    $clericName,
+                    $fromName,
+                    $toName
+                ),
+            ],
+            'resumed' => [
+                sprintf('[ekklesiaONLINE] Canonical Transfer Hold Released — %s', $clericName),
+                sprintf(
+                    "Canonical Notice (Canon III.9.4.d):\n\n"
+                    . "The canonical hold on transfer #%d for %s (%s -> %s) has been released after exculpation; Letters Dimissory are restored to issued status.",
                     $transferId,
                     $clericName,
                     $fromName,

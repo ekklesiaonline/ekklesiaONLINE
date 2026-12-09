@@ -33,13 +33,14 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         // Standing Committee seat membership server-side.
         $routes->get('transfers/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::index/$1');
         $routes->post('transfers/acknowledge-intent/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::acknowledgeIntent/$1');
-        $routes->post('transfers/issue/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::issue/$1', ['filter' => 'permission:clergy.ordination.verify']);
-        $routes->post('transfers/refuse/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::refuse/$1', ['filter' => 'permission:clergy.ordination.verify']);
+        $routes->post('transfers/issue/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::issue/$1', ['filter' => 'permission:clergy.transfer.sign']);
+        $routes->post('transfers/refuse/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::refuse/$1', ['filter' => 'permission:clergy.transfer.sign']);
         $routes->post('transfers/receive/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::receive/$1');
         $routes->post('transfers/hold/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::hold/$1');
-        $routes->post('transfers/resume/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::resume/$1');
-        $routes->post('transfers/accept/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::accept/$1', ['filter' => 'permission:clergy.ordination.verify']);
-        $routes->post('transfers/decline/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::decline/$1', ['filter' => 'permission:clergy.ordination.verify']);
+        $routes->post('transfers/resume/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::resume/$1', ['filter' => 'permission:clergy.transfer.sign']);
+        $routes->post('transfers/accept/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::accept/$1', ['filter' => 'permission:clergy.transfer.sign']);
+        $routes->post('transfers/decline/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::decline/$1', ['filter' => 'permission:clergy.transfer.sign']);
+        $routes->post('transfers/issue-certificate/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::issueCertificate/$1');
         $routes->post('transfers/attest/(:num)', '\\App\\Controllers\\Diocese\\ClergyTransfers::attest/$1');
     });
 

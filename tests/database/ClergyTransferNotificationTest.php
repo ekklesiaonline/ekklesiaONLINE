@@ -98,38 +98,43 @@ final class ClergyTransferNotificationTest extends CIUnitTestCase
 
         // 1. Valid delegate (active delegation grant + direct Shield permission + active portal + no suspension)
         $validDelegate = $this->seedUser($fromDiocese, 'del.valid');
-        $this->grantVerificationDelegation($fromOrd['user_id'], $validDelegate['user_id'], $fromDiocese);
-        $this->grantShieldPermission($validDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($fromOrd['user_id'], $validDelegate['user_id'], $fromDiocese);
+        $this->grantShieldPermission($validDelegate['user_id'], 'clergy.transfer.sign');
+
+        // 1b. Ordination-verification-only delegate (must NOT receive transfer notices)
+        $verifyOnlyDelegate = $this->seedUser($fromDiocese, 'del.verifyonly');
+        $this->grantTransferDelegation($fromOrd['user_id'], $verifyOnlyDelegate['user_id'], $fromDiocese, ['permission' => 'clergy.ordination.verify']);
+        $this->grantShieldPermission($verifyOnlyDelegate['user_id'], 'clergy.ordination.verify');
 
         // 2. Revoked delegate
         $revokedDelegate = $this->seedUser($fromDiocese, 'del.revoked');
-        $this->grantVerificationDelegation($fromOrd['user_id'], $revokedDelegate['user_id'], $fromDiocese, ['revoked_at' => date('Y-m-d H:i:s')]);
-        $this->grantShieldPermission($revokedDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($fromOrd['user_id'], $revokedDelegate['user_id'], $fromDiocese, ['revoked_at' => date('Y-m-d H:i:s')]);
+        $this->grantShieldPermission($revokedDelegate['user_id'], 'clergy.transfer.sign');
 
         // 3. Expired delegate
         $expiredDelegate = $this->seedUser($fromDiocese, 'del.expired');
-        $this->grantVerificationDelegation($fromOrd['user_id'], $expiredDelegate['user_id'], $fromDiocese, ['ends_at' => date('Y-m-d H:i:s', strtotime('-1 day'))]);
-        $this->grantShieldPermission($expiredDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($fromOrd['user_id'], $expiredDelegate['user_id'], $fromDiocese, ['ends_at' => date('Y-m-d H:i:s', strtotime('-1 day'))]);
+        $this->grantShieldPermission($expiredDelegate['user_id'], 'clergy.transfer.sign');
 
         // 4. Suspended delegate
         $suspendedDelegate = $this->seedUser($fromDiocese, 'del.suspended');
-        $this->grantVerificationDelegation($fromOrd['user_id'], $suspendedDelegate['user_id'], $fromDiocese);
-        $this->grantShieldPermission($suspendedDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($fromOrd['user_id'], $suspendedDelegate['user_id'], $fromDiocese);
+        $this->grantShieldPermission($suspendedDelegate['user_id'], 'clergy.transfer.sign');
         $this->seedStanding($suspendedDelegate['person_id'], $fromDiocese, 'suspended', date('Y-m-d', strtotime('-1 week')));
 
         // 5. Inactive-portal delegate
         $inactiveDelegate = $this->seedUser($fromDiocese, 'del.inactive', false);
-        $this->grantVerificationDelegation($fromOrd['user_id'], $inactiveDelegate['user_id'], $fromDiocese);
-        $this->grantShieldPermission($inactiveDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($fromOrd['user_id'], $inactiveDelegate['user_id'], $fromDiocese);
+        $this->grantShieldPermission($inactiveDelegate['user_id'], 'clergy.transfer.sign');
 
         // 6. Permissionless delegate (has clergy_access_grant row, lacks Shield permission)
         $noPermDelegate = $this->seedUser($fromDiocese, 'del.noperm');
-        $this->grantVerificationDelegation($fromOrd['user_id'], $noPermDelegate['user_id'], $fromDiocese);
+        $this->grantTransferDelegation($fromOrd['user_id'], $noPermDelegate['user_id'], $fromDiocese);
 
         // 7. Receiving diocese delegate (must NOT be notified on 'requested')
         $toDelegate = $this->seedUser($toDiocese, 'del.recv');
-        $this->grantVerificationDelegation($toOrd['user_id'], $toDelegate['user_id'], $toDiocese);
-        $this->grantShieldPermission($toDelegate['user_id'], 'clergy.ordination.verify');
+        $this->grantTransferDelegation($toOrd['user_id'], $toDelegate['user_id'], $toDiocese);
+        $this->grantShieldPermission($toDelegate['user_id'], 'clergy.transfer.sign');
 
         $sent = [];
         $emailScope = $this->fakeEmailScope($sent);
@@ -258,13 +263,15 @@ final class ClergyTransferNotificationTest extends CIUnitTestCase
         ];
 
         $cases = [
-            'issued'    => [$fromDiocese, [$cleric['email'], $toOrd['email']], []],
-            'accepted'  => [$toDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email'], $parishAdmin['email']], ['affected_parish_ids' => [$affectedParish]]],
-            'on_hold'   => [$toDiocese, [$cleric['email'], $fromOrd['email']], []],
-            'declined'  => [$toDiocese, [$cleric['email'], $fromOrd['email']], []],
-            'refused'   => [$fromDiocese, [$cleric['email'], $toOrd['email']], []],
-            'withdrawn' => [$fromDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email']], []],
-            'void'      => [$fromDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email']], []],
+            'issued'             => [$fromDiocese, [$cleric['email'], $toOrd['email']], []],
+            'accepted'           => [$toDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email'], $parishAdmin['email']], ['affected_parish_ids' => [$affectedParish]]],
+            'certificate_issued' => [$toDiocese, [$cleric['email'], $toOrd['email']], []],
+            'on_hold'            => [$toDiocese, [$cleric['email'], $fromOrd['email']], []],
+            'resumed'            => [$toDiocese, [$cleric['email'], $fromOrd['email']], []],
+            'declined'           => [$toDiocese, [$cleric['email'], $fromOrd['email']], []],
+            'refused'            => [$fromDiocese, [$cleric['email'], $toOrd['email']], []],
+            'withdrawn'          => [$fromDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email']], []],
+            'void'               => [$fromDiocese, [$cleric['email'], $fromOrd['email'], $toOrd['email']], []],
         ];
 
         foreach ($cases as $event => [$expectedScopeDioceseId, $expectedEmails, $context]) {
@@ -507,12 +514,12 @@ final class ClergyTransferNotificationTest extends CIUnitTestCase
         return $u + ['position_id' => $posId];
     }
 
-    private function grantVerificationDelegation(int $ordinaryUserId, int $delegateUserId, int $dioceseId, array $overrides = []): void
+    private function grantTransferDelegation(int $ordinaryUserId, int $delegateUserId, int $dioceseId, array $overrides = []): void
     {
         $now = date('Y-m-d H:i:s');
         $this->db->table('clergy_access_grant')->insert(array_merge([
             'user_id'            => $delegateUserId,
-            'permission'         => 'clergy.ordination.verify',
+            'permission'         => 'clergy.transfer.sign',
             'scope_type'         => 'diocese',
             'scope_id'           => $dioceseId,
             'source_position_id' => null,

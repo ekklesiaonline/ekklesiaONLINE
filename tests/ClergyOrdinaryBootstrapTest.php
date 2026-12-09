@@ -256,7 +256,7 @@ final class ClergyOrdinaryBootstrapTest extends CIUnitTestCase
         self::assertSame($endedOn, $position['ended_at']);
         self::assertNotEmpty($position['revoked_at']);
         self::assertStringContainsString("Office ended {$endedOn}: {$reason}", (string) $position['notes']);
-        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']), $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
             ->where('revoked_at IS NOT NULL', null, false)->countAllResults());
         self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $bishop)
             ->whereIn('permission', ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop'])->countAllResults());
