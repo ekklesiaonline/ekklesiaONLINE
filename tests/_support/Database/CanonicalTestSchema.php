@@ -785,6 +785,8 @@ final class CanonicalTestSchema
             'certificate_issued_on'          => 'TEXT',
             'prior_refusal_cleared'          => 'INTEGER DEFAULT 0',
             'committee_size_snapshot'        => 'INTEGER',
+            'issued_committee_size_snapshot'   => 'INTEGER',
+            'accepted_committee_size_snapshot' => 'INTEGER',
             'decided_by_user_id'             => 'INTEGER',
             'decided_at'                     => 'TEXT',
             'decision_reason_code'           => 'TEXT',

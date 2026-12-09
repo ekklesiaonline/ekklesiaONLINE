@@ -181,8 +181,7 @@ final class EcclesiasticalAuthorityService
             if ($this->db->tableExists('clergy_access_grant')) {
                 $now = date('Y-m-d H:i:s');
                 $delegates = $this->db->table('clergy_access_grant')
-                    ->select('user_id')
-                    ->distinct()
+                    ->select('user_id, granted_by_user_id')
                     ->where('grant_type', 'delegation')
                     ->where('permission', 'clergy.ordination.verify')
                     ->where('scope_type', 'diocese')
@@ -194,7 +193,8 @@ final class EcclesiasticalAuthorityService
                     ->getResultArray();
                 foreach ($delegates as $row) {
                     $uid = (int) ($row['user_id'] ?? 0);
-                    if ($uid > 0 && $this->authorization->allows($uid, 'clergy.ordination.verify', 'diocese', $dioceseId)) {
+                    $grantedBy = (int) ($row['granted_by_user_id'] ?? 0);
+                    if ($this->isActiveDelegateForNotification($uid, $grantedBy, $dioceseId, 'clergy.ordination.verify')) {
                         $ids[] = $uid;
                     }
                 }
@@ -293,6 +293,69 @@ final class EcclesiasticalAuthorityService
         }
 
         return null;
+    }
+
+    private function isActiveDelegateForNotification(int $userId, int $grantedByUserId, int $dioceseId, string $permission): bool
+    {
+        if ($userId <= 0 || $grantedByUserId <= 0 || $grantedByUserId === $userId) {
+            return false;
+        }
+        if (! $this->committee->activeAccount($userId)) {
+            return false;
+        }
+        if (! $this->authorization->isCurrentOrdinary($grantedByUserId, $dioceseId)) {
+            return false;
+        }
+
+        $personId = $this->committee->personForUser($userId);
+        if ($this->authorization->hasSystemWideSuspension($personId)) {
+            return false;
+        }
+
+        return $this->userHasShieldPermission($userId, $permission);
+    }
+
+    private function userHasShieldPermission(int $userId, string $permission): bool
+    {
+        if ($this->db->tableExists('auth_permissions_users')) {
+            $direct = $this->db->table('auth_permissions_users')
+                ->where('user_id', $userId)
+                ->where('permission', $permission)
+                ->countAllResults();
+            if ($direct > 0) {
+                return true;
+            }
+        }
+
+        if (! $this->db->tableExists('auth_groups_users')) {
+            return false;
+        }
+
+        $groups = $this->db->table('auth_groups_users')
+            ->select('group')
+            ->where('user_id', $userId)
+            ->get()
+            ->getResultArray();
+
+        if ($groups === []) {
+            return false;
+        }
+
+        $matrix = config('AuthGroups')->matrix ?? [];
+        foreach ($groups as $row) {
+            $group = (string) ($row['group'] ?? '');
+            foreach ($matrix[$group] ?? [] as $candidate) {
+                $candidate = (string) $candidate;
+                if ($candidate === '*' || $candidate === $permission) {
+                    return true;
+                }
+                if (str_ends_with($candidate, '.*') && str_starts_with($permission, substr($candidate, 0, -1))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function isSamePerson(int $userId, int $personId): bool

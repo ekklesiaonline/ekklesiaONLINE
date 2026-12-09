@@ -261,6 +261,77 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         self::assertSame('accepted', $aJson['data']['status_code'] ?? null);
     }
 
+    public function testDualVacantSeeQueueRendersReceivingThresholdNotSendingSnapshot(): void
+    {
+        $d1 = $this->seedDiocese('Dual Vacant Sending');
+        $d2 = $this->seedDiocese('Dual Vacant Receiving');
+        $sysAdmin = $this->seedUser($d1, 'dv.sys')['user_id'];
+        $committee = new StandingCommitteeService($this->db);
+
+        // Sending diocese has 3 SC members (threshold 2).
+        $sMembers = [];
+        for ($i = 1; $i <= 3; $i++) {
+            $u = $this->seedUser($d1, 'dv.s' . $i);
+            $sMembers[] = $u;
+            $committee->addMember($d1, $u['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        }
+
+        // Receiving diocese has 2 SC members (threshold 2, snapshot 2).
+        // Make sending diocese 5 members (threshold 3) vs receiving 2 members (threshold 2) so thresholds differ!
+        for ($i = 4; $i <= 5; $i++) {
+            $u = $this->seedUser($d1, 'dv.s' . $i);
+            $sMembers[] = $u;
+            $committee->addMember($d1, $u['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        }
+
+        $rMembers = [];
+        for ($i = 1; $i <= 2; $i++) {
+            $u = $this->seedUser($d2, 'dv.r' . $i);
+            $rMembers[] = $u;
+            $committee->addMember($d2, $u['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $sysAdmin);
+        }
+
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+        $req = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', [
+            'to_diocese_id' => (string) $d2,
+        ]);
+        $req->assertStatus(201);
+        $transferId = (int) (json_decode((string) $req->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        // Sending committee (5 members -> threshold 3) attests issuance.
+        $meetingDate = date('Y-m-d');
+        for ($i = 0; $i < 3; $i++) {
+            $this->injectAuth($sMembers[$i]['user_id'], ['member'], []);
+            $res = $this->withHeaders([
+                csrf_header()      => csrf_hash(),
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/attest/' . $transferId, [
+                'action'                      => 'issue',
+                'meeting_date'                => $meetingDate,
+                'minutes_reference'           => 'SC-SEND-MIN',
+                'evidence_reference'          => 'LD-DV-' . $i,
+                'pension_statement_reference' => 'CPG-DV-1',
+                'good_standing_certified'     => '1',
+            ]);
+            $res->assertStatus(200);
+        }
+
+        // Before any receiving attestation is cast, receiving committee queue HTML MUST render
+        // data-threshold="2" (receiving committee's threshold), NOT "3" (sending snapshot)!
+        $this->injectAuth($rMembers[0]['user_id'], ['member'], []);
+        $this->headers = [];
+        $html = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-review/transfers/' . $d2);
+        $html->assertStatus(200);
+        $body = (string) $html->response()->getBody();
+        self::assertStringContainsString('data-action="accept"', $body);
+        self::assertStringContainsString('data-threshold="2"', $body);
+        self::assertStringNotContainsString('data-threshold="3"', $body);
+    }
+
     private function seedDiocese(string $name): int
     {
         $now = date('Y-m-d H:i:s');

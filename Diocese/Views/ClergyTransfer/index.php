@@ -138,8 +138,10 @@ $authorityLabel = match ($authorityType) {
                             $isOutgoing = ! empty($t['is_outgoing']);
                             $isIncoming = ! empty($t['is_incoming']);
                             $threshold = (int) ($authority['threshold'] ?? 0);
-                            $snapshotSize = (int) ($t['committee_size_snapshot'] ?? 0);
-                            $effectiveThreshold = $snapshotSize > 0 ? intdiv($snapshotSize, 2) + 1 : $threshold;
+                            $issueSnapshotSize = (int) ($t['issued_committee_size_snapshot'] ?? ($issueAtts !== [] ? ($t['committee_size_snapshot'] ?? 0) : 0));
+                            $acceptSnapshotSize = (int) ($t['accepted_committee_size_snapshot'] ?? ($acceptAtts !== [] ? ($t['committee_size_snapshot'] ?? 0) : 0));
+                            $issueThreshold = $issueSnapshotSize > 0 ? intdiv($issueSnapshotSize, 2) + 1 : $threshold;
+                            $acceptThreshold = $acceptSnapshotSize > 0 ? intdiv($acceptSnapshotSize, 2) + 1 : $threshold;
                             ?>
                             <tr>
                                 <td>
@@ -173,11 +175,11 @@ $authorityLabel = match ($authorityType) {
                                     </span>
                                     <?php if ($st === 'requested' && $issueAtts !== []): ?>
                                         <div class="small text-muted mt-1">
-                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($issueAtts), $effectiveThreshold])) ?>
+                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($issueAtts), $issueThreshold])) ?>
                                         </div>
                                     <?php elseif ($st === 'issued' && $acceptAtts !== []): ?>
                                         <div class="small text-muted mt-1">
-                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($acceptAtts), $effectiveThreshold])) ?>
+                                            <?= esc(lang('Clergy.transferAttestationProgress', [count($acceptAtts), $acceptThreshold])) ?>
                                         </div>
                                     <?php endif; ?>
                                     <?php if (! empty($t['decision_reason_code'])): ?>
@@ -235,7 +237,7 @@ $authorityLabel = match ($authorityType) {
                                                         data-action="issue"
                                                         data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
                                                         data-count="<?= count($issueAtts) ?>"
-                                                        data-threshold="<?= $effectiveThreshold ?>"
+                                                        data-threshold="<?= $issueThreshold ?>"
                                                         data-meeting-date="<?= esc((string) ($issueAtts[0]['meeting_date'] ?? ''), 'attr') ?>"
                                                         data-minutes-ref="<?= esc((string) ($issueAtts[0]['minutes_reference'] ?? ''), 'attr') ?>"
                                                         data-pension-ref="<?= esc((string) ($t['pension_statement_reference'] ?? ''), 'attr') ?>">
@@ -284,7 +286,7 @@ $authorityLabel = match ($authorityType) {
                                                         data-action="accept"
                                                         data-cleric-name="<?= esc((string) ($t['cleric_name'] ?? ''), 'attr') ?>"
                                                         data-count="<?= count($acceptAtts) ?>"
-                                                        data-threshold="<?= $effectiveThreshold ?>"
+                                                        data-threshold="<?= $acceptThreshold ?>"
                                                         data-meeting-date="<?= esc((string) ($acceptAtts[0]['meeting_date'] ?? ''), 'attr') ?>"
                                                         data-minutes-ref="<?= esc((string) ($acceptAtts[0]['minutes_reference'] ?? ''), 'attr') ?>"
                                                         data-received-on="<?= esc((string) ($t['received_on'] ?? ''), 'attr') ?>">
@@ -293,7 +295,7 @@ $authorityLabel = match ($authorityType) {
                                                 </li>
                                             <?php endif; ?>
 
-                                            <?php if ($isIncoming && $st === 'issued' && ($can_act_directly || $committee_seat !== null)): ?>
+                                            <?php if ($isIncoming && $st === 'issued' && ! empty($t['received_on']) && ($can_act_directly || $committee_seat !== null)): ?>
                                                 <li>
                                                     <button type="button" class="dropdown-item text-warning js-open-hold"
                                                         data-transfer-id="<?= (int) $t['id'] ?>">

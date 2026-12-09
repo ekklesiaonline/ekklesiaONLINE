@@ -1308,6 +1308,10 @@ final class ClergyReviewService
                 'updated_at' => $now,
             ]);
 
+        if ($this->db->affectedRows() === 0) {
+            return false;
+        }
+
         if ($this->db->tableExists('clergy_access_grant')) {
             $this->db->table('clergy_access_grant')
                 ->where('source_position_id', $positionId)

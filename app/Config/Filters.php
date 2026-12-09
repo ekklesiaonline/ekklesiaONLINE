@@ -518,6 +518,8 @@ class Filters extends BaseFilters
                 'pledges/update/*',
                 'pledges/delete/*',
                 'me/pledge',
+                'me/clergy-transfer/store',
+                'me/clergy-transfer/withdraw/*',
                 'funds/setup',
                 'funds/store',
                 'funds/update/*',
@@ -664,6 +666,8 @@ class Filters extends BaseFilters
                 'diocese/deaneries/assign/*',
                 'diocese/deaneries/end/*',
                 'diocese/congregations/*/type',
+                'diocese/standing-committee/store',
+                'diocese/standing-committee/end/*',
                 // Diocese: follow-up workflow + email-settings save.
                 'diocese/followup-workflow/sequences/*',
                 'diocese/followup-workflow/actions/*',

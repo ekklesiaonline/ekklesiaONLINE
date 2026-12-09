@@ -49,6 +49,19 @@ final class DioceseRateLimitCoverageTest extends CIUnitTestCase
             'diocese/clergy-review/report-policy/5',
             'diocese/clergy-review/delegation/revoke/5',
             'diocese/clergy-review/appointment-requests/5/review/9',
+            // diocese/clergy-review/transfers/*
+            'diocese/clergy-review/transfers/acknowledge-intent/5',
+            'diocese/clergy-review/transfers/issue/5',
+            'diocese/clergy-review/transfers/refuse/5',
+            'diocese/clergy-review/transfers/receive/5',
+            'diocese/clergy-review/transfers/hold/5',
+            'diocese/clergy-review/transfers/resume/5',
+            'diocese/clergy-review/transfers/accept/5',
+            'diocese/clergy-review/transfers/decline/5',
+            'diocese/clergy-review/transfers/attest/5',
+            // diocese/standing-committee/*
+            'diocese/standing-committee/store',
+            'diocese/standing-committee/end/5',
             // diocese/clergy/*
             'diocese/clergy/store',
             'diocese/clergy/5/edit',
@@ -140,6 +153,17 @@ final class DioceseRateLimitCoverageTest extends CIUnitTestCase
                 }
             }
             $this->assertTrue($matched, 'unthrottled diocese mutation route: ' . $uri);
+        }
+
+        foreach (['me/clergy-transfer/store', 'me/clergy-transfer/withdraw/5'] as $portalUri) {
+            $matched = false;
+            foreach ($entries as $entry) {
+                if (preg_match(self::entryToRegex($entry), $portalUri) === 1) {
+                    $matched = true;
+                    break;
+                }
+            }
+            $this->assertTrue($matched, 'unthrottled cleric transfer route: ' . $portalUri);
         }
     }
 
