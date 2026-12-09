@@ -179,9 +179,9 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertSame($toDiocese, (int) $profile['diocese_id']);
         self::assertNull($profile['parish_id']);
 
-        // Notifications fired for issued and accepted.
+        // Notifications fired for requested, issued, and accepted.
         $events = array_column($this->notifications, 'event');
-        self::assertSame(['issued', 'accepted'], $events);
+        self::assertSame(['requested', 'issued', 'accepted'], $events);
     }
 
     public function testEligibilityGatesRetiredDeaconBishopDriftAndElevatedAdmin(): void
@@ -303,6 +303,10 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertSame('issued', $r2['status_code']);
         self::assertSame(3, $r2['snapshot_size']);
 
+        $afterIssueRow = $service->findDetailed($tid);
+        self::assertSame(3, (int) $afterIssueRow['issued_committee_size_snapshot']);
+        self::assertNull($afterIssueRow['accepted_committee_size_snapshot']);
+
         // Now test receiving Standing Committee (2 of 2) acceptance:
         $a1 = $service->attest($tid, 'accept', $rMembers[0]['user_id'], $meetingDate, 'SC-RECV-MIN', 'ACC-SC-1', [
             'prior_refusal_cleared' => true,
@@ -323,6 +327,10 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertTrue($a2['ok']);
         self::assertTrue($a2['executed']);
         self::assertSame('accepted', $a2['status_code']);
+
+        $afterAcceptRow = $service->findDetailed($tid);
+        self::assertSame(3, (int) $afterAcceptRow['issued_committee_size_snapshot']);
+        self::assertSame(2, (int) $afterAcceptRow['accepted_committee_size_snapshot']);
     }
 
     public function testSixMonthPresentationExpiryHoldResumePostIssuanceSuspensionAndCertificateGuard(): void
@@ -407,6 +415,185 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertNotNull($t2);
         self::assertTrue($service->refuseIssuance((int) $t2, $ord1['user_id'], 'discipline_pending', 'Refusal memo #1'));
         self::assertSame('refused', $service->findDetailed((int) $t2)['status_code']);
+    }
+
+    public function testPlaceOnHoldRequiresReceiptAndClearsPreHoldAcceptAttestations(): void
+    {
+        $d1 = $this->seedDiocese('Hold From');
+        $d2 = $this->seedDiocese('Hold To');
+        $admin = $this->seedUser($d1, 'hold.admin')['user_id'];
+        $committee = new StandingCommitteeService($this->db);
+
+        // Vacant sending (1-member SC) and vacant receiving (2-member SC -> threshold 2).
+        $s1 = $this->seedUser($d1, 'hold.sc.send');
+        $committee->addMember($d1, $s1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $admin);
+
+        $r1 = $this->seedUser($d2, 'hold.sc.recv1');
+        $r2 = $this->seedUser($d2, 'hold.sc.recv2');
+        $committee->addMember($d2, $r1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $admin);
+        $committee->addMember($d2, $r2['user_id'], StandingCommitteeService::ROLE_SECRETARY, 'lay', '2026-01-01', null, 'Conv 2026', $admin);
+
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+        $service = $this->transferService();
+        $tid = (int) $service->requestTransfer($priest['user_id'], $d2);
+
+        $meetingA = date('Y-m-d', strtotime('-2 days'));
+        $issueRes = $service->attest($tid, 'issue', $s1['user_id'], $meetingA, 'SEND-MIN-1', 'LD-HOLD-1', [
+            'pension_statement_reference' => 'CPG-HOLD-1',
+            'good_standing_certified'     => true,
+            'issued_on'                   => $meetingA,
+        ]);
+        self::assertTrue($issueRes['executed']);
+
+        // Cannot place on hold before received_on is recorded.
+        self::assertFalse($service->placeOnHold($tid, $r1['user_id'], 'Hold before receipt'));
+        self::assertSame('RECEIPT_REQUIRED', $service->lastErrorCode());
+
+        // Record receipt -> now 1 of 2 accept attestation is cast in Meeting A.
+        self::assertTrue($service->markReceived($tid, $r1['user_id'], $meetingA));
+        $att1 = $service->attest($tid, 'accept', $r1['user_id'], $meetingA, 'RECV-MIN-A', 'ACC-PARTIAL', [
+            'prior_refusal_cleared' => true,
+        ]);
+        self::assertTrue($att1['ok']);
+        self::assertFalse($att1['executed']);
+        self::assertCount(1, $service->listAttestations($tid, 'accept'));
+
+        // Placing on hold clears unexecuted 'accept' attestations while preserving 'issue' attestations.
+        self::assertTrue($service->placeOnHold($tid, $r1['user_id'], 'Title IV inquiry opened'));
+        self::assertSame(1, $service->lastClearedAttestationCount());
+        self::assertCount(0, $service->listAttestations($tid, 'accept'));
+        self::assertCount(1, $service->listAttestations($tid, 'issue'));
+
+        $heldRow = $service->findDetailed($tid);
+        self::assertSame(1, (int) $heldRow['issued_committee_size_snapshot']);
+        self::assertNull($heldRow['accepted_committee_size_snapshot']);
+        self::assertSame(0, (int) $heldRow['prior_refusal_cleared']);
+
+        // Resume from hold -> Meeting B attestations succeed without MEETING_MISMATCH.
+        self::assertTrue($service->resumeFromHold($tid, $r1['user_id'], 'Title IV exculpated'));
+        $meetingB = date('Y-m-d');
+        $b1 = $service->attest($tid, 'accept', $r1['user_id'], $meetingB, 'RECV-MIN-B', 'ACC-B1', [
+            'prior_refusal_cleared' => true,
+        ]);
+        self::assertTrue($b1['ok']);
+        self::assertFalse($b1['executed']);
+
+        $b2 = $service->attest($tid, 'accept', $r2['user_id'], $meetingB, 'RECV-MIN-B', 'ACC-B2');
+        self::assertTrue($b2['ok']);
+        self::assertTrue($b2['executed']);
+        self::assertSame('accepted', $b2['status_code']);
+    }
+
+    public function testAttestAcceptPersistsReceivedOnBeforeFinalQuorumAndValidatesDate(): void
+    {
+        $d1 = $this->seedDiocese('Attest Recv From');
+        $d2 = $this->seedDiocese('Attest Recv To');
+        $toParish = $this->seedParish($d2, 'St. Attest Cure');
+        $admin = $this->seedUser($d1, 'att.recv.adm')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $admin);
+        $committee = new StandingCommitteeService($this->db);
+
+        $r1 = $this->seedUser($d2, 'att.recv.m1');
+        $r2 = $this->seedUser($d2, 'att.recv.m2');
+        $committee->addMember($d2, $r1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', '2026-01-01', null, 'Conv 2026', $admin);
+        $committee->addMember($d2, $r2['user_id'], StandingCommitteeService::ROLE_MEMBER, 'lay', '2026-01-01', null, 'Conv 2026', $admin);
+
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+        $service = $this->transferService();
+        $tid = (int) $service->requestTransfer($priest['user_id'], $d2, true, $toParish);
+
+        $sevenMonthsAgo = (new \DateTimeImmutable('today'))->modify('-7 months')->format('Y-m-d');
+        self::assertTrue($service->issueLetters($tid, $ord1['user_id'], 'LD-ATT-OLD', 'CPG-ATT-OLD', true, $sevenMonthsAgo));
+
+        $today = date('Y-m-d');
+        $fiveMonthsAgo = (new \DateTimeImmutable('today'))->modify('-5 months')->format('Y-m-d');
+        $lateDate = (new \DateTimeImmutable('today'))->modify('-2 days')->format('Y-m-d');
+
+        // Late received_on (> valid_until) fails with LETTERS_VOID.
+        $late = $service->attest($tid, 'accept', $r1['user_id'], $today, 'MIN-ATT-1', 'EV-1', [
+            'prior_refusal_cleared' => true,
+            'received_on'           => $lateDate,
+        ]);
+        self::assertFalse($late['ok']);
+        self::assertSame('LETTERS_VOID', $late['code']);
+
+        // Future received_on fails with INVALID_DATE.
+        $futureDate = (new \DateTimeImmutable('today'))->modify('+1 day')->format('Y-m-d');
+        $future = $service->attest($tid, 'accept', $r1['user_id'], $today, 'MIN-ATT-1', 'EV-1', [
+            'prior_refusal_cleared' => true,
+            'received_on'           => $futureDate,
+        ]);
+        self::assertFalse($future['ok']);
+        self::assertSame('INVALID_DATE', $future['code']);
+
+        // Timely received_on on attestation #1 persists received_on and accept_by on the row.
+        $a1 = $service->attest($tid, 'accept', $r1['user_id'], $today, 'MIN-ATT-1', 'EV-1', [
+            'prior_refusal_cleared' => true,
+            'received_on'           => $fiveMonthsAgo,
+        ]);
+        self::assertTrue($a1['ok']);
+        self::assertFalse($a1['executed']);
+
+        $staged = $service->findDetailed($tid);
+        self::assertSame($fiveMonthsAgo, $staged['received_on']);
+        self::assertSame((new \DateTimeImmutable($fiveMonthsAgo))->modify('+3 months')->format('Y-m-d'), $staged['accept_by']);
+
+        // Attestation #2 omits received_on and completes acceptance after valid_until!
+        $a2 = $service->attest($tid, 'accept', $r2['user_id'], $today, 'MIN-ATT-1', 'EV-2');
+        self::assertTrue($a2['ok']);
+        self::assertTrue($a2['executed']);
+        self::assertSame('accepted', $a2['status_code']);
+    }
+
+    public function testFutureDatedSendingStandingAndOfficeCascadeFailureRollBackCleanly(): void
+    {
+        $d1 = $this->seedDiocese('Rollback From');
+        $d2 = $this->seedDiocese('Rollback To');
+        $fromParish = $this->seedParish($d1, 'St. Rollback');
+        $admin = $this->seedUser($d1, 'rb.admin')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $admin);
+        $ord2 = $this->seedOrdinary($d2, $admin);
+
+        $priest = $this->seedCleric($d1, 'priest', 'resident', $fromParish);
+        $rectorPosId = $this->seedRectorOffice($fromParish, $priest['user_id'], $priest['person_id'], $ord1['user_id']);
+        $service = $this->transferService();
+
+        $tid = (int) $service->requestTransfer($priest['user_id'], $d2);
+        self::assertTrue($service->issueLetters($tid, $ord1['user_id'], 'LD-RB-1', 'CPG-RB-1', true));
+
+        // 1. Future-dated positive standing row in sending diocese blocks acceptance cleanly.
+        $futureId = $this->seedStanding($priest['person_id'], $d1, 'resident', date('Y-m-d', strtotime('+10 days')));
+        self::assertFalse($service->acceptLetters($tid, $ord2['user_id'], 'ACC-FUT', true));
+        self::assertSame('FUTURE_STANDING_CONFLICT', $service->lastErrorCode());
+        self::assertSame('issued', $service->findDetailed($tid)['status_code']);
+        self::assertSame(0, $this->db->table('clergy_canonical_status')
+            ->where('person_id', $priest['person_id'])->where('status_code', 'transferred')->countAllResults());
+
+        // Remove anomalous future row before testing office cascade rollback.
+        $this->db->table('clergy_canonical_status')->where('id', $futureId)->delete();
+
+        // 2. If endOfficeForCanonicalTransfer() fails (0 affected rows via TEMP trigger), entire acceptance rolls back!
+        $lpTable = $this->db->prefixTable('leadership_position');
+        $this->db->query(
+            'CREATE TEMP TRIGGER block_rector_cascade BEFORE UPDATE ON ' . $lpTable . ' '
+            . 'WHEN OLD.id = ' . $rectorPosId . ' BEGIN SELECT RAISE(IGNORE); END;'
+        );
+        try {
+            self::assertFalse($service->acceptLetters($tid, $ord2['user_id'], 'ACC-FAIL-OFF', true));
+            self::assertSame('OFFICE_CASCADE_FAILED', $service->lastErrorCode());
+        } finally {
+            $this->db->query('DROP TRIGGER IF EXISTS block_rector_cascade');
+        }
+
+        // Verify complete rollback: still 'issued', no transferred/receiving resident row, profile still in d1.
+        self::assertSame('issued', $service->findDetailed($tid)['status_code']);
+        self::assertSame(0, $this->db->table('clergy_canonical_status')
+            ->where('person_id', $priest['person_id'])->where('status_code', 'transferred')->countAllResults());
+        self::assertSame(0, $this->db->table('clergy_canonical_status')
+            ->where('person_id', $priest['person_id'])->where('diocese_id', $d2)->countAllResults());
+        $profile = $this->db->table('profile')->where('user_id', $priest['user_id'])->get()->getRowArray();
+        self::assertSame($d1, (int) $profile['diocese_id']);
+        self::assertSame($fromParish, (int) $profile['parish_id']);
     }
 
     private function authz(): ClergyAuthorizationService

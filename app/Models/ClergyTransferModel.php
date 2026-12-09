@@ -27,6 +27,7 @@ class ClergyTransferModel extends Model
         'received_on', 'accept_by', 'acceptance_evidence_reference', 'accepted_on',
         'accepted_authority_type', 'accepted_by_user_id', 'accepted_attestation_count',
         'certificate_issued_on', 'prior_refusal_cleared', 'committee_size_snapshot',
+        'issued_committee_size_snapshot', 'accepted_committee_size_snapshot',
         'decided_by_user_id', 'decided_at', 'decision_reason_code',
     ];
 
@@ -46,6 +47,8 @@ class ClergyTransferModel extends Model
         'accepted_by_user_id'      => '?int',
         'accepted_attestation_count' => '?int',
         'committee_size_snapshot'  => '?int',
+        'issued_committee_size_snapshot'   => '?int',
+        'accepted_committee_size_snapshot' => '?int',
         'decided_by_user_id'       => '?int',
     ];
 

@@ -33,7 +33,7 @@ final class ClergyTransferNotificationService
     /**
      * Dispatch canonical prompt notices for a transfer lifecycle event.
      *
-     * @param string               $event   issued|accepted|on_hold|declined|refused|withdrawn|void
+     * @param string               $event   requested|issued|accepted|on_hold|declined|refused|withdrawn|void
      * @param array<string, mixed> $transfer Enriched transfer row
      * @param array<string, mixed> $context  Optional context (e.g. affected_parish_ids)
      * @return int Number of emails successfully queued/sent
@@ -45,6 +45,7 @@ final class ClergyTransferNotificationService
         $clericUserId = (int) ($transfer['user_id'] ?? 0);
 
         $recipientUserIds = match ($event) {
+            'requested' => $this->authority->notifyRecipients($fromDioceseId),
             'issued' => array_merge(
                 [$clericUserId],
                 $this->authority->notifyRecipients($toDioceseId)
@@ -119,6 +120,18 @@ final class ClergyTransferNotificationService
         $cpgReminder = "\n\nReminder: Notify The Church Pension Group (CPG) out-of-band regarding this canonical transfer.";
 
         return match ($event) {
+            'requested' => [
+                sprintf('[ekklesiaONLINE] Letters Dimissory Requested — %s', $clericName),
+                sprintf(
+                    "Canonical Transfer Request (Canons III.9.4.a / III.7.6.b.1):\n\n"
+                    . "%s has requested Letters Dimissory (#%d) for transfer from %s to %s.\n"
+                    . 'Please review this request in the diocesan Letters Dimissory queue.',
+                    $clericName,
+                    $transferId,
+                    $fromName,
+                    $toName
+                ),
+            ],
             'issued' => [
                 sprintf('[ekklesiaONLINE] Letters Dimissory Issued — %s', $clericName),
                 sprintf(

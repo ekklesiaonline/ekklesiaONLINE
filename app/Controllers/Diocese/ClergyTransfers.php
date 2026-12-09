@@ -271,9 +271,10 @@ class ClergyTransfers extends BaseController
         }
 
         $this->audit()->log('clergy.transfer.held', [
-            'entity_type' => 'clergy_transfer',
-            'entity_id'   => $transferId,
-            'reason_code' => 'credible_information',
+            'entity_type'                 => 'clergy_transfer',
+            'entity_id'                   => $transferId,
+            'reason_code'                 => 'credible_information',
+            'cleared_accept_attestations' => $service->lastClearedAttestationCount(),
         ]);
 
         return $this->jsonResponse([
