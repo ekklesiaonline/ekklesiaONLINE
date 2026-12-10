@@ -134,6 +134,7 @@ See [SECURITY.md](SECURITY.md) for the vulnerability-reporting policy, severity 
 ## Canonical Documentation
 
 - Documentation index: `docs/DOCUMENTATION_CANONICAL.md`
+- API/AJAX contract: `docs/API_AJAX_ERROR_CONTRACT.md`
 - Accounting reference: `docs/CHART_OF_ACCOUNTS_GUIDELINES.md`
 - Seed strategy: `docs/SEEDERS.md`
 - Service migration lineage: `docs/SERVICE_MIGRATIONS.md`
