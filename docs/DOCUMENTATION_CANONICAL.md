@@ -13,6 +13,8 @@ This file is the single source of truth for which documentation should be retain
 
 ### docs/ folder
 
+- `docs/API_AJAX_ERROR_CONTRACT.md`
+  Canonical JSON response, HTTP status, frontend compatibility, and redaction rules for API/AJAX endpoints.
 - `docs/CHART_OF_ACCOUNTS_GUIDELINES.md`
   Canonical accounting structure and fund-accounting guidance.
 - `docs/SEEDERS.md`
