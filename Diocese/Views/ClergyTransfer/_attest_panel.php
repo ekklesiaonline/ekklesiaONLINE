@@ -24,6 +24,16 @@
                     </p>
                     <p class="small text-muted mb-3"><?= lang('Clergy.transferAttestCanonicalNote') ?></p>
 
+                    <div id="attestAlreadyWarning" class="alert alert-warning py-2 small d-none" role="alert">
+                        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                        You have already recorded an attestation for this action.
+                    </div>
+
+                    <div id="attestExistingBox" class="mb-3 d-none">
+                        <div class="small fw-semibold mb-1">Recorded Attestations</div>
+                        <ul id="attestExistingList" class="list-group list-group-flush small border rounded"></ul>
+                    </div>
+
                     <div class="row g-3 mb-3">
                         <div class="col-md-5">
                             <label for="attestMeetingDate" class="form-label"><?= lang('Clergy.transferMeetingDateLabel') ?> <span class="text-danger">*</span></label>

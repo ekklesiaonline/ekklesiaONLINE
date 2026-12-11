@@ -95,6 +95,52 @@ if ($clericName === '') {
     </div>
 </div>
 
+<?php if (! empty($recent_discipline)): ?>
+    <div class="alert alert-warning mb-4" role="alert">
+        <div class="fw-semibold mb-1">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>3-Year Canonical Disciplinary History (Canon III.9.4.a)
+        </div>
+        <ul class="mb-0 small">
+            <?php foreach ($recent_discipline as $disc): ?>
+                <li>
+                    <?= esc((string) ($disc['status_code'] ?? '')) ?>
+                    (<?= esc((string) ($disc['effective_from'] ?? '')) ?> &ndash; <?= esc((string) ($disc['effective_to'] ?? 'present')) ?>)
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    </div>
+<?php endif; ?>
+
+<?php
+$hasConsequences = ! empty($sending_consequences['clergy_offices'])
+    || ! empty($sending_consequences['committee_seats'])
+    || ! empty($sending_consequences['parish_staff_roles']);
+?>
+<?php if ($hasConsequences): ?>
+    <div class="card mb-4 border-warning">
+        <div class="card-header">Sending-Diocese Cascade Preview Upon Acceptance</div>
+        <div class="card-body small">
+            <?php if (! empty($sending_consequences['clergy_offices']) || ! empty($sending_consequences['committee_seats'])): ?>
+                <p class="mb-1 fw-semibold">Offices &amp; Committee Seats Ended Automatically:</p>
+                <ul class="mb-2">
+                    <?php foreach (($sending_consequences['clergy_offices'] ?? []) as $office): ?>
+                        <li><?= esc((string) ($office['title'] ?? $office['role_code'] ?? '')) ?><?= ! empty($office['parish_name']) ? ' — ' . esc((string) $office['parish_name']) : '' ?></li>
+                    <?php endforeach; ?>
+                    <?php foreach (($sending_consequences['committee_seats'] ?? []) as $seat): ?>
+                        <li><?= esc((string) ($seat['title'] ?? $seat['role_code'] ?? '')) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+            <?php if (! empty($sending_consequences['parish_staff_roles'])): ?>
+                <p class="mb-0 text-warning">
+                    Parish staff roles requiring manual review:
+                    <?= esc(implode(', ', array_map(static fn (array $r): string => (string) ($r['parish_name'] ?? ''), $sending_consequences['parish_staff_roles']))) ?>
+                </p>
+            <?php endif; ?>
+        </div>
+    </div>
+<?php endif; ?>
+
 <?php if (! empty($letters_text)): ?>
     <div class="card mb-4">
         <div class="card-header">Letters Dimissory</div>
