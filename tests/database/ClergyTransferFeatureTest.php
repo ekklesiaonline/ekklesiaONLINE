@@ -303,8 +303,9 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
 
         $this->injectAuth($delegate['user_id'], ['member'], ['clergy.transfer.process']);
         $this->headers = [];
-        $landing = $this->get('diocese/clergy-transfers');
-        $landing->assertRedirectTo('/diocese/clergy-review/transfers/' . $to);
+        $landing = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-transfers');
+        $landing->assertStatus(200);
+        self::assertStringContainsString('class="dropdown-item js-open-receive"', (string) $landing->response()->getBody());
         $this->headers = [];
         $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-review/transfers/' . $from)->assertStatus(403);
         $this->headers = [];
@@ -657,6 +658,180 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         }
 
         return $u;
+    }
+
+    public function testCanonicalRoutesIntakeDossierPrintAndElevatedAdminExclusion(): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $d1 = $this->seedDiocese('Diocese Canonical One');
+        $d2 = $this->seedDiocese('Diocese Canonical Two');
+
+        $this->db->table('parish')->insert([
+            'diocese_id' => $d2,
+            'name'       => 'St. Mark Target Parish',
+            'city'       => 'Santo Domingo',
+            'state'      => 'DN',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $targetParishId = (int) $this->db->insertID();
+        $this->created['parish'][] = $targetParishId;
+
+        $approver = $this->seedUser($d1, 'canon.app');
+        $ord1 = $this->seedOrdinary($d1, $approver['user_id']);
+        $dioAdmin1 = $this->seedUser($d1, 'canon.dioadmin');
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $dioAdmin1['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now,
+        ]);
+        if ($this->db->tableExists('diocese_admin_primary')) {
+            $this->db->table('diocese_admin_primary')->insert([
+                'user_id'    => $dioAdmin1['user_id'],
+                'diocese_id' => $d1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        // Seed a verified resident priest in d1.
+        $priest = $this->seedCleric($d1, 'priest', 'resident');
+
+        // 1. Scoped dioceseadmin: canonical queue, clergy-search, parishes, intake store (with to_parish_id), prepare, withdraw.
+        $this->injectAuth($dioAdmin1['user_id'], ['dioceseadmin'], ['diocese.admin', 'clergy.transfer.process']);
+        $this->headers = [];
+        $queueRes = $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/diocese/' . $d1);
+        $queueRes->assertStatus(200);
+
+        $this->headers = [];
+        $searchRes = $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/clergy-search?diocese_id=' . $d1 . '&q=Feat');
+        $searchRes->assertStatus(200);
+        $searchJson = json_decode((string) $searchRes->response()->getBody(), true);
+        self::assertTrue($searchJson['success'] ?? false);
+        self::assertNotEmpty($searchJson['data']['items'] ?? []);
+
+        $this->headers = [];
+        $parishRes = $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/parishes/' . $d2);
+        $parishRes->assertStatus(200);
+        $parishJson = json_decode((string) $parishRes->response()->getBody(), true);
+        self::assertSame($targetParishId, (int) ($parishJson['data']['parishes'][0]['id'] ?? 0));
+
+        $this->headers = [];
+        $storeRes = $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/store', [
+            'from_diocese_id'            => (string) $d1,
+            'person_id'                  => (string) $priest['person_id'],
+            'to_diocese_id'              => (string) $d2,
+            'signified_on'               => date('Y-m-d', strtotime('-1 day')),
+            'signification_method'       => 'written_letter',
+            'request_evidence_reference' => 'Signed Letter #P3-1',
+            'called_to_cure'             => '1',
+            'to_parish_id'               => (string) $targetParishId,
+        ]);
+        $storeRes->assertStatus(201);
+        $storeJson = json_decode((string) $storeRes->response()->getBody(), true);
+        $tid1 = (int) ($storeJson['data']['transfer_id'] ?? 0);
+        self::assertGreaterThan(0, $tid1);
+
+        $this->headers = [];
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/' . $tid1 . '/prepare', [
+            'pension_statement_reference' => 'CPG-PREP-1',
+            'letters_evidence_reference'  => 'LD-PREP-1',
+        ])->assertStatus(200);
+
+        $this->headers = [];
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/' . $tid1 . '/withdraw', [
+            'evidence_reference' => 'Cleric cancelled move',
+        ])->assertStatus(200);
+
+        // 2. Initiate again, issue as Ordinary, record delivery, view dossier + print letters (200) and certificate (409).
+        $this->headers = [];
+        $store2 = $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/store', [
+            'person_id'                  => (string) $priest['person_id'],
+            'to_diocese_id'              => (string) $d2,
+            'signified_on'               => date('Y-m-d'),
+            'signification_method'       => 'email',
+            'request_evidence_reference' => 'Email #P3-2',
+        ]);
+        $store2->assertStatus(201);
+        $tid2 = (int) (json_decode((string) $store2->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        $this->injectAuth($ord1['user_id'], ['clergy'], ['clergy.transfer.sign', 'clergy.transfer.process']);
+        $this->headers = [];
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/' . $tid2 . '/issue', [
+            'letters_evidence_reference'  => 'LD-P3-2',
+            'pension_statement_reference' => 'CPG-P3-2',
+            'good_standing_certified'     => '1',
+        ])->assertStatus(200);
+
+        $this->headers = [];
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-transfers/' . $tid2 . '/deliver', [
+            'delivery_method'    => 'certified_mail',
+            'delivery_reference' => 'USPS-P3-999',
+            'delivered_at'       => date('Y-m-d'),
+        ])->assertStatus(200);
+
+        $this->headers = [];
+        $showHtml = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-transfers/' . $tid2);
+        $showHtml->assertStatus(200);
+        self::assertStringContainsString('LD-P3-2', (string) $showHtml->response()->getBody());
+
+        $this->headers = [];
+        $showJson = $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/' . $tid2);
+        $showJson->assertStatus(200);
+
+        $this->headers = [];
+        $printLetters = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-transfers/' . $tid2 . '/print/letters');
+        $printLetters->assertStatus(200);
+        self::assertStringContainsString('Letters Dimissory #' . $tid2, (string) $printLetters->response()->getBody());
+
+        $this->headers = [];
+        $this->withHeaders(['Accept' => 'application/json'])
+            ->get('diocese/clergy-transfers/' . $tid2 . '/print/certificate')
+            ->assertStatus(409);
+
+        // 3. Hard-exclude elevated admins (systemadmin & provinceadmin) across all canonical routes.
+        foreach (['systemadmin', 'provinceadmin'] as $elevatedGroup) {
+            $elev = $this->seedUser($d1, 'elev.' . $elevatedGroup);
+            $this->db->table('auth_groups_users')->insert([
+                'user_id' => $elev['user_id'], 'group' => $elevatedGroup, 'created_at' => $now,
+            ]);
+            $this->injectAuth($elev['user_id'], [$elevatedGroup], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']);
+
+            $this->headers = [];
+            $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers')->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/clergy-search?diocese_id=' . $d1)->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/parishes/' . $d2)->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/' . $tid2)->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-transfers/' . $tid2 . '/print/letters')->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders([
+                csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+            ])->withBodyFormat('form')->post('diocese/clergy-transfers/store', [
+                'person_id' => (string) $priest['person_id'], 'to_diocese_id' => (string) $d2,
+                'signified_on' => date('Y-m-d'), 'signification_method' => 'email',
+                'request_evidence_reference' => 'Blocked',
+            ])->assertStatus(403);
+            $this->headers = [];
+            $this->withHeaders([
+                csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+            ])->withBodyFormat('form')->post('diocese/clergy-transfers/' . $tid2 . '/deliver', [
+                'delivery_method' => 'email',
+            ])->assertStatus(403);
+        }
     }
 
     /**

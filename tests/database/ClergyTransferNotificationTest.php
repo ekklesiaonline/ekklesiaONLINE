@@ -657,10 +657,10 @@ final class ClergyTransferNotificationTest extends CIUnitTestCase
         self::assertNotContains($suspendedAdmin['email'], $toEmails);
         self::assertNotContains($elevatedDelegate['email'], $toEmails);
 
-        // Verify receiving-office email links to registered queue route (not 404).
+        // Verify receiving-office email links to registered canonical dossier route (not 404).
         $officeMsgs = array_values(array_filter($sent, static fn (array $m): bool => $m['to'] === $toOrd['email']));
         self::assertNotEmpty($officeMsgs);
-        self::assertStringContainsString('diocese/clergy-review/transfers/' . $toDiocese, $officeMsgs[0]['body']);
+        self::assertStringContainsString('diocese/clergy-transfers/' . $priestTransfer['id'], $officeMsgs[0]['body']);
 
         // Cleric-only resend sends ONLY to the cleric.
         $sent = [];

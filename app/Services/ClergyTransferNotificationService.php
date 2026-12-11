@@ -303,8 +303,8 @@ final class ClergyTransferNotificationService
                     (string) ($transfer['issued_on'] ?? ''),
                     (string) ($transfer['valid_until'] ?? ''),
                     function_exists('base_url')
-                        ? base_url('diocese/clergy-review/transfers/' . (int) ($transfer['to_diocese_id'] ?? 0))
-                        : ('/diocese/clergy-review/transfers/' . (int) ($transfer['to_diocese_id'] ?? 0)),
+                        ? base_url('diocese/clergy-transfers/' . $transferId)
+                        : ('/diocese/clergy-transfers/' . $transferId),
                     $cpgReminder
                 ),
             ],
