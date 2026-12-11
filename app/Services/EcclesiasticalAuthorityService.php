@@ -544,16 +544,6 @@ final class EcclesiasticalAuthorityService
         return $this->db->table('profile')->where('user_id', $userId)->where('person_id', $personId)->countAllResults() > 0;
     }
 
-    /**
-     * @return array{
-     *   type: string,
-     *   ordinary_user_id: ?int,
-     *   active_committee_count: int,
-     *   threshold: int,
-     *   blocked_by_other_bishop: bool,
-     *   blocking_bishop_role: ?string
-     * }
-     */
     private function isScopedDioceseAdmin(int $userId, int $dioceseId): bool
     {
         if ($userId <= 0 || $dioceseId <= 0 || ! $this->db->tableExists('auth_groups_users')) {
@@ -636,6 +626,16 @@ final class EcclesiasticalAuthorityService
         return array_values(array_unique($ids));
     }
 
+    /**
+     * @return array{
+     *   type: string,
+     *   ordinary_user_id: ?int,
+     *   active_committee_count: int,
+     *   threshold: int,
+     *   blocked_by_other_bishop: bool,
+     *   blocking_bishop_role: ?string
+     * }
+     */
     private function emptyAuthority(): array
     {
         return [
