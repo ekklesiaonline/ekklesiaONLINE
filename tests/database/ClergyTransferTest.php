@@ -865,7 +865,7 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertTrue($authority->canProcessTransfers($dioAdmin1['user_id'], $d1));
         self::assertFalse($authority->canProcessTransfers($dioAdmin1['user_id'], $d2));
 
-        // Seed a non-portal verified resident priest (no users row, profile.user_id = null).
+        // Seed a pure registry-only verified resident priest (no users or profile row; user_id = null on transfer).
         $this->db->table('person')->insert([
             'first_name' => 'NonPortal', 'last_name' => 'Priest',
             'email' => 'nonportal.priest@example.org',
@@ -873,11 +873,6 @@ final class ClergyTransferTest extends CIUnitTestCase
         ]);
         $npPersonId = (int) $this->db->insertID();
         $this->created['person'][] = $npPersonId;
-        $this->db->table('profile')->insert([
-            'user_id' => null, 'person_id' => $npPersonId, 'diocese_id' => $d1,
-            'first_name' => 'NonPortal', 'last_name' => 'Priest', 'portal_access' => 'none',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
         $this->db->table('clergy_ordination')->insert([
             'person_id' => $npPersonId, 'order_code' => 'priest',
             'verification_status' => 'verified', 'verified_by_user_id' => $ord1['user_id'], 'verified_at' => $now,
@@ -942,11 +937,69 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertFalse($service->declineLetters($transferId, $dioAdmin2['user_id'], 'other_canonical', 'Dec Ref'));
         self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
 
-        // Receiving Ordinary accepts; non-portal cascade updates standing & profile.diocese_id by person_id.
+        // Receiving Ordinary accepts; registry-only cascade writes transferred (d1) and resident (d2).
         self::assertTrue($service->acceptLetters($transferId, $ord2['user_id'], 'Bishop Acceptance #44', true));
         $accepted = $service->findDetailed($transferId);
         self::assertSame('accepted', $accepted['status_code']);
-        $updatedProfile = $this->db->table('profile')->where('person_id', $npPersonId)->get()->getRowArray();
+        $transferredRow = $this->db->table('clergy_canonical_status')
+            ->where('person_id', $npPersonId)
+            ->where('diocese_id', $d1)
+            ->where('status_code', 'transferred')
+            ->get()
+            ->getRowArray();
+        $residentRow = $this->db->table('clergy_canonical_status')
+            ->where('person_id', $npPersonId)
+            ->where('diocese_id', $d2)
+            ->where('status_code', 'resident')
+            ->where('effective_to IS NULL', null, false)
+            ->get()
+            ->getRowArray();
+        self::assertIsArray($transferredRow);
+        self::assertIsArray($residentRow);
+
+        // Also verify a non-portal account (users.active=0, portal_access='none', no auth_identities)
+        // cannot self-request via portal but can be transferred via diocesan intake and flips profile.diocese_id.
+        $this->db->table('users')->insert([
+            'username' => 'inactive.cleric.' . $this->seq++, 'active' => 0, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $inactiveUserId = (int) $this->db->insertID();
+        $this->created['users'][] = $inactiveUserId;
+        $this->db->table('person')->insert([
+            'first_name' => 'Inactive', 'last_name' => 'Cleric', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $inactivePersonId = (int) $this->db->insertID();
+        $this->created['person'][] = $inactivePersonId;
+        $this->db->table('user_person')->insert([
+            'user_id' => $inactiveUserId, 'person_id' => $inactivePersonId, 'is_primary' => 1, 'created_at' => $now,
+        ]);
+        $this->db->table('profile')->insert([
+            'user_id' => $inactiveUserId, 'person_id' => $inactivePersonId, 'diocese_id' => $d1,
+            'first_name' => 'Inactive', 'last_name' => 'Cleric', 'portal_access' => 'none',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $inactivePersonId, 'order_code' => 'priest',
+            'verification_status' => 'verified', 'verified_by_user_id' => $ord1['user_id'], 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seedStanding($inactivePersonId, $d1, 'resident', date('Y-m-d', strtotime('-1 year')));
+
+        self::assertNull($service->requestTransfer($inactiveUserId, $d2));
+        self::assertSame('PORTAL_ACCOUNT_REQUIRED', $service->lastErrorCode());
+
+        $npTransferId = $service->initiateByDiocese(
+            $canon1['user_id'],
+            $d1,
+            $inactivePersonId,
+            $d2,
+            date('Y-m-d'),
+            'in_person',
+            'In-person request #2026-15'
+        );
+        self::assertNotNull($npTransferId);
+        self::assertTrue($service->issueLetters($npTransferId, $ord1['user_id'], 'LD-NP-1', 'CPG-NP-1', true));
+        self::assertTrue($service->acceptLetters($npTransferId, $ord2['user_id'], 'ACC-NP-1', true));
+        $updatedProfile = $this->db->table('profile')->where('person_id', $inactivePersonId)->get()->getRowArray();
         self::assertSame($d2, (int) ($updatedProfile['diocese_id'] ?? 0));
     }
 
