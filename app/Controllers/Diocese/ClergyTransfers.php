@@ -64,6 +64,7 @@ class ClergyTransfers extends BaseController
         $transfers = $transferService->listForDiocese($dioceseId, $direction, $status !== '' ? $status : null);
         $canActDirectly = $authorityService->canActDirectly($userId, $dioceseId);
         $committeeSeat = $authorityService->canActAsCommitteeMember($userId, $dioceseId);
+        $canProcess = (new ClergyAuthorizationService())->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId);
 
         // Enrich open rows with attestations, disciplinary history (for outgoing requested),
         // and sending consequences (for incoming issued).
@@ -71,6 +72,8 @@ class ClergyTransfers extends BaseController
             $row['attestations'] = $transferService->listAttestations((int) $row['id']);
             $row['is_outgoing'] = (int) $row['from_diocese_id'] === $dioceseId;
             $row['is_incoming'] = (int) $row['to_diocese_id'] === $dioceseId;
+            $row['can_record_receipt'] = $row['is_incoming'] && $row['status_code'] === 'issued'
+                && $authorityService->canRecordTransferReceipt($userId, $dioceseId, (int) $row['person_id']);
             if ($row['is_outgoing'] && $row['status_code'] === 'requested') {
                 $row['recent_discipline'] = $transferService->recentDisciplinaryHistory((int) $row['person_id']);
             } else {
@@ -117,6 +120,7 @@ class ClergyTransfers extends BaseController
                 'diocese_id'       => $dioceseId,
                 'authority'        => $authority,
                 'can_act_directly' => $canActDirectly,
+                'can_process'      => $canProcess,
                 'committee_seat'   => $committeeSeat,
                 'transfers'        => $transfers,
                 'filter_direction' => $direction,
@@ -558,22 +562,26 @@ class ClergyTransfers extends BaseController
             return (int) $seat['diocese_id'];
         }
 
-        // 2. Active diocesan transfer-signing or verification delegation.
+        // 2. Effective diocesan transfer or verification grant.
         if ($db->tableExists('clergy_access_grant')) {
             $now = date('Y-m-d H:i:s');
-            $grant = $db->table('clergy_access_grant')
+            $grants = $db->table('clergy_access_grant')
                 ->select('scope_id')
                 ->where('user_id', $userId)
                 ->where('scope_type', 'diocese')
-                ->whereIn('permission', ['clergy.transfer.sign', 'clergy.ordination.verify'])
+                ->whereIn('permission', ['clergy.transfer.process', 'clergy.transfer.sign', 'clergy.ordination.verify'])
                 ->where('starts_at <=', $now)
                 ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
                 ->where('revoked_at', null)
                 ->orderBy('id', 'ASC')
                 ->get()
-                ->getRowArray();
-            if (is_array($grant) && (int) ($grant['scope_id'] ?? 0) > 0) {
-                return (int) $grant['scope_id'];
+                ->getResultArray();
+            $authority = new EcclesiasticalAuthorityService();
+            foreach ($grants as $grant) {
+                $dioceseId = (int) ($grant['scope_id'] ?? 0);
+                if ($dioceseId > 0 && $authority->canViewTransfers($userId, $dioceseId)) {
+                    return $dioceseId;
+                }
             }
         }
 

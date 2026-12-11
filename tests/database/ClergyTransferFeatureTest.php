@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Services\ClergyReviewService;
+use App\Services\ClergyTransferService;
 use App\Services\StandingCommitteeService;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Authentication\AuthenticatorInterface;
@@ -259,6 +260,88 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         $aJson = json_decode((string) $attest->response()->getBody(), true);
         self::assertTrue((bool) ($aJson['data']['executed'] ?? false));
         self::assertSame('accepted', $aJson['data']['status_code'] ?? null);
+    }
+
+    public function testProcessingDelegateCanViewAndReceiveWithoutSigning(): void
+    {
+        $from = $this->seedDiocese('Process Sending');
+        $to = $this->seedDiocese('Process Receiving');
+        $admin = $this->seedUser($from, 'process.admin')['user_id'];
+        $sendingOrdinary = $this->seedOrdinary($from, $admin);
+        $receivingOrdinary = $this->seedOrdinary($to, $admin);
+        $priest = $this->seedCleric($from, 'priest', 'resident');
+        $delegate = $this->seedUser($from, 'process.delegate');
+
+        $this->injectAuth($receivingOrdinary['user_id'], ['clergy'], ['governance.diocese.approve']);
+        $review = new ClergyReviewService($this->db);
+        $grantId = $review->issueDelegation($receivingOrdinary['user_id'], $delegate['user_id'], $to,
+            'clergy.transfer.process', date('Y-m-d', strtotime('+7 days')), 'Intake delegate');
+        self::assertNotNull($grantId);
+        self::assertNotNull($review->issueDelegation($receivingOrdinary['user_id'], $priest['user_id'], $to,
+            'clergy.transfer.process', date('Y-m-d', strtotime('+7 days')), 'Intake delegate'));
+
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+        $request = $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', ['to_diocese_id' => (string) $to]);
+        $request->assertStatus(201);
+        $transferId = (int) (json_decode((string) $request->response()->getBody(), true)['data']['transfer_id'] ?? 0);
+
+        $this->injectAuth($sendingOrdinary['user_id'], ['clergy'], ['clergy.transfer.sign']);
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/issue/' . $transferId, [
+            'letters_evidence_reference' => 'LD-PROCESS',
+            'pension_statement_reference' => 'CPG-PROCESS',
+            'good_standing_certified' => '1',
+        ])->assertStatus(200);
+
+        $this->injectAuth($priest['user_id'], ['clergy'], ['clergy.transfer.process']);
+        $service = new ClergyTransferService();
+        self::assertFalse($service->markReceived($transferId, $priest['user_id'], date('Y-m-d')));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+
+        $this->injectAuth($delegate['user_id'], ['member'], ['clergy.transfer.process']);
+        $this->headers = [];
+        $landing = $this->get('diocese/clergy-transfers');
+        $landing->assertRedirectTo('/diocese/clergy-review/transfers/' . $to);
+        $this->headers = [];
+        $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-review/transfers/' . $from)->assertStatus(403);
+        $this->headers = [];
+        $page = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-review/transfers/' . $to);
+        $page->assertStatus(200);
+        $body = (string) $page->response()->getBody();
+        self::assertStringContainsString('class="dropdown-item js-open-receive"', $body);
+        self::assertStringNotContainsString('class="dropdown-item js-open-accept"', $body);
+        self::assertStringNotContainsString(lang('Clergy.transferReadOnlyBanner'), $body);
+
+        self::assertFalse($service->acceptLetters($transferId, $delegate['user_id'], 'ACC-PROCESS', true));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+        $this->withHeaders([
+            csrf_header() => csrf_hash(), 'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('diocese/clergy-review/transfers/receive/' . $transferId, [
+            'received_on' => date('Y-m-d'),
+        ])->assertStatus(200);
+        $row = $this->db->table('clergy_transfer')->where('id', $transferId)->get()->getRowArray();
+        self::assertSame(date('Y-m-d'), $row['received_on']);
+        self::assertSame('issued', $row['status_code']);
+
+        $this->db->table('clergy_access_grant')->where('id', $grantId)->update(['scope_id' => $from]);
+        self::assertFalse($service->markReceived($transferId, $delegate['user_id'], date('Y-m-d')));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+        $this->db->table('clergy_access_grant')->where('id', $grantId)->update([
+            'scope_id' => $to, 'ends_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+        self::assertFalse($service->markReceived($transferId, $delegate['user_id'], date('Y-m-d')));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
+
+        $this->db->table('clergy_access_grant')->where('id', $grantId)->update([
+            'ends_at' => date('Y-m-d H:i:s', strtotime('+1 day')), 'revoked_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->headers = [];
+        $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-review/transfers/' . $to)->assertStatus(403);
+        self::assertFalse($service->markReceived($transferId, $delegate['user_id'], date('Y-m-d')));
+        self::assertSame('AUTHORITY_REQUIRED', $service->lastErrorCode());
     }
 
     public function testDualVacantSeeQueueRendersReceivingThresholdNotSendingSnapshot(): void

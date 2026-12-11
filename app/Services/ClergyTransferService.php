@@ -649,10 +649,8 @@ final class ClergyTransferService
 
         $toDioceseId = (int) $transfer['to_diocese_id'];
         $personId = (int) $transfer['person_id'];
-        $authorized = $this->authority->canActDirectly($actorId, $toDioceseId, $personId)
-            || $this->authority->canActAsCommitteeMember($actorId, $toDioceseId, $personId) !== null;
-        if (! $authorized) {
-            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority may record letter receipt.');
+        if (! $this->authority->canRecordTransferReceipt($actorId, $toDioceseId, $personId)) {
+            return $this->failBool('AUTHORITY_REQUIRED', 'Only the receiving Ecclesiastical Authority or an authorized processing delegate may record letter receipt.');
         }
 
         if (! empty($transfer['issued_on']) && $receivedOn < (string) $transfer['issued_on']) {
