@@ -106,6 +106,7 @@ class AddDiocesanIntakeAndDeliveryToClergyTransfer extends Migration
             ->where('role_code', 'diocesan_bishop')
             ->where('active', 1)
             ->where('approved_at IS NOT NULL', null, false)
+            ->where('approved_by_user_id >', 0)
             ->where('revoked_at IS NULL', null, false)
             ->where('diocese_id >', 0)
             ->where('user_id >', 0)
