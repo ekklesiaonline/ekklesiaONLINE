@@ -183,7 +183,14 @@ final class ClergyTransferService
         bool $requirePortalAccount = false,
         ?int $knownUserId = null
     ): array {
-        $resolvedUserId = $knownUserId ?? $this->resolveLinkedUserIdForPerson($personId);
+        if ($knownUserId !== null) {
+            $resolvedUserId = $knownUserId;
+            $linkOk = $knownUserId <= 0 || $this->committee->personForUser($knownUserId) === $personId;
+        } else {
+            $link = $this->resolveUnambiguousUserIdForPerson($personId);
+            $resolvedUserId = $link['user_id'];
+            $linkOk = $link['ok'];
+        }
         $base = [
             'eligible'         => false,
             'code'             => null,
@@ -197,8 +204,11 @@ final class ClergyTransferService
             'open_transfer_id' => null,
         ];
 
-        if ($personId <= 0 || $this->db->table('person')->where('id', $personId)->countAllResults() === 0) {
-            return array_merge($base, ['code' => 'PERSON_IDENTITY_MISSING', 'message' => 'No canonical person record was found for this cleric.']);
+        if ($personId <= 0
+            || $this->db->table('person')->where('id', $personId)->countAllResults() === 0
+            || ! $linkOk
+            || ($resolvedUserId > 0 && $this->committee->personForUser($resolvedUserId) !== $personId)) {
+            return array_merge($base, ['code' => 'PERSON_IDENTITY_MISSING', 'message' => 'No unambiguous canonical person record was found for this cleric.']);
         }
 
         if ($requirePortalAccount && ($resolvedUserId <= 0 || ! $this->committee->activeAccount($resolvedUserId))) {
@@ -862,7 +872,8 @@ final class ClergyTransferService
             }
 
             $requirePortal = ((string) ($transfer['initiation_channel'] ?? 'cleric_portal')) === 'cleric_portal';
-            $eligibility = $this->resolveEligibilityForPerson($personId, $fromDioceseId, false, $requirePortal);
+            $storedUserId = (int) ($transfer['user_id'] ?? 0);
+            $eligibility = $this->resolveEligibilityForPerson($personId, $fromDioceseId, false, $requirePortal, $storedUserId > 0 ? $storedUserId : null);
             if (! $eligibility['eligible']) {
                 $this->db->transRollback();
                 return $this->failBool((string) $eligibility['code'], (string) $eligibility['message']);
@@ -1546,7 +1557,8 @@ final class ClergyTransferService
             // Re-verify positive eligibility only for positive issuance/acceptance acts.
             if (in_array($action, ['issue', 'accept'], true)) {
                 $requirePortal = ((string) ($transfer['initiation_channel'] ?? 'cleric_portal')) === 'cleric_portal';
-                $eligibility = $this->resolveEligibilityForPerson((int) $transfer['person_id'], (int) $transfer['from_diocese_id'], false, $requirePortal);
+                $storedUserId = (int) ($transfer['user_id'] ?? 0);
+                $eligibility = $this->resolveEligibilityForPerson((int) $transfer['person_id'], (int) $transfer['from_diocese_id'], false, $requirePortal, $storedUserId > 0 ? $storedUserId : null);
                 if (! $eligibility['eligible']) {
                     $this->db->transRollback();
                     return $failResult((string) $eligibility['code'], (string) $eligibility['message']);
@@ -2297,7 +2309,7 @@ final class ClergyTransferService
         // Re-verify cleric eligibility (catches post-issuance suspension/inhibition,
         // elevated admin group assignment, or canonical residence drift).
         $requirePortal = ((string) ($transfer['initiation_channel'] ?? 'cleric_portal')) === 'cleric_portal';
-        $eligibility = $this->resolveEligibilityForPerson($personId, $fromDioceseId, false, $requirePortal);
+        $eligibility = $this->resolveEligibilityForPerson($personId, $fromDioceseId, false, $requirePortal, $userId > 0 ? $userId : null);
         if (! $eligibility['eligible']) {
             return $this->failBool((string) $eligibility['code'], (string) $eligibility['message']);
         }
@@ -2741,40 +2753,60 @@ final class ClergyTransferService
             ]);
     }
 
-    private function resolveLinkedUserIdForPerson(int $personId): int
+    /**
+     * @return array{ok: bool, user_id: int}
+     */
+    private function resolveUnambiguousUserIdForPerson(int $personId): array
     {
         if ($personId <= 0) {
-            return 0;
+            return ['ok' => false, 'user_id' => 0];
         }
 
+        $candidateIds = [];
         if ($this->db->tableExists('user_person')) {
-            $row = $this->db->table('user_person')
+            $rows = $this->db->table('user_person')
                 ->select('user_id')
                 ->where('person_id', $personId)
-                ->orderBy('is_primary', 'DESC')
-                ->orderBy('id', 'ASC')
                 ->get()
-                ->getRowArray();
-            if (is_array($row) && (int) ($row['user_id'] ?? 0) > 0) {
-                return (int) $row['user_id'];
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                if ($uid > 0) {
+                    $candidateIds[$uid] = true;
+                }
             }
         }
 
         if ($this->db->tableExists('profile')) {
-            $row = $this->db->table('profile')
+            $rows = $this->db->table('profile')
                 ->select('user_id')
                 ->where('person_id', $personId)
                 ->where('user_id IS NOT NULL', null, false)
                 ->where('user_id >', 0)
-                ->orderBy('id', 'ASC')
                 ->get()
-                ->getRowArray();
-            if (is_array($row) && (int) ($row['user_id'] ?? 0) > 0) {
-                return (int) $row['user_id'];
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                if ($uid > 0) {
+                    $candidateIds[$uid] = true;
+                }
             }
         }
 
-        return 0;
+        $distinctIds = array_keys($candidateIds);
+        if ($distinctIds === []) {
+            return ['ok' => true, 'user_id' => 0];
+        }
+        if (count($distinctIds) > 1) {
+            return ['ok' => false, 'user_id' => 0];
+        }
+
+        $uid = (int) $distinctIds[0];
+        if ($this->committee->personForUser($uid) !== $personId) {
+            return ['ok' => false, 'user_id' => $uid];
+        }
+
+        return ['ok' => true, 'user_id' => $uid];
     }
 
     private function isValidDate(string $value): bool

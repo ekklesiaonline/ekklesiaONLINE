@@ -1054,6 +1054,61 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertSame('OPEN_TRANSFER_EXISTS', $byPerson[$p2['person_id']]['ineligible_code']);
     }
 
+    public function testConflictingOrAmbiguousAccountLinksAreRejected(): void
+    {
+        $d1 = $this->seedDiocese('Diocese Link Conflict 1');
+        $d2 = $this->seedDiocese('Diocese Link Conflict 2');
+        $sysAdmin = $this->seedUser($d1, 'sys.link')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $sysAdmin);
+        $canon1 = $this->seedUser($d1, 'canon.link');
+        $review = new ClergyReviewService($this->db, $this->authz());
+        self::assertNotNull($review->issueDelegation($ord1['user_id'], $canon1['user_id'], $d1, 'clergy.transfer.process', date('Y-m-d', strtotime('+14 days')), 'Link Check'));
+
+        $now = date('Y-m-d H:i:s');
+        $service = $this->transferService();
+
+        // 1. Cleric with non-primary user_person link whose user belongs to another person -> rejected.
+        $otherUser = $this->seedUser($d1, 'other.primary');
+        $this->db->table('person')->insert([
+            'first_name' => 'Conflicted', 'last_name' => 'Cleric', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $conflictedPersonId = (int) $this->db->insertID();
+        $this->created['person'][] = $conflictedPersonId;
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $conflictedPersonId, 'order_code' => 'priest',
+            'verification_status' => 'verified', 'verified_by_user_id' => $ord1['user_id'], 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seedStanding($conflictedPersonId, $d1, 'resident', date('Y-m-d', strtotime('-1 year')));
+        $this->db->table('user_person')->insert([
+            'user_id' => $otherUser['user_id'], 'person_id' => $conflictedPersonId, 'is_primary' => 0, 'created_at' => $now,
+        ]);
+
+        $elig1 = $service->resolveEligibilityForPerson($conflictedPersonId, $d1, true, false);
+        self::assertFalse($elig1['eligible']);
+        self::assertSame('PERSON_IDENTITY_MISSING', $elig1['code']);
+        self::assertNull($service->initiateByDiocese($canon1['user_id'], $d1, $conflictedPersonId, $d2, date('Y-m-d'), 'email', 'Email ref'));
+        self::assertSame('PERSON_IDENTITY_MISSING', $service->lastErrorCode());
+
+        // 2. Cleric linked to two distinct user_ids -> rejected as ambiguous.
+        $priest2 = $this->seedCleric($d1, 'priest', 'resident');
+        $extraUser = $this->seedUser($d1, 'extra.user');
+        $this->db->table('user_person')->insert([
+            'user_id' => $extraUser['user_id'], 'person_id' => $priest2['person_id'], 'is_primary' => 0, 'created_at' => $now,
+        ]);
+        $elig2 = $service->resolveEligibilityForPerson($priest2['person_id'], $d1, true, false);
+        self::assertFalse($elig2['eligible']);
+        self::assertSame('PERSON_IDENTITY_MISSING', $elig2['code']);
+
+        // 3. Stored user_id on transfer diverges from person_id before issuance -> issueLetters fails.
+        $priest3 = $this->seedCleric($d1, 'priest', 'resident');
+        $transferId = $service->initiateByDiocese($canon1['user_id'], $d1, $priest3['person_id'], $d2, date('Y-m-d'), 'written_letter', 'Letter ref');
+        self::assertNotNull($transferId);
+        $this->db->table('profile')->where('user_id', $priest3['user_id'])->update(['person_id' => $otherUser['person_id']]);
+        self::assertFalse($service->issueLetters($transferId, $ord1['user_id'], 'LD-DIV', 'CPG-DIV', true));
+        self::assertSame('PERSON_IDENTITY_MISSING', $service->lastErrorCode());
+    }
+
     private function authz(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);
