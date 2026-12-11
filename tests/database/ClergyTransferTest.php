@@ -782,6 +782,47 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertTrue($authz->allows($ord['user_id'], 'clergy.transfer.process', 'diocese', $d1));
     }
 
+    public function testTransferProcessBackfillSkipsIncompleteApprovals(): void
+    {
+        $diocese = $this->seedDiocese('Backfill Diocese');
+        $approver = $this->seedUser($diocese, 'backfill.approver')['user_id'];
+        $valid = $this->seedOrdinary($diocese, $approver);
+        $missing = $this->seedOrdinary($this->seedDiocese('Missing Approver Diocese'), $approver);
+        $zero = $this->seedOrdinary($this->seedDiocese('Zero Approver Diocese'), $approver);
+
+        foreach ([$valid, $missing, $zero] as $ordinary) {
+            $this->db->table('clergy_access_grant')
+                ->where('user_id', $ordinary['user_id'])
+                ->where('permission', 'clergy.transfer.process')
+                ->delete();
+        }
+        $this->db->table('leadership_position')->where('id', $missing['position_id'])
+            ->update(['approved_by_user_id' => null]);
+        $this->db->table('leadership_position')->where('id', $zero['position_id'])
+            ->update(['approved_by_user_id' => 0]);
+
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $migration = new \App\Database\Migrations\AddDiocesanIntakeAndDeliveryToClergyTransfer();
+        $migration->up();
+        $migration->up();
+
+        $grants = $this->db->table('clergy_access_grant')
+            ->where('user_id', $valid['user_id'])
+            ->where('permission', 'clergy.transfer.process')
+            ->get()->getResultArray();
+        self::assertCount(1, $grants);
+        self::assertSame($approver, (int) $grants[0]['granted_by_user_id']);
+
+        foreach ([$missing, $zero] as $ordinary) {
+            foreach (['clergy_access_grant', 'auth_permissions_users', 'permission_role_sync_managed'] as $table) {
+                self::assertSame(0, $this->db->table($table)
+                    ->where('user_id', $ordinary['user_id'])
+                    ->where('permission', 'clergy.transfer.process')
+                    ->countAllResults());
+            }
+        }
+    }
+
     private function authz(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);

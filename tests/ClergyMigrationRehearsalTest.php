@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Database\Migrations\AddDiocesanIntakeAndDeliveryToClergyTransfer;
 use App\Database\Migrations\CreateClergyDeaneryFoundation;
 use App\Database\Migrations\StageClergyReviewCandidates;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -11,6 +12,97 @@ use Config\Database;
 
 final class ClergyMigrationRehearsalTest extends CIUnitTestCase
 {
+    public function testTransferIntakeRollbackProtectsEveryPopulatedColumn(): void
+    {
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $columns = [
+            'initiated_by_user_id' => 1,
+            'initiation_channel' => 'diocesan_office',
+            'signified_on' => '2026-12-11',
+            'signification_method' => 'email',
+            'prepared_by_user_id' => 1,
+            'delivered_to_cleric_at' => '2026-12-11 00:00:00',
+            'delivered_by_user_id' => 1,
+            'delivery_method' => 'email',
+            'delivery_reference' => 'receipt',
+        ];
+        foreach ($columns as $column => $value) {
+            $db = $this->transferRollbackDatabase();
+            $db->query("CREATE TABLE clergy_transfer (
+                id INTEGER PRIMARY KEY, initiated_by_user_id INTEGER,
+                initiation_channel TEXT DEFAULT 'cleric_portal', signified_on TEXT,
+                signification_method TEXT, prepared_by_user_id INTEGER,
+                delivered_to_cleric_at TEXT, delivered_by_user_id INTEGER,
+                delivery_method TEXT, delivery_reference TEXT
+            )");
+            $db->table('clergy_transfer')->insert(['id' => 1, $column => $value]);
+
+            try {
+                (new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db)))->down();
+                self::fail("Rollback should reject populated {$column}");
+            } catch (\RuntimeException $exception) {
+                self::assertStringContainsString('Cannot discard populated', $exception->getMessage());
+            }
+            self::assertTrue($db->fieldExists($column, 'clergy_transfer'));
+            self::assertEquals($value, $db->table('clergy_transfer')->where('id', 1)->get()->getRow($column));
+            $db->close();
+        }
+    }
+
+    public function testTransferIntakeRollbackHandlesPartialSchema(): void
+    {
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $db = $this->transferRollbackDatabase();
+        $db->query('CREATE TABLE clergy_transfer (id INTEGER PRIMARY KEY, delivery_reference TEXT)');
+        $db->table('clergy_transfer')->insert(['id' => 1, 'delivery_reference' => 'receipt']);
+        $migration = new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db));
+
+        try {
+            $migration->down();
+            self::fail('Rollback should reject populated partial schema');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('Cannot discard populated', $exception->getMessage());
+        }
+        self::assertSame('receipt', $db->table('clergy_transfer')->where('id', 1)->get()->getRow('delivery_reference'));
+        $db->table('clergy_transfer')->where('id', 1)->update(['delivery_reference' => null]);
+        $migration->down();
+        self::assertFalse($db->fieldExists('delivery_reference', 'clergy_transfer'));
+        $migration->down();
+        self::assertTrue($db->fieldExists('id', 'clergy_transfer'));
+        $db->close();
+    }
+
+    public function testTransferIntakeRollbackAllowsDefaultChannel(): void
+    {
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $db = $this->transferRollbackDatabase();
+        $db->query("CREATE TABLE clergy_transfer (
+            id INTEGER PRIMARY KEY, initiated_by_user_id INTEGER,
+            initiation_channel TEXT DEFAULT 'cleric_portal', signified_on TEXT,
+            signification_method TEXT, prepared_by_user_id INTEGER,
+            delivered_to_cleric_at TEXT, delivered_by_user_id INTEGER,
+            delivery_method TEXT, delivery_reference TEXT
+        )");
+        $db->table('clergy_transfer')->insert(['id' => 1]);
+        (new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db)))->down();
+        foreach (['initiated_by_user_id', 'initiation_channel', 'signified_on', 'signification_method',
+            'prepared_by_user_id', 'delivered_to_cleric_at', 'delivered_by_user_id',
+            'delivery_method', 'delivery_reference'] as $column) {
+            self::assertFalse($db->fieldExists($column, 'clergy_transfer'));
+        }
+        self::assertSame(1, $db->table('clergy_transfer')->countAllResults());
+        $db->close();
+    }
+
+    private function transferRollbackDatabase(): \CodeIgniter\Database\BaseConnection
+    {
+        return Database::connect([
+            'DSN' => '', 'hostname' => '127.0.0.1', 'username' => '', 'password' => '',
+            'database' => ':memory:', 'DBDriver' => 'SQLite3', 'DBPrefix' => '',
+            'pConnect' => false, 'DBDebug' => true, 'charset' => 'utf8',
+        ], false);
+    }
+
     public function testAdditiveMigrationsStageLegacyEvidenceWithoutPromotion(): void
     {
         require_once APPPATH . 'Database/Migrations/2026-10-02-185843_CreateClergyDeaneryFoundation.php';
