@@ -291,7 +291,7 @@ $authorityLabel = match ($authorityType) {
                                                 </li>
                                             <?php endif; ?>
 
-                                            <?php if ($isIncoming && $st === 'requested' && ($can_act_directly || $committee_seat !== null) && empty($t['intent_acknowledged_at'])): ?>
+                                            <?php if (! empty($t['can_acknowledge_intent'])): ?>
                                                 <li>
                                                     <button type="button" class="dropdown-item js-ack-intent"
                                                         data-transfer-id="<?= (int) $t['id'] ?>">

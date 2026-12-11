@@ -64,7 +64,7 @@ class ClergyTransfers extends BaseController
         $transfers = $transferService->listForDiocese($dioceseId, $direction, $status !== '' ? $status : null);
         $canActDirectly = $authorityService->canActDirectly($userId, $dioceseId);
         $committeeSeat = $authorityService->canActAsCommitteeMember($userId, $dioceseId);
-        $canProcess = (new ClergyAuthorizationService())->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId);
+        $canProcess = $authorityService->canProcessTransfers($userId, $dioceseId);
 
         // Enrich open rows with attestations, disciplinary history (for outgoing requested),
         // and sending consequences (for incoming issued).
@@ -74,6 +74,11 @@ class ClergyTransfers extends BaseController
             $row['is_incoming'] = (int) $row['to_diocese_id'] === $dioceseId;
             $row['can_record_receipt'] = $row['is_incoming'] && $row['status_code'] === 'issued'
                 && $authorityService->canRecordTransferReceipt($userId, $dioceseId, (int) $row['person_id']);
+            $row['can_acknowledge_intent'] = $row['is_incoming'] && $row['status_code'] === 'requested'
+                && empty($row['intent_acknowledged_at'])
+                && ($authorityService->canActDirectly($userId, $dioceseId, (int) $row['person_id'])
+                    || $authorityService->canProcessTransfers($userId, $dioceseId, (int) $row['person_id'])
+                    || $authorityService->canActAsCommitteeMember($userId, $dioceseId, (int) $row['person_id']) !== null);
             if ($row['is_outgoing'] && $row['status_code'] === 'requested') {
                 $row['recent_discipline'] = $transferService->recentDisciplinaryHistory((int) $row['person_id']);
             } else {
@@ -526,7 +531,11 @@ class ClergyTransfers extends BaseController
 
     private function canViewDioceseQueue(int $userId, int $dioceseId): bool
     {
-        if ((new EcclesiasticalAuthorityService())->canViewTransfers($userId, $dioceseId)) {
+        $authority = new EcclesiasticalAuthorityService();
+        if ($authority->isExcludedElevatedAdmin($userId)) {
+            return false;
+        }
+        if ($authority->canViewTransfers($userId, $dioceseId)) {
             return true;
         }
 

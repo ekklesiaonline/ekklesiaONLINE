@@ -519,6 +519,51 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         self::assertSame('refused', json_decode((string) $refuseRoute->response()->getBody(), true)['data']['status_code'] ?? null);
     }
 
+    public function testMixedElevatedAdminBlockedAndProcessDelegateSeesAcknowledgeIntentButton(): void
+    {
+        $from = $this->seedDiocese('Mixed Gate Sending');
+        $to = $this->seedDiocese('Mixed Gate Receiving');
+        $sysAdmin = $this->seedUser($from, 'sys.mixed')['user_id'];
+        $toOrd = $this->seedOrdinary($to, $sysAdmin);
+        $delegate = $this->seedUser($to, 'ack.delegate');
+        $mixedAdmin = $this->seedUser($to, 'mixed.sys.dio');
+        $priest = $this->seedCleric($from, 'priest', 'resident');
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $mixedAdmin['user_id'], 'group' => 'systemadmin', 'created_at' => $now]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $mixedAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now]);
+
+        $this->injectAuth($toOrd['user_id'], ['clergy'], ['governance.diocese.approve']);
+        $review = new ClergyReviewService($this->db);
+        self::assertNotNull($review->issueDelegation(
+            $toOrd['user_id'],
+            $delegate['user_id'],
+            $to,
+            'clergy.transfer.process',
+            date('Y-m-d', strtotime('+7 days')),
+            'Ack Intent Delegation'
+        ));
+
+        $this->injectAuth($priest['user_id'], ['clergy'], []);
+        $req = $this->withHeaders([
+            csrf_header()      => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])->withBodyFormat('form')->post('me/clergy-transfer/store', ['to_diocese_id' => (string) $to]);
+        $req->assertStatus(201);
+
+        // Mixed systemadmin + dioceseadmin is 403-blocked from reading the diocesan queue.
+        $this->injectAuth($mixedAdmin['user_id'], ['systemadmin', 'dioceseadmin'], ['diocese.admin', 'clergy.transfer.process']);
+        $this->headers = [];
+        $this->withHeaders(['Accept' => 'application/json'])->get('diocese/clergy-review/transfers/' . $to)->assertStatus(403);
+
+        // Process delegate sees js-ack-intent on incoming requested row.
+        $this->injectAuth($delegate['user_id'], ['member'], ['clergy.transfer.process']);
+        $this->headers = [];
+        $page = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-review/transfers/' . $to);
+        $page->assertStatus(200);
+        self::assertStringContainsString('js-ack-intent', (string) $page->response()->getBody());
+    }
+
     private function seedDiocese(string $name): int
     {
         $now = date('Y-m-d H:i:s');

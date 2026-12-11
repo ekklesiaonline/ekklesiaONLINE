@@ -551,4 +551,187 @@ final class ClergyTransferNotificationTest extends CIUnitTestCase
             'verified_by_user_id' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
     }
+
+    public function testIssuedNotifiesClericAndReceivingOfficeRecipientsSimultaneously(): void
+    {
+        $fromDiocese = $this->seedDiocese('Sending Multi');
+        $toDiocese = $this->seedDiocese('Receiving Multi');
+        $sysAdmin = $this->seedUser($fromDiocese, 'sys.multi')['user_id'];
+
+        $this->seedOrdinary($fromDiocese, $sysAdmin);
+        $toOrd = $this->seedOrdinary($toDiocese, $sysAdmin);
+
+        // Receiving Canon to the Ordinary, Diocesan Secretary, Archdeacon, process delegate, and primary dioceseadmin.
+        $recvCanon = $this->seedUser($toDiocese, 'recv.canon');
+        $recvSec = $this->seedUser($toDiocese, 'recv.sec');
+        $recvArch = $this->seedUser($toDiocese, 'recv.arch');
+        $recvDel = $this->seedUser($toDiocese, 'recv.proc.del');
+        $recvAdmin = $this->seedUser($toDiocese, 'recv.admin');
+
+        $now = date('Y-m-d H:i:s');
+        $today = date('Y-m-d');
+        foreach ([
+            [$recvCanon['user_id'], $recvCanon['person_id'], 'canon_to_ordinary', 'clergy', 'priest'],
+            [$recvSec['user_id'], $recvSec['person_id'], 'diocesan_secretary', 'lay_staff', null],
+            [$recvArch['user_id'], $recvArch['person_id'], 'archdeacon', 'clergy', 'deacon'],
+        ] as [$uid, $pid, $roleCode, $cat, $order]) {
+            $this->db->table('leadership_position')->insert([
+                'user_id' => $uid, 'person_id' => $pid,
+                'scope_type' => 'diocese', 'diocese_id' => $toDiocese,
+                'title' => $roleCode, 'role_code' => $roleCode,
+                'role_category' => $cat, 'clergy_order' => $order,
+                'active' => 1, 'started_at' => $today,
+                'approved_by_user_id' => $toOrd['user_id'], 'approved_at' => $now,
+                'approval_evidence_reference' => 'Office Appointment',
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
+
+        // Unapproved canon_to_ordinary and suspended primary dioceseadmin must NOT receive notices.
+        $unapprovedCanon = $this->seedUser($toDiocese, 'recv.unapproved.canon');
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $unapprovedCanon['user_id'], 'person_id' => $unapprovedCanon['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $toDiocese,
+            'title' => 'Unapproved Canon', 'role_code' => 'canon_to_ordinary',
+            'role_category' => 'clergy', 'clergy_order' => 'priest',
+            'active' => 1, 'started_at' => $today,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $suspendedAdmin = $this->seedUser($toDiocese, 'recv.suspended.admin');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $suspendedAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now]);
+        $this->seedStanding($suspendedAdmin['person_id'], $toDiocese, 'suspended', date('Y-m-d', strtotime('-1 week')));
+
+        // Elevated admin with process delegation must NOT receive notices.
+        $elevatedDelegate = $this->seedUser($toDiocese, 'recv.elev.del');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $elevatedDelegate['user_id'], 'group' => 'systemadmin', 'created_at' => $now]);
+        $this->grantTransferDelegation($toOrd['user_id'], $elevatedDelegate['user_id'], $toDiocese, ['permission' => 'clergy.transfer.process']);
+        $this->grantShieldPermission($elevatedDelegate['user_id'], 'clergy.transfer.process');
+
+        $this->grantTransferDelegation($toOrd['user_id'], $recvDel['user_id'], $toDiocese, ['permission' => 'clergy.transfer.process']);
+        $this->grantShieldPermission($recvDel['user_id'], 'clergy.transfer.process');
+
+        $this->db->table('auth_groups_users')->insert(['user_id' => $recvAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now]);
+
+        // Non-portal priest with encrypted email on person table.
+        $encClericEmail = \App\Services\PersonContactService::encrypt('issued.cleric@example.org');
+        $this->db->table('person')->insert([
+            'first_name' => 'Cleric', 'last_name' => 'Issued', 'email' => $encClericEmail,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $clericPersonId = (int) $this->db->insertID();
+        $this->created['person'][] = $clericPersonId;
+
+        $sent = [];
+        $emailScope = $this->fakeEmailScope($sent);
+        $authz = new ClergyAuthorizationService($this->db);
+        $authority = new EcclesiasticalAuthorityService($this->db, $authz, new StandingCommitteeService($this->db));
+        $notif = new ClergyTransferNotificationService($this->db, $authority, $emailScope);
+
+        // 1. Priest transfer: Archdeacon is NOT included, everyone else in receiving office + cleric IS.
+        $priestTransfer = [
+            'id'                => 201,
+            'person_id'         => $clericPersonId,
+            'user_id'           => null,
+            'order_code'        => 'priest',
+            'from_diocese_id'   => $fromDiocese,
+            'to_diocese_id'     => $toDiocese,
+            'from_diocese_name' => 'Sending Multi',
+            'to_diocese_name'   => 'Receiving Multi',
+            'cleric_name'       => 'Rev. Issued Cleric',
+            'person_email'      => $encClericEmail,
+            'issued_on'         => $today,
+            'valid_until'       => date('Y-m-d', strtotime('+6 months')),
+        ];
+        $notif->dispatch('issued', $priestTransfer);
+        self::assertTrue($notif->lastClericNoticeSent());
+
+        $toEmails = array_column($sent, 'to');
+        self::assertContains('issued.cleric@example.org', $toEmails);
+        self::assertContains($toOrd['email'], $toEmails);
+        self::assertContains($recvCanon['email'], $toEmails);
+        self::assertContains($recvSec['email'], $toEmails);
+        self::assertContains($recvDel['email'], $toEmails);
+        self::assertContains($recvAdmin['email'], $toEmails);
+        self::assertNotContains($recvArch['email'], $toEmails);
+        self::assertNotContains($unapprovedCanon['email'], $toEmails);
+        self::assertNotContains($suspendedAdmin['email'], $toEmails);
+        self::assertNotContains($elevatedDelegate['email'], $toEmails);
+
+        // Verify receiving-office email links to registered queue route (not 404).
+        $officeMsgs = array_values(array_filter($sent, static fn (array $m): bool => $m['to'] === $toOrd['email']));
+        self::assertNotEmpty($officeMsgs);
+        self::assertStringContainsString('diocese/clergy-review/transfers/' . $toDiocese, $officeMsgs[0]['body']);
+
+        // Cleric-only resend sends ONLY to the cleric.
+        $sent = [];
+        $priestTransfer['status_code'] = 'issued';
+        self::assertTrue($notif->resendIssuedToClericOnly($priestTransfer));
+        self::assertSame(['issued.cleric@example.org'], array_column($sent, 'to'));
+
+        // 2. Deacon transfer: Archdeacon IS included.
+        $sent = [];
+        $deaconTransfer = $priestTransfer;
+        $deaconTransfer['order_code'] = 'deacon';
+        $notif->dispatch('issued', $deaconTransfer);
+        $deaconToEmails = array_column($sent, 'to');
+        self::assertContains($recvArch['email'], $deaconToEmails);
+    }
+
+    public function testHoldAndResumeNotifyAuthorityOnlyExcludingOfficeStaff(): void
+    {
+        $fromDiocese = $this->seedDiocese('Sending Confidential');
+        $toDiocese = $this->seedDiocese('Receiving Confidential');
+        $sysAdmin = $this->seedUser($fromDiocese, 'sys.conf')['user_id'];
+
+        $fromOrd = $this->seedOrdinary($fromDiocese, $sysAdmin);
+        $this->seedOrdinary($toDiocese, $sysAdmin);
+        $cleric = $this->seedUser($fromDiocese, 'conf.cleric');
+        $canon = $this->seedUser($fromDiocese, 'conf.canon');
+        $sec = $this->seedUser($fromDiocese, 'conf.sec');
+        $dioAdmin = $this->seedUser($fromDiocese, 'conf.admin');
+
+        $now = date('Y-m-d H:i:s');
+        $today = date('Y-m-d');
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $canon['user_id'], 'person_id' => $canon['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $fromDiocese,
+            'title' => 'Canon', 'role_code' => 'canon_to_ordinary',
+            'role_category' => 'clergy', 'clergy_order' => 'priest',
+            'active' => 1, 'started_at' => $today, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $sec['user_id'], 'person_id' => $sec['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $fromDiocese,
+            'title' => 'Secretary', 'role_code' => 'diocesan_secretary',
+            'role_category' => 'lay_staff', 'active' => 1, 'started_at' => $today,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now]);
+
+        $sent = [];
+        $emailScope = $this->fakeEmailScope($sent);
+        $authz = new ClergyAuthorizationService($this->db);
+        $authority = new EcclesiasticalAuthorityService($this->db, $authz, new StandingCommitteeService($this->db));
+        $notif = new ClergyTransferNotificationService($this->db, $authority, $emailScope);
+
+        $transfer = [
+            'id'                => 301,
+            'person_id'         => $cleric['person_id'],
+            'user_id'           => $cleric['user_id'],
+            'order_code'        => 'priest',
+            'from_diocese_id'   => $fromDiocese,
+            'to_diocese_id'     => $toDiocese,
+            'from_diocese_name' => 'Sending Confidential',
+            'to_diocese_name'   => 'Receiving Confidential',
+            'cleric_name'       => 'Rev. Conf Cleric',
+        ];
+
+        $notif->dispatch('on_hold', $transfer);
+        $holdEmails = array_column($sent, 'to');
+        self::assertContains($cleric['email'], $holdEmails);
+        self::assertContains($fromOrd['email'], $holdEmails);
+        self::assertNotContains($canon['email'], $holdEmails);
+        self::assertNotContains($sec['email'], $holdEmails);
+        self::assertNotContains($dioAdmin['email'], $holdEmails);
+    }
 }
