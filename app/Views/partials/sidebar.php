@@ -277,7 +277,7 @@
                 <?php if ($canViewDiocesanTransfers): ?>
                     <li class="nav-item">
                         <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= esc(base_url('diocese/clergy-transfers'), 'attr') ?>">
-                            <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navClergyTransfers') ?>
+                            <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= esc(lang('Clergy.navClergyTransfers')) ?>
                         </a>
                     </li>
                 <?php endif; ?>
@@ -311,7 +311,7 @@
             <?php if (!$isDioceseAdminSidebar && $canViewDiocesanTransfers): ?>
                 <li class="nav-item">
                     <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= esc(base_url('diocese/clergy-transfers'), 'attr') ?>">
-                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navClergyTransfers') ?>
+                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= esc(lang('Clergy.navClergyTransfers')) ?>
                     </a>
                 </li>
             <?php endif; ?>
