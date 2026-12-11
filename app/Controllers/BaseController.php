@@ -49,6 +49,8 @@ abstract class BaseController extends Controller
      */
     protected $profile;
 
+    private ?bool $canViewDiocesanTransfersCache = null;
+
     /**
      * @return void
      */
@@ -1190,6 +1192,26 @@ abstract class BaseController extends Controller
         };
     }
 
+    protected function canViewDiocesanTransfers(): bool
+    {
+        if ($this->canViewDiocesanTransfersCache !== null) {
+            return $this->canViewDiocesanTransfersCache;
+        }
+
+        if (! $this->user || $this->isSystemAdmin() || $this->isProvinceAdmin()) {
+            return $this->canViewDiocesanTransfersCache = false;
+        }
+
+        try {
+            $authority = new \App\Services\EcclesiasticalAuthorityService();
+            $this->canViewDiocesanTransfersCache = $authority->canViewAnyTransfers((int) $this->user->id);
+        } catch (\Throwable $e) {
+            $this->canViewDiocesanTransfersCache = false;
+        }
+
+        return $this->canViewDiocesanTransfersCache;
+    }
+
     /**
      * Get common view data that should be available in all views
      * (profile, parish, page_title, role flags, etc.)
@@ -1203,6 +1225,7 @@ abstract class BaseController extends Controller
             'is_system_admin' => $this->isSystemAdmin(),
             'is_province_admin' => $this->isProvinceAdmin(),
             'is_diocesan_admin' => $this->isDioceseAdmin(),
+            'can_view_diocesan_transfers' => $this->canViewDiocesanTransfers(),
             'scope_label' => lang('App.scopeParish'),
             'scope_icon' => 'bi-parish',
             'scope_name' => lang('App.scopeAllParishes'),
