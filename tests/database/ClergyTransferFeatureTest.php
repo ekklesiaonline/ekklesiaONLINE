@@ -910,7 +910,7 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
             self::assertFalse($authority->canViewAnyTransfers($uid), 'expected false for uid ' . $uid);
         }
 
-        $expectedHref = 'href="' . base_url('diocese/clergy-transfers') . '"';
+        $expectedHref = 'href="' . esc(base_url('diocese/clergy-transfers'), 'attr') . '"';
 
         // Non-dioceseadmin authorized actors see the sidebar link on GET /diocese/clergy-transfers.
         foreach ([
