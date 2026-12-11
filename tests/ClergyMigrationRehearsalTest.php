@@ -121,6 +121,56 @@ final class ClergyMigrationRehearsalTest extends CIUnitTestCase
         ], false);
     }
 
+    public function testTransferIntakeMySqlRollbackRestoresRequiredPortalUser(): void
+    {
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $db = Database::connect('tests', false);
+        if ($db->DBDriver !== 'MySQLi') {
+            $db->close();
+            $this->markTestSkipped('Transfer rollback test requires MySQLi fixture');
+        }
+        $db->setPrefix('');
+        self::assertStringContainsString('upgrade_test', (string) $db->getDatabase());
+        self::assertFalse($db->tableExists('clergy_transfer'), 'Rollback fixture requires an unused clergy_transfer table.');
+
+        try {
+            foreach ([true, false] as $hasIntakeColumn) {
+                $intakeColumn = $hasIntakeColumn
+                    ? ", initiation_channel VARCHAR(24) NOT NULL DEFAULT 'cleric_portal'"
+                    : '';
+                $db->query("CREATE TABLE clergy_transfer (
+                    id INT UNSIGNED PRIMARY KEY, user_id INT(11) UNSIGNED NULL{$intakeColumn}
+                )");
+                $db->resetDataCache();
+                $db->table('clergy_transfer')->insert(['id' => 1, 'user_id' => null]);
+                $migration = new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db));
+
+                try {
+                    $migration->down();
+                    self::fail('Rollback should reject transfers without portal users');
+                } catch (\RuntimeException $exception) {
+                    self::assertStringContainsString('without portal users', $exception->getMessage());
+                }
+                self::assertNull($db->table('clergy_transfer')->where('id', 1)->get()->getRow('user_id'));
+                $userColumn = $db->query("SHOW COLUMNS FROM clergy_transfer LIKE 'user_id'")->getRowArray();
+                self::assertSame('YES', $userColumn['Null']);
+                self::assertSame($hasIntakeColumn, $db->fieldExists('initiation_channel', 'clergy_transfer'));
+
+                $db->table('clergy_transfer')->where('id', 1)->update(['user_id' => 7]);
+                $migration->down();
+                $userColumn = $db->query("SHOW COLUMNS FROM clergy_transfer LIKE 'user_id'")->getRowArray();
+                self::assertSame('NO', $userColumn['Null']);
+                self::assertStringContainsString('unsigned', $userColumn['Type']);
+                self::assertFalse($db->fieldExists('initiation_channel', 'clergy_transfer'));
+                self::assertSame(7, (int) $db->table('clergy_transfer')->where('id', 1)->get()->getRow('user_id'));
+                $db->query('DROP TABLE clergy_transfer');
+            }
+        } finally {
+            $db->query('DROP TABLE IF EXISTS clergy_transfer');
+            $db->close();
+        }
+    }
+
     public function testAdditiveMigrationsStageLegacyEvidenceWithoutPromotion(): void
     {
         require_once APPPATH . 'Database/Migrations/2026-10-02-185843_CreateClergyDeaneryFoundation.php';

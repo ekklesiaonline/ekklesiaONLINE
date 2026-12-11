@@ -221,6 +221,14 @@ class AddDiocesanIntakeAndDeliveryToClergyTransfer extends Migration
                 throw new RuntimeException('Cannot discard populated diocesan intake/delivery clergy_transfer history; restore from backup or forward-fix.');
             }
 
+            if ($this->db->DBDriver === 'MySQLi') {
+                if ($this->db->table('clergy_transfer')->where('user_id', null)->countAllResults() > 0) {
+                    throw new RuntimeException('Cannot restore clergy_transfer.user_id NOT NULL while transfers without portal users exist; restore from backup or forward-fix.');
+                }
+
+                $this->db->query('ALTER TABLE clergy_transfer MODIFY COLUMN user_id INT(11) UNSIGNED NOT NULL');
+            }
+
             foreach ($present as $column) {
                 $this->forge->dropColumn('clergy_transfer', $column);
             }
