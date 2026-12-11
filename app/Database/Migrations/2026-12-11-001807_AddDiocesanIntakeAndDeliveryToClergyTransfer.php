@@ -200,24 +200,29 @@ class AddDiocesanIntakeAndDeliveryToClergyTransfer extends Migration
     public function down()
     {
         if ($this->db->tableExists('clergy_transfer')) {
-            $hasPopulatedHistory = $this->db->table('clergy_transfer')
-                ->groupStart()
-                    ->where('initiated_by_user_id IS NOT NULL', null, false)
-                    ->orWhere('signified_on IS NOT NULL', null, false)
-                    ->orWhere('prepared_by_user_id IS NOT NULL', null, false)
-                    ->orWhere('delivered_to_cleric_at IS NOT NULL', null, false)
-                    ->orWhere('initiation_channel !=', 'cleric_portal')
-                ->groupEnd()
-                ->countAllResults() > 0;
+            $present = array_values(array_filter(
+                self::ADDED_COLUMNS,
+                fn (string $column): bool => $this->db->fieldExists($column, 'clergy_transfer')
+            ));
+            $hasPopulatedHistory = false;
+            if ($present !== []) {
+                $history = $this->db->table('clergy_transfer')->groupStart();
+                foreach ($present as $column) {
+                    if ($column === 'initiation_channel') {
+                        $history->orWhere('initiation_channel !=', 'cleric_portal');
+                    } else {
+                        $history->orWhere($column . ' IS NOT NULL', null, false);
+                    }
+                }
+                $hasPopulatedHistory = $history->groupEnd()->countAllResults() > 0;
+            }
 
             if ($hasPopulatedHistory) {
                 throw new RuntimeException('Cannot discard populated diocesan intake/delivery clergy_transfer history; restore from backup or forward-fix.');
             }
 
-            foreach (self::ADDED_COLUMNS as $column) {
-                if ($this->db->fieldExists($column, 'clergy_transfer')) {
-                    $this->forge->dropColumn('clergy_transfer', $column);
-                }
+            foreach ($present as $column) {
+                $this->forge->dropColumn('clergy_transfer', $column);
             }
         }
     }
