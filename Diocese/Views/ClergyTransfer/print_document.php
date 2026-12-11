@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= esc((string) ($document_title ?? 'Canonical Document')) ?></title>
-    <style>
+    <style {csp-style-nonce}>
         body {
             font-family: Georgia, "Times New Roman", serif;
             color: #111827;

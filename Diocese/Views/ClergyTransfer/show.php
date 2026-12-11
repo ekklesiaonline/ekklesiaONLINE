@@ -121,11 +121,11 @@ if ($clericName === '') {
                 <table class="table table-sm mb-0">
                     <thead>
                         <tr>
-                            <th>Action</th>
-                            <th>Role</th>
-                            <th>Meeting Date</th>
-                            <th>Minutes</th>
-                            <th>Evidence</th>
+                            <th scope="col">Action</th>
+                            <th scope="col">Role</th>
+                            <th scope="col">Meeting Date</th>
+                            <th scope="col">Minutes</th>
+                            <th scope="col">Evidence</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -153,8 +153,8 @@ if ($clericName === '') {
                 <table class="table table-sm mb-0">
                     <thead>
                         <tr>
-                            <th>Event</th>
-                            <th>Date</th>
+                            <th scope="col">Event</th>
+                            <th scope="col">Date</th>
                         </tr>
                     </thead>
                     <tbody>
