@@ -9,8 +9,18 @@
         <?php $isDioceseAdminSidebar = auth()->user()->inGroup('dioceseadmin') || auth()->user()->can('diocese.admin'); ?>
         <?php $isSystemAdminSidebar = auth()->user()->inGroup('systemadmin'); ?>
         <?php
-        $canViewDiocesanTransfers = !$isSystemAdminSidebar && !$isProvinceAdminSidebar
-            && (bool) ($can_view_diocesan_transfers ?? false);
+        $canViewDiocesanTransfers = false;
+        if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar) {
+            if (isset($can_view_diocesan_transfers)) {
+                $canViewDiocesanTransfers = (bool) $can_view_diocesan_transfers;
+            } else {
+                try {
+                    $canViewDiocesanTransfers = (new \App\Services\EcclesiasticalAuthorityService())->canViewAnyTransfers((int) auth()->id());
+                } catch (\Throwable $e) {
+                    $canViewDiocesanTransfers = false;
+                }
+            }
+        }
         ?>
         <?php
         $profileNavUrl = (string) ($profile_nav_url ?? 'profile');
@@ -264,6 +274,13 @@
                         </a>
                     </li>
                 <?php endif; ?>
+                <?php if ($canViewDiocesanTransfers): ?>
+                    <li class="nav-item">
+                        <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= esc(base_url('diocese/clergy-transfers'), 'attr') ?>">
+                            <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= esc(lang('Clergy.navClergyTransfers')) ?>
+                        </a>
+                    </li>
+                <?php endif; ?>
                 <li class="nav-item">
                     <a class="nav-link <?= str_starts_with(uri_string(), 'diocese/standing-committee') ? 'active' : '' ?>" href="<?= base_url('diocese/standing-committee') ?>">
                         <i class="bi bi-people" aria-hidden="true"></i> <?= lang('Clergy.navStandingCommittee') ?>
@@ -291,10 +308,10 @@
                 </li>
             <?php endif; ?>
 
-            <?php if ($canViewDiocesanTransfers): ?>
+            <?php if (!$isDioceseAdminSidebar && $canViewDiocesanTransfers): ?>
                 <li class="nav-item">
-                    <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= base_url('diocese/clergy-transfers') ?>">
-                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navClergyTransfers') ?>
+                    <a class="nav-link <?= (str_starts_with(uri_string(), 'diocese/clergy-review/transfers') || str_starts_with(uri_string(), 'diocese/clergy-transfers')) ? 'active' : '' ?>" href="<?= esc(base_url('diocese/clergy-transfers'), 'attr') ?>">
+                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= esc(lang('Clergy.navClergyTransfers')) ?>
                     </a>
                 </li>
             <?php endif; ?>
