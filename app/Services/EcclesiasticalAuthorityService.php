@@ -507,7 +507,6 @@ final class EcclesiasticalAuthorityService
         $today = date('Y-m-d');
         $rows = $this->db->table('leadership_position')
             ->select('user_id')
-            ->distinct()
             ->where('scope_type', 'diocese')
             ->where('diocese_id', $dioceseId)
             ->where('role_code', 'diocesan_bishop')
@@ -528,7 +527,7 @@ final class EcclesiasticalAuthorityService
             }
         }
 
-        return $ordinaryIds;
+        return array_values(array_unique($ordinaryIds));
     }
 
     /**
