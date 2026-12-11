@@ -52,24 +52,42 @@ final class ClergyMigrationRehearsalTest extends CIUnitTestCase
     public function testTransferIntakeRollbackHandlesPartialSchema(): void
     {
         require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
-        $db = $this->transferRollbackDatabase();
-        $db->query('CREATE TABLE clergy_transfer (id INTEGER PRIMARY KEY, delivery_reference TEXT)');
-        $db->table('clergy_transfer')->insert(['id' => 1, 'delivery_reference' => 'receipt']);
-        $migration = new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db));
+        $columns = [
+            'initiated_by_user_id' => 1,
+            'initiation_channel' => 'diocesan_office',
+            'signified_on' => '2026-12-11',
+            'signification_method' => 'email',
+            'prepared_by_user_id' => 1,
+            'delivered_to_cleric_at' => '2026-12-11 00:00:00',
+            'delivered_by_user_id' => 1,
+            'delivery_method' => 'email',
+            'delivery_reference' => 'receipt',
+        ];
+        foreach ($columns as $column => $value) {
+            $db = $this->transferRollbackDatabase();
+            $db->query('CREATE TABLE clergy_transfer (id INTEGER PRIMARY KEY, '
+                . $db->protectIdentifiers($column) . ' TEXT'
+                . ($column === 'initiation_channel' ? " DEFAULT 'cleric_portal'" : '') . ')');
+            $db->table('clergy_transfer')->insert(['id' => 1, $column => $value]);
+            $migration = new AddDiocesanIntakeAndDeliveryToClergyTransfer(Database::forge($db));
 
-        try {
+            try {
+                $migration->down();
+                self::fail("Rollback should reject populated {$column} in partial schema");
+            } catch (\RuntimeException $exception) {
+                self::assertStringContainsString('Cannot discard populated', $exception->getMessage());
+            }
+            self::assertEquals($value, $db->table('clergy_transfer')->where('id', 1)->get()->getRow($column));
+            $db->table('clergy_transfer')->where('id', 1)->update([
+                $column => $column === 'initiation_channel' ? 'cleric_portal' : null,
+            ]);
             $migration->down();
-            self::fail('Rollback should reject populated partial schema');
-        } catch (\RuntimeException $exception) {
-            self::assertStringContainsString('Cannot discard populated', $exception->getMessage());
+            self::assertFalse($db->fieldExists($column, 'clergy_transfer'));
+            $migration->down();
+            self::assertTrue($db->fieldExists('id', 'clergy_transfer'));
+            self::assertSame(1, $db->table('clergy_transfer')->countAllResults());
+            $db->close();
         }
-        self::assertSame('receipt', $db->table('clergy_transfer')->where('id', 1)->get()->getRow('delivery_reference'));
-        $db->table('clergy_transfer')->where('id', 1)->update(['delivery_reference' => null]);
-        $migration->down();
-        self::assertFalse($db->fieldExists('delivery_reference', 'clergy_transfer'));
-        $migration->down();
-        self::assertTrue($db->fieldExists('id', 'clergy_transfer'));
-        $db->close();
     }
 
     public function testTransferIntakeRollbackAllowsDefaultChannel(): void
