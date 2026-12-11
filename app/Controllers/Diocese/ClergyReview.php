@@ -415,7 +415,7 @@ class ClergyReview extends BaseController
         }
         if (! $this->validate([
             'user_id' => 'required|is_natural_no_zero|is_not_unique[users.id]',
-            'permission' => 'required|in_list[governance.diocese.approve,clergy.ordination.verify,clergy.appointment.manage,clergy.transfer.sign]',
+            'permission' => 'required|in_list[governance.diocese.approve,clergy.ordination.verify,clergy.appointment.manage,clergy.transfer.sign,clergy.transfer.process]',
             'ends_on' => 'required|valid_date',
             'evidence_reference' => 'required|max_length[255]',
         ])) {
