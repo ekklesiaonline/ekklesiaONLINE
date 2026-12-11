@@ -834,6 +834,114 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
         }
     }
 
+    public function testSidebarVisibilityForDiocesanTransferActorsAndElevatedAdminExclusion(): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $d1 = $this->seedDiocese('Diocese Sidebar');
+
+        $approver = $this->seedUser($d1, 'sb.app');
+        $ord = $this->seedOrdinary($d1, $approver['user_id']);
+
+        $dioAdmin = $this->seedUser($d1, 'sb.dioadmin');
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $dioAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now,
+        ]);
+
+        $delegate = $this->seedUser($d1, 'sb.delegate');
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $delegate['user_id'], 'permission' => 'clergy.transfer.process',
+            'scope_type' => 'diocese', 'scope_id' => $d1,
+            'grant_type' => 'delegation', 'granted_by_user_id' => $ord['user_id'],
+            'starts_at' => $now, 'created_at' => $now,
+        ]);
+
+        $scMember = $this->seedUser($d1, 'sb.sc');
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $scMember['user_id'], 'person_id' => $scMember['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $d1,
+            'title' => 'Standing Committee Member', 'role_code' => 'standing_committee_member',
+            'role_category' => 'lay', 'active' => 1, 'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'approved_by_user_id' => $ord['user_id'], 'approved_at' => $now,
+            'approval_evidence_reference' => 'sc-sb', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $plainMember = $this->seedUser($d1, 'sb.member');
+        $plainCleric = $this->seedCleric($d1, 'priest', 'resident');
+        $sysAdmin = $this->seedUser($d1, 'sb.sys');
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $sysAdmin['user_id'], 'group' => 'systemadmin', 'created_at' => $now,
+        ]);
+        $provAdmin = $this->seedUser($d1, 'sb.prov');
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $provAdmin['user_id'], 'group' => 'provinceadmin', 'created_at' => $now,
+        ]);
+
+        // Suspended delegate should be denied.
+        $suspended = $this->seedCleric($d1, 'priest', 'suspended');
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $suspended['user_id'], 'permission' => 'clergy.transfer.process',
+            'scope_type' => 'diocese', 'scope_id' => $d1,
+            'grant_type' => 'delegation', 'granted_by_user_id' => $ord['user_id'],
+            'starts_at' => $now, 'created_at' => $now,
+        ]);
+
+        $authority = new \App\Services\EcclesiasticalAuthorityService($this->db);
+
+        // Authorized actors: canViewAnyTransfers() = true and sidebar link rendered once.
+        foreach ([
+            [$ord['user_id'], ['clergy'], ['governance.diocese.approve', 'clergy.transfer.sign', 'clergy.transfer.process']],
+            [$delegate['user_id'], ['member'], ['clergy.transfer.process']],
+            [$scMember['user_id'], ['member'], []],
+            [$dioAdmin['user_id'], ['dioceseadmin'], ['diocese.admin']],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            self::assertTrue($authority->canViewAnyTransfers($uid), 'expected true for uid ' . $uid);
+        }
+
+        // Elevated admins, plain users, and suspended delegate: canViewAnyTransfers() = false.
+        foreach ([
+            [$plainMember['user_id'], ['member'], []],
+            [$plainCleric['user_id'], ['clergy'], []],
+            [$sysAdmin['user_id'], ['systemadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+            [$provAdmin['user_id'], ['provinceadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+            [$suspended['user_id'], ['clergy'], ['clergy.transfer.process']],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            self::assertFalse($authority->canViewAnyTransfers($uid), 'expected false for uid ' . $uid);
+        }
+
+        $expectedHref = 'href="' . base_url('diocese/clergy-transfers') . '"';
+
+        // Non-dioceseadmin authorized actors see the sidebar link on GET /diocese/clergy-transfers.
+        foreach ([
+            [$ord['user_id'], ['clergy'], ['governance.diocese.approve', 'clergy.transfer.sign', 'clergy.transfer.process']],
+            [$delegate['user_id'], ['member'], ['clergy.transfer.process']],
+            [$scMember['user_id'], ['member'], []],
+            [$dioAdmin['user_id'], ['dioceseadmin'], ['diocese.admin']],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            $this->headers = [];
+            $res = $this->withHeaders(['Accept' => 'text/html'])->get('diocese/clergy-transfers');
+            $res->assertStatus(200);
+            $html = (string) $res->response()->getBody();
+            self::assertSame(1, substr_count($html, $expectedHref));
+        }
+
+        // Elevated admins and plain users never see the diocesan transfers link in sidebar.
+        foreach ([
+            [$sysAdmin['user_id'], ['systemadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+            [$provAdmin['user_id'], ['provinceadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+            [$plainMember['user_id'], ['member'], []],
+            [$plainCleric['user_id'], ['clergy'], []],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            $sidebarHtml = view('partials/sidebar', [
+                'can_view_diocesan_transfers' => $authority->canViewAnyTransfers($uid),
+            ]);
+            self::assertStringNotContainsString($expectedHref, $sidebarHtml);
+        }
+    }
+
     /**
      * @param list<string> $groups
      * @param list<string> $permissions

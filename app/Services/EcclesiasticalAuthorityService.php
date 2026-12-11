@@ -235,6 +235,104 @@ final class EcclesiasticalAuthorityService
         return $this->committee->activeSeatForUser($userId, $dioceseId) !== null;
     }
 
+    /**
+     * Whether a user may view any diocesan Letters Dimissory transfer queue
+     * (used for sidebar navigation visibility). Excluded elevated admins
+     * (systemadmin / provinceadmin), inactive accounts, and suspended clerics
+     * are always denied.
+     */
+    public function canViewAnyTransfers(int $userId): bool
+    {
+        if ($userId <= 0 || $this->isExcludedElevatedAdmin($userId) || ! $this->committee->activeAccount($userId)) {
+            return false;
+        }
+
+        $personId = $this->committee->personForUser($userId);
+        if ($personId > 0 && $this->authorization->hasSystemWideSuspension($personId)) {
+            return false;
+        }
+
+        $today = date('Y-m-d');
+        if ($this->db->tableExists('leadership_position')) {
+            $seats = $this->db->table('leadership_position')
+                ->select('diocese_id')
+                ->where('user_id', $userId)
+                ->where('scope_type', 'diocese')
+                ->where('diocese_id IS NOT NULL', null, false)
+                ->where('active', 1)
+                ->where('revoked_at IS NULL', null, false)
+                ->where('approved_at IS NOT NULL', null, false)
+                ->whereIn('role_code', array_merge(['diocesan_bishop'], StandingCommitteeService::ROLE_CODES))
+                ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+                ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd()
+                ->get()
+                ->getResultArray();
+
+            foreach ($seats as $seat) {
+                $dioceseId = (int) ($seat['diocese_id'] ?? 0);
+                if ($dioceseId > 0 && $this->canViewTransfers($userId, $dioceseId)) {
+                    return true;
+                }
+            }
+        }
+
+        if ($this->db->tableExists('clergy_access_grant')) {
+            $now = date('Y-m-d H:i:s');
+            $grants = $this->db->table('clergy_access_grant')
+                ->select('scope_id')
+                ->where('user_id', $userId)
+                ->where('scope_type', 'diocese')
+                ->whereIn('permission', ['clergy.transfer.process', 'clergy.transfer.sign', 'clergy.ordination.verify'])
+                ->where('revoked_at', null)
+                ->where('starts_at <=', $now)
+                ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
+                ->get()
+                ->getResultArray();
+
+            foreach ($grants as $grant) {
+                $dioceseId = (int) ($grant['scope_id'] ?? 0);
+                if ($dioceseId > 0 && $this->canViewTransfers($userId, $dioceseId)) {
+                    return true;
+                }
+            }
+        }
+
+        if ($this->db->tableExists('diocese_admin_primary')) {
+            $primaries = $this->db->table('diocese_admin_primary')
+                ->select('diocese_id')
+                ->where('user_id', $userId)
+                ->get()
+                ->getResultArray();
+            if ($primaries !== []) {
+                foreach ($primaries as $row) {
+                    $dioceseId = (int) ($row['diocese_id'] ?? 0);
+                    if ($dioceseId > 0 && $this->isScopedDioceseAdmin($userId, $dioceseId)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        if ($this->db->tableExists('profile')) {
+            $hasDeletedAt = $this->db->fieldExists('deleted_at', 'profile');
+            $profileQuery = $this->db->table('profile')
+                ->select('diocese_id')
+                ->where('user_id', $userId);
+            if ($hasDeletedAt) {
+                $profileQuery->where('deleted_at IS NULL', null, false);
+            }
+            $profile = $profileQuery->get()->getRowArray();
+            $profileDioceseId = (int) ($profile['diocese_id'] ?? 0);
+            if ($profileDioceseId > 0 && $this->isScopedDioceseAdmin($userId, $profileDioceseId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function canRecordTransferReceipt(int $userId, int $dioceseId, int $excludePersonId = 0): bool
     {
         if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)
