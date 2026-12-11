@@ -168,20 +168,32 @@ final class EcclesiasticalAuthorityService
     }
 
     /**
-     * Whether a user may view the diocesan transfer queue (Ordinary / delegate OR
-     * active Standing Committee member of that diocese).
+     * Whether a user may view the diocesan transfer queue.
      */
     public function canViewTransfers(int $userId, int $dioceseId): bool
     {
         if ($userId <= 0 || $dioceseId <= 0) {
             return false;
         }
-        if ($this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId)
+        if ($this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)
+            || $this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId)
             || $this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId)) {
             return true;
         }
 
         return $this->committee->activeSeatForUser($userId, $dioceseId) !== null;
+    }
+
+    public function canRecordTransferReceipt(int $userId, int $dioceseId, int $excludePersonId = 0): bool
+    {
+        if ($userId <= 0 || $dioceseId <= 0
+            || ($excludePersonId > 0 && $this->isSamePerson($userId, $excludePersonId))) {
+            return false;
+        }
+
+        return $this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)
+            || $this->canActDirectly($userId, $dioceseId, $excludePersonId)
+            || $this->canActAsCommitteeMember($userId, $dioceseId, $excludePersonId) !== null;
     }
 
     /**

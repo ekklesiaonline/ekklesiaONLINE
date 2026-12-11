@@ -78,6 +78,7 @@ Executed atomically in `ClergyTransferService::acceptLetters()` or upon reaching
   - `GET /diocese/clergy-transfers` (convenience redirect) and `GET /diocese/clergy-review/transfers/{dioceseId}`
   - `POST /diocese/clergy-review/transfers/{issue|refuse|resume|accept|decline}/{transferId}` (`permission:clergy.transfer.sign`)
   - `POST /diocese/clergy-review/transfers/{acknowledge-intent|receive|hold|issue-certificate|attest}/{transferId}` (`session` + service-layer Ordinary/delegate/committee-officer/committee authority)
+  - A scoped `clergy.transfer.process` grant also permits viewing that diocese's queue and recording receipt of incoming letters, but does not confer signing or committee authority. Actors cannot record receipt of their own transfer.
 - **Diocese Standing Committee (`diocese/standing-committee/*`, `permission:diocese.admin`):**
   - `GET /diocese/standing-committee`, `GET /diocese/standing-committee/person-search`
   - `POST /diocese/standing-committee/store`, `POST /diocese/standing-committee/end/{positionId}`

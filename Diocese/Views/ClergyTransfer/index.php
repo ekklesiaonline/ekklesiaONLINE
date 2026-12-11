@@ -53,7 +53,7 @@ $authorityLabel = match ($authorityType) {
             ? esc(lang('Clergy.transferBlockedByOtherBishop'))
             : esc(lang('Clergy.transferNoAuthorityBanner')) ?>
     </div>
-<?php elseif (! $can_act_directly && $committee_seat === null): ?>
+<?php elseif (! $can_act_directly && $committee_seat === null && ! $can_process): ?>
     <div class="alert alert-info mb-3" role="alert">
         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
         <?= esc(lang('Clergy.transferReadOnlyBanner')) ?>
@@ -300,7 +300,7 @@ $authorityLabel = match ($authorityType) {
                                                 </li>
                                             <?php endif; ?>
 
-                                            <?php if ($isIncoming && $st === 'issued' && ($can_act_directly || $committee_seat !== null) && empty($t['received_on'])): ?>
+                                            <?php if ($isIncoming && $st === 'issued' && $t['can_record_receipt'] && empty($t['received_on'])): ?>
                                                 <li>
                                                     <button type="button" class="dropdown-item js-open-receive"
                                                         data-transfer-id="<?= (int) $t['id'] ?>"
