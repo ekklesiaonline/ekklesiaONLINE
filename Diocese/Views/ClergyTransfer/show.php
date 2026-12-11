@@ -98,7 +98,7 @@ if ($clericName === '') {
 <?php if (! empty($recent_discipline)): ?>
     <div class="alert alert-warning mb-4" role="alert">
         <div class="fw-semibold mb-1">
-            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>3-Year Canonical Disciplinary History (Canon III.9.4.a)
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><?= lang('Clergy.transferDisciplineHistoryHeading') ?>
         </div>
         <ul class="mb-0 small">
             <?php foreach ($recent_discipline as $disc): ?>
@@ -118,7 +118,7 @@ $hasConsequences = ! empty($sending_consequences['clergy_offices'])
 ?>
 <?php if ($hasConsequences): ?>
     <div class="card mb-4 border-warning">
-        <div class="card-header">Sending-Diocese Cascade Preview Upon Acceptance</div>
+        <div class="card-header"><?= lang('Clergy.transferCascadePreviewCardTitle') ?></div>
         <div class="card-body small">
             <?php if (! empty($sending_consequences['clergy_offices']) || ! empty($sending_consequences['committee_seats'])): ?>
                 <p class="mb-1 fw-semibold">Offices &amp; Committee Seats Ended Automatically:</p>
@@ -193,7 +193,7 @@ $hasConsequences = ! empty($sending_consequences['clergy_offices'])
 
 <?php if (! empty($audit_timeline)): ?>
     <div class="card mb-4">
-        <div class="card-header">Audit Trail</div>
+        <div class="card-header"><?= lang('Clergy.transferAuditTrailHeading') ?></div>
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="table table-sm mb-0">

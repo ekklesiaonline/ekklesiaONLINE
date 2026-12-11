@@ -83,7 +83,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
     <?php endif; ?>
     <?php if (! empty($can_process)): ?>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btnOpenInitiateTransfer">
-            <i class="bi bi-envelope-plus me-1" aria-hidden="true"></i>Initiate Transfer
+            <i class="bi bi-envelope-plus me-1" aria-hidden="true"></i><?= lang('Clergy.transferInitiateAction') ?>
         </button>
     <?php endif; ?>
     <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse"
@@ -125,7 +125,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
         <a href="<?= esc($buildQueueUrl(['direction' => 'outgoing', 'status' => 'requested', 'page' => 1]), 'attr') ?>" class="text-decoration-none">
             <div class="card h-100">
                 <div class="card-body py-2 px-3">
-                    <div class="small text-muted">Outgoing Requested</div>
+                    <div class="small text-muted"><?= lang('Clergy.transferKpiOutgoingRequested') ?></div>
                     <div class="fs-4 fw-semibold text-info"><?= (int) ($queueSummary['outgoing_requested'] ?? 0) ?></div>
                 </div>
             </div>
@@ -135,7 +135,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
         <a href="<?= esc($buildQueueUrl(['direction' => 'outgoing', 'status' => 'issued', 'page' => 1]), 'attr') ?>" class="text-decoration-none">
             <div class="card h-100">
                 <div class="card-body py-2 px-3">
-                    <div class="small text-muted">Outgoing Issued</div>
+                    <div class="small text-muted"><?= lang('Clergy.transferKpiOutgoingIssued') ?></div>
                     <div class="fs-4 fw-semibold text-primary"><?= (int) ($queueSummary['outgoing_issued'] ?? 0) ?></div>
                 </div>
             </div>
@@ -145,7 +145,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
         <a href="<?= esc($buildQueueUrl(['direction' => 'incoming', 'status' => 'issued', 'page' => 1]), 'attr') ?>" class="text-decoration-none">
             <div class="card h-100">
                 <div class="card-body py-2 px-3">
-                    <div class="small text-muted">Awaiting Receipt</div>
+                    <div class="small text-muted"><?= lang('Clergy.transferKpiAwaitingReceipt') ?></div>
                     <div class="fs-4 fw-semibold text-warning"><?= (int) ($queueSummary['incoming_awaiting_receipt'] ?? 0) ?></div>
                 </div>
             </div>
@@ -155,7 +155,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
         <a href="<?= esc($buildQueueUrl(['direction' => 'incoming', 'status' => 'issued', 'page' => 1]), 'attr') ?>" class="text-decoration-none">
             <div class="card h-100">
                 <div class="card-body py-2 px-3">
-                    <div class="small text-muted">Awaiting Decision</div>
+                    <div class="small text-muted"><?= lang('Clergy.transferKpiAwaitingDecision') ?></div>
                     <div class="fs-4 fw-semibold text-secondary"><?= (int) ($queueSummary['incoming_awaiting_decision'] ?? 0) ?></div>
                 </div>
             </div>
@@ -165,7 +165,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
         <a href="<?= esc($buildQueueUrl(['direction' => 'all', 'status' => 'expiring_soon', 'page' => 1]), 'attr') ?>" class="text-decoration-none">
             <div class="card h-100">
                 <div class="card-body py-2 px-3">
-                    <div class="small text-muted">Expiring (&le;30d)</div>
+                    <div class="small text-muted"><?= lang('Clergy.transferKpiExpiringSoon') ?></div>
                     <div class="fs-4 fw-semibold text-danger"><?= (int) ($queueSummary['expiring_soon'] ?? 0) ?></div>
                 </div>
             </div>
@@ -197,7 +197,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                 <select name="status" id="filterStatus" class="form-select form-select-sm">
                     <option value="" <?= $filterStatus === '' ? 'selected' : '' ?>><?= lang('App.all') ?></option>
                     <option value="open" <?= $filterStatus === 'open' ? 'selected' : '' ?>><?= lang('Clergy.transferStatusOpen') ?></option>
-                    <option value="expiring_soon" <?= $filterStatus === 'expiring_soon' ? 'selected' : '' ?>>Expiring Soon (&le;30d)</option>
+                    <option value="expiring_soon" <?= $filterStatus === 'expiring_soon' ? 'selected' : '' ?>><?= lang('Clergy.transferStatusExpiringSoon') ?></option>
                     <?php foreach (['requested', 'issued', 'on_hold', 'accepted', 'declined', 'refused', 'withdrawn', 'void'] as $st): ?>
                         <option value="<?= $st ?>" <?= $filterStatus === $st ? 'selected' : '' ?>>
                             <?= esc(lang('Clergy.transferStatus.' . $st)) ?>
@@ -298,7 +298,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                             &middot; <span class="badge border border-primary text-primary fw-normal"><?= lang('Clergy.transferCalledToCureBadge') ?></span>
                                         <?php endif; ?>
                                         <?php if (($t['initiation_channel'] ?? '') === 'diocesan_office'): ?>
-                                            &middot; <span class="badge border border-secondary text-secondary fw-normal">Diocesan Intake</span>
+                                            &middot; <span class="badge border border-secondary text-secondary fw-normal"><?= lang('Clergy.transferDiocesanIntakeBadge') ?></span>
                                         <?php endif; ?>
                                     </small>
                                 </td>
@@ -318,7 +318,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                         <div><span class="badge border border-success text-success fw-normal"><?= lang('Clergy.transferIntentAcknowledgedBadge') ?></span></div>
                                     <?php endif; ?>
                                     <?php if (! empty($t['delivered_to_cleric_on'])): ?>
-                                        <div><span class="badge border border-primary text-primary fw-normal">Delivered <?= esc((string) $t['delivered_to_cleric_on']) ?></span></div>
+                                        <div><span class="badge border border-primary text-primary fw-normal"><?= lang('Clergy.transferDeliveredBadge') ?> <?= esc((string) $t['delivered_to_cleric_on']) ?></span></div>
                                     <?php endif; ?>
                                 </td>
                                 <td>
@@ -351,7 +351,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                         </div>
                                     <?php endif; ?>
                                     <?php if (! empty($t['decision_reason_code'])): ?>
-                                        <div class="small text-muted"><?= esc((string) $t['decision_reason_code']) ?></div>
+                                        <div class="small text-muted"><?= esc(lang('Clergy.transferReason.' . (string) $t['decision_reason_code'])) ?></div>
                                     <?php endif; ?>
                                 </td>
                                 <td class="small">
@@ -388,7 +388,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                             <li>
                                                 <button type="button" class="dropdown-item js-open-dossier"
                                                     data-href="<?= esc($dossierUrl, 'attr') ?>">
-                                                    <i class="bi bi-folder2-open me-2" aria-hidden="true"></i>View Dossier
+                                                    <i class="bi bi-folder2-open me-2" aria-hidden="true"></i><?= lang('Clergy.transferViewDossier') ?>
                                                 </button>
                                             </li>
 
@@ -399,7 +399,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                                         data-cleric-name="<?= esc($clericName, 'attr') ?>"
                                                         data-pension-ref="<?= esc((string) ($t['pension_statement_reference'] ?? ''), 'attr') ?>"
                                                         data-letters-ref="<?= esc((string) ($t['letters_evidence_reference'] ?? ''), 'attr') ?>">
-                                                        <i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>Prepare Draft Refs
+                                                        <i class="bi bi-clipboard-check me-2" aria-hidden="true"></i><?= lang('Clergy.transferPrepareDraftAction') ?>
                                                     </button>
                                                 </li>
                                             <?php endif; ?>
@@ -443,7 +443,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                                         data-cleric-name="<?= esc($clericName, 'attr') ?>"
                                                         data-delivery-method="<?= esc((string) ($t['delivery_method'] ?? 'certified_mail'), 'attr') ?>"
                                                         data-delivery-ref="<?= esc((string) ($t['delivery_reference'] ?? ''), 'attr') ?>">
-                                                        <i class="bi bi-send-check me-2" aria-hidden="true"></i>Record Delivery
+                                                        <i class="bi bi-send-check me-2" aria-hidden="true"></i><?= lang('Clergy.transferRecordDeliveryAction') ?>
                                                     </button>
                                                 </li>
                                             <?php endif; ?>
@@ -587,7 +587,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
                                                     <li>
                                                         <button type="button" class="dropdown-item text-danger js-open-withdraw"
                                                             data-transfer-id="<?= $tid ?>">
-                                                            <i class="bi bi-arrow-counterclockwise me-2" aria-hidden="true"></i>Withdraw Request
+                                                            <i class="bi bi-arrow-counterclockwise me-2" aria-hidden="true"></i><?= lang('Clergy.transferActionWithdraw') ?>
                                                         </button>
                                                     </li>
                                                 <?php endif; ?>
@@ -688,15 +688,15 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
     const declineReasons = <?= json_encode($decline_reasons) ?>;
     const errFallback = <?= json_encode(lang('Clergy.transferActionFailed')) ?>;
     const reasonLabels = {
-        canonical_impediment: 'Canonical Impediment',
-        pending_discipline: 'Pending Disciplinary Inquiry',
-        incomplete_pension_or_financial: 'Incomplete Pension or Financial Clearance',
-        unverified_ordination: 'Ordination Not Verified',
-        credible_information: 'Credible Information (Canon III.9.4.d)',
-        no_ministry_need: 'No Ministry Need',
-        unverified_identity: 'Identity / Standing Unverified',
-        other_canonical: 'Other Canonical Reason',
-        other: 'Other Reason',
+        canonical_impediment: <?= json_encode(lang('Clergy.transferReason.canonical_impediment')) ?>,
+        pending_discipline: <?= json_encode(lang('Clergy.transferReason.pending_discipline')) ?>,
+        incomplete_pension_or_financial: <?= json_encode(lang('Clergy.transferReason.incomplete_pension_or_financial')) ?>,
+        unverified_ordination: <?= json_encode(lang('Clergy.transferReason.unverified_ordination')) ?>,
+        credible_information: <?= json_encode(lang('Clergy.transferReason.credible_information')) ?>,
+        no_ministry_need: <?= json_encode(lang('Clergy.transferReason.no_ministry_need')) ?>,
+        unverified_identity: <?= json_encode(lang('Clergy.transferReason.unverified_identity')) ?>,
+        other_canonical: <?= json_encode(lang('Clergy.transferReason.other_canonical')) ?>,
+        other: <?= json_encode(lang('Clergy.transferReason.other')) ?>,
     };
 
     function formatReason(code) {
@@ -1237,7 +1237,7 @@ $buildQueueUrl = static function (array $overrides = []) use ($queueBasePath, $f
 
     document.querySelectorAll('.js-open-withdraw').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            openDecisionModal('Withdraw Transfer Request', baseUrl + '/' + btn.dataset.transferId + '/withdraw', [], false);
+            openDecisionModal(<?= json_encode(lang('Clergy.transferActionWithdraw')) ?>, baseUrl + '/' + btn.dataset.transferId + '/withdraw', [], false);
         });
     });
 

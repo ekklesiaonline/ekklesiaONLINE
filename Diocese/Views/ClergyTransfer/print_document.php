@@ -58,8 +58,8 @@
 </head>
 <body>
     <div class="print-toolbar">
-        <a href="<?= base_url('diocese/clergy-transfers/' . (int) ($transfer['id'] ?? 0)) ?>">&larr; Back to Transfer Dossier</a>
-        <button type="button" onclick="window.print()">Print Document</button>
+        <a href="<?= base_url('diocese/clergy-transfers/' . (int) ($transfer['id'] ?? 0)) ?>">&larr; <?= lang('Clergy.transferBackToDossier') ?></a>
+        <button type="button" onclick="window.print()"><?= lang('Clergy.transferPrintDocument') ?></button>
     </div>
     <div class="document-box">
         <h1 class="document-title"><?= esc((string) ($document_title ?? 'Canonical Document')) ?></h1>

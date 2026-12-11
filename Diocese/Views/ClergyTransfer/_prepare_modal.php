@@ -12,7 +12,7 @@
             <form id="prepareTransferForm" novalidate>
                 <div class="modal-header">
                     <h5 class="modal-title" id="prepareTransferModalLabel">
-                        <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Prepare Draft References
+                        <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i><?= lang('Clergy.transferPrepareModalTitle') ?>
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= esc(lang('App.close')) ?>"></button>
                 </div>
