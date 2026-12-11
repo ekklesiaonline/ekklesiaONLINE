@@ -1377,6 +1377,43 @@ final class ClergyReviewService
             ]);
     }
 
+    /**
+     * Review and approve a title-only diocesan notice office (`canon_to_ordinary`,
+     * `diocesan_secretary`, or `archdeacon`) without creating any `clergy_access_grant`
+     * or Shield permission rows.
+     */
+    public function approveDiocesanNoticeOffice(int $positionId, int $reviewerId, string $evidenceReference): bool
+    {
+        $cleanEvidence = trim($evidenceReference);
+        $position = $this->positions->find($positionId);
+        if ($cleanEvidence === '' || strlen($cleanEvidence) > 255
+            || $position === null || (int) ($position['person_id'] ?? 0) <= 0
+            || (int) ($position['active'] ?? 0) !== 1
+            || ! empty($position['approved_at'])
+            || ! empty($position['revoked_at'])
+            || (string) ($position['scope_type'] ?? '') !== 'diocese'
+            || ! in_array((string) ($position['role_code'] ?? ''), ['canon_to_ordinary', 'diocesan_secretary', 'archdeacon'], true)
+            || ! $this->positions->validPositionPayload($position)
+            || ! $this->positions->hasPortalAccess((int) ($position['user_id'] ?? 0))) {
+            return false;
+        }
+
+        $dioceseId = (int) ($position['diocese_id'] ?? 0);
+        if ($dioceseId <= 0 || ! $this->canReview($reviewerId, (int) $position['person_id'], $dioceseId, 'clergy.appointment.manage')) {
+            return false;
+        }
+
+        return $this->db->table('leadership_position')
+            ->where('id', $positionId)
+            ->where('approved_at', null)
+            ->update([
+                'approved_by_user_id'         => $reviewerId,
+                'approved_at'                 => date('Y-m-d H:i:s'),
+                'approval_evidence_reference' => $cleanEvidence,
+                'revoked_at'                  => null,
+            ]);
+    }
+
     /** Delegation is explicit, diocesan, documentary, non-self, and expires. */
     public function issueDelegation(int $ordinaryId, int $recipientId, int $dioceseId,
         string $permission, string $endsOn, string $evidenceReference): ?int

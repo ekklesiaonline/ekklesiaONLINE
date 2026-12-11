@@ -34,7 +34,7 @@ class ClergyTransferModel extends Model
         'delivered_to_cleric_at', 'delivered_by_user_id', 'delivery_method', 'delivery_reference',
         'prior_refusal_cleared', 'committee_size_snapshot',
         'issued_committee_size_snapshot', 'accepted_committee_size_snapshot',
-        'decided_by_user_id', 'decided_at', 'decision_reason_code',
+        'decided_by_user_id', 'decided_at', 'decision_reason_code', 'withdrawal_evidence_reference',
     ];
 
     protected bool $allowEmptyInserts = false;

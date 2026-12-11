@@ -111,7 +111,7 @@ final class EcclesiasticalAuthorityService
      */
     public function canActDirectly(int $userId, int $dioceseId, int $excludePersonId = 0): bool
     {
-        if ($userId <= 0 || $dioceseId <= 0) {
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)) {
             return false;
         }
         if ($excludePersonId > 0 && $this->isSamePerson($userId, $excludePersonId)) {
@@ -134,7 +134,7 @@ final class EcclesiasticalAuthorityService
      */
     public function canActAsCommitteeMember(int $userId, int $dioceseId, int $excludePersonId = 0): ?array
     {
-        if ($userId <= 0 || $dioceseId <= 0) {
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)) {
             return null;
         }
         if ($excludePersonId > 0 && $this->isSamePerson($userId, $excludePersonId)) {
@@ -276,6 +276,7 @@ final class EcclesiasticalAuthorityService
                 ->where('diocese_id', $dioceseId)
                 ->whereIn('role_code', $officeRoles)
                 ->where('active', 1)
+                ->where('approved_at IS NOT NULL', null, false)
                 ->where('revoked_at IS NULL', null, false)
                 ->where('user_id >', 0)
                 ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
@@ -328,7 +329,10 @@ final class EcclesiasticalAuthorityService
             $ids[] = $adminId;
         }
 
-        $clean = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        $clean = array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            fn (int $id): bool => $id > 0 && ! $this->isExcludedElevatedAdmin($id)
+        )));
         if ($excludePersonId > 0) {
             $clean = array_values(array_filter(
                 $clean,
@@ -374,7 +378,10 @@ final class EcclesiasticalAuthorityService
                 }
             }
 
-            return array_values(array_unique(array_map('intval', $ids)));
+            return array_values(array_unique(array_filter(
+                array_map('intval', $ids),
+                fn (int $id): bool => $id > 0 && ! $this->isExcludedElevatedAdmin($id)
+            )));
         }
 
         if ($authority['type'] === self::TYPE_STANDING_COMMITTEE) {
@@ -382,7 +389,7 @@ final class EcclesiasticalAuthorityService
             foreach ($this->committee->activeMembers($dioceseId) as $member) {
                 if (! empty($member['has_portal_access'])) {
                     $uid = (int) ($member['user_id'] ?? 0);
-                    if ($uid > 0) {
+                    if ($uid > 0 && ! $this->isExcludedElevatedAdmin($uid)) {
                         $ids[] = $uid;
                     }
                 }
@@ -546,7 +553,10 @@ final class EcclesiasticalAuthorityService
 
     private function isScopedDioceseAdmin(int $userId, int $dioceseId): bool
     {
-        if ($userId <= 0 || $dioceseId <= 0 || ! $this->db->tableExists('auth_groups_users')) {
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId) || ! $this->db->tableExists('auth_groups_users')) {
+            return false;
+        }
+        if (! $this->committee->activeAccount($userId)) {
             return false;
         }
         $inGroup = $this->db->table('auth_groups_users')
@@ -563,22 +573,28 @@ final class EcclesiasticalAuthorityService
         }
 
         if ($this->db->tableExists('diocese_admin_primary')) {
-            $primary = $this->db->table('diocese_admin_primary')
+            $primaryRows = $this->db->table('diocese_admin_primary')
                 ->select('diocese_id')
                 ->where('user_id', $userId)
                 ->get()
-                ->getRowArray();
-            if (is_array($primary) && (int) ($primary['diocese_id'] ?? 0) > 0) {
-                return (int) $primary['diocese_id'] === $dioceseId;
+                ->getResultArray();
+            $primaryDioceseIds = array_values(array_filter(
+                array_map(static fn (array $r): int => (int) ($r['diocese_id'] ?? 0), $primaryRows),
+                static fn (int $id): bool => $id > 0
+            ));
+            if ($primaryDioceseIds !== []) {
+                return in_array($dioceseId, $primaryDioceseIds, true);
             }
         }
 
         if ($this->db->tableExists('profile')) {
-            $profile = $this->db->table('profile')
+            $profileQuery = $this->db->table('profile')
                 ->select('diocese_id')
-                ->where('user_id', $userId)
-                ->get()
-                ->getRowArray();
+                ->where('user_id', $userId);
+            if ($this->db->fieldExists('deleted_at', 'profile')) {
+                $profileQuery->where('deleted_at IS NULL', null, false);
+            }
+            $profile = $profileQuery->get()->getRowArray();
             if (is_array($profile) && (int) ($profile['diocese_id'] ?? 0) > 0) {
                 return (int) $profile['diocese_id'] === $dioceseId;
             }
@@ -601,23 +617,25 @@ final class EcclesiasticalAuthorityService
                 ->getResultArray();
             foreach ($rows as $row) {
                 $uid = (int) ($row['user_id'] ?? 0);
-                if ($uid > 0 && $this->committee->activeAccount($uid) && ! $this->isExcludedElevatedAdmin($uid)) {
+                if ($uid > 0 && $this->isScopedDioceseAdmin($uid, $dioceseId)) {
                     $ids[] = $uid;
                 }
             }
         }
 
         if ($ids === [] && $this->db->tableExists('auth_groups_users') && $this->db->tableExists('profile')) {
-            $rows = $this->db->table('auth_groups_users agu')
+            $query = $this->db->table('auth_groups_users agu')
                 ->select('agu.user_id')
                 ->join('profile p', 'p.user_id = agu.user_id', 'inner')
                 ->where('agu.group', 'dioceseadmin')
-                ->where('p.diocese_id', $dioceseId)
-                ->get()
-                ->getResultArray();
+                ->where('p.diocese_id', $dioceseId);
+            if ($this->db->fieldExists('deleted_at', 'profile')) {
+                $query->where('p.deleted_at IS NULL', null, false);
+            }
+            $rows = $query->get()->getResultArray();
             foreach ($rows as $row) {
                 $uid = (int) ($row['user_id'] ?? 0);
-                if ($uid > 0 && $this->committee->activeAccount($uid) && ! $this->isExcludedElevatedAdmin($uid)) {
+                if ($uid > 0 && $this->isScopedDioceseAdmin($uid, $dioceseId)) {
                     $ids[] = $uid;
                 }
             }

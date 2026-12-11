@@ -1109,6 +1109,144 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertSame('PERSON_IDENTITY_MISSING', $service->lastErrorCode());
     }
 
+    public function testHardenedScopeProbingDraftFreezeDeliveryValidationAndEncryptedContactLookup(): void
+    {
+        $d1 = $this->seedDiocese('Diocese Hardened 1');
+        $d2 = $this->seedDiocese('Diocese Hardened 2');
+        $d3 = $this->seedDiocese('Diocese Hardened 3');
+        $sysAdmin = $this->seedUser($d1, 'sys.hard')['user_id'];
+        $ord1 = $this->seedOrdinary($d1, $sysAdmin);
+        $ord2 = $this->seedOrdinary($d2, $sysAdmin);
+
+        $canon1 = $this->seedUser($d1, 'canon.hard');
+        $review = new ClergyReviewService($this->db, $this->authz());
+        self::assertNotNull($review->issueDelegation($ord1['user_id'], $canon1['user_id'], $d1, 'clergy.transfer.process', date('Y-m-d', strtotime('+14 days')), 'Hardened'));
+
+        $now = date('Y-m-d H:i:s');
+        $today = date('Y-m-d');
+        $service = $this->transferService();
+
+        // 1. Cross-diocese probing in initiateByDiocese() returns generic CLERIC_OUT_OF_SCOPE even if suspended in d2.
+        $suspendedOtherDiocese = $this->seedCleric($d2, 'priest', 'resident');
+        $this->seedStanding($suspendedOtherDiocese['person_id'], $d2, 'suspended', date('Y-m-d', strtotime('-1 week')));
+        self::assertNull($service->initiateByDiocese($canon1['user_id'], $d1, $suspendedOtherDiocese['person_id'], $d3, $today, 'written_letter', 'Probe Ref'));
+        self::assertSame('CLERIC_OUT_OF_SCOPE', $service->lastErrorCode());
+
+        // 2. Elevated admin exclusion on canActDirectly(), canActAsCommitteeMember(), notifyRecipients(), notifyOfficeRecipients().
+        $mixedOrd = $this->seedUser($d3, 'mixed.ord');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $mixedOrd['user_id'], 'group' => 'systemadmin', 'created_at' => $now]);
+        $committee = new StandingCommitteeService($this->db);
+        $committee->addMember($d3, $mixedOrd['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', $today, null, 'Conv', $sysAdmin);
+        $authority = new EcclesiasticalAuthorityService($this->db, $this->authz(), $committee);
+        self::assertFalse($authority->canActDirectly($mixedOrd['user_id'], $d3));
+        self::assertNull($authority->canActAsCommitteeMember($mixedOrd['user_id'], $d3));
+        self::assertNotContains($mixedOrd['user_id'], $authority->notifyRecipients($d3));
+        self::assertNotContains($mixedOrd['user_id'], $authority->notifyOfficeRecipients($d3));
+
+        // 3. Multi-diocese diocese_admin_primary grants canProcessTransfers() on ALL assigned dioceses.
+        $multiAdmin = $this->seedUser($d1, 'multi.admin');
+        $this->db->table('auth_groups_users')->insert(['user_id' => $multiAdmin['user_id'], 'group' => 'dioceseadmin', 'created_at' => $now]);
+        if ($this->db->tableExists('diocese_admin_primary')) {
+            $this->db->table('diocese_admin_primary')->insert(['diocese_id' => $d1, 'user_id' => $multiAdmin['user_id'], 'created_at' => $now]);
+            $this->db->table('diocese_admin_primary')->insert(['diocese_id' => $d2, 'user_id' => $multiAdmin['user_id'], 'created_at' => $now]);
+            self::assertTrue($authority->canProcessTransfers($multiAdmin['user_id'], $d1));
+            self::assertTrue($authority->canProcessTransfers($multiAdmin['user_id'], $d2));
+            self::assertFalse($authority->canProcessTransfers($multiAdmin['user_id'], $d3));
+        }
+
+        // 4. approveDiocesanNoticeOffice() approves canon_to_ordinary without creating clergy_access_grant rows.
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $canon1['person_id'], 'order_code' => 'priest',
+            'verification_status' => 'verified', 'verified_by_user_id' => $ord1['user_id'], 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seedStanding($canon1['person_id'], $d1, 'resident', date('Y-m-d', strtotime('-1 year')));
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $canon1['user_id'], 'person_id' => $canon1['person_id'],
+            'scope_type' => 'diocese', 'diocese_id' => $d1,
+            'title' => 'Canon to Ordinary', 'role_code' => 'canon_to_ordinary',
+            'role_category' => 'clergy', 'clergy_order' => 'priest',
+            'active' => 1, 'started_at' => $today, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $canonPosId = (int) $this->db->insertID();
+        self::assertTrue($review->approveDiocesanNoticeOffice($canonPosId, $ord1['user_id'], 'Bishop Appointment #12'));
+        self::assertSame(0, $this->db->table('clergy_access_grant')->where('source_position_id', $canonPosId)->countAllResults());
+
+        // 5. Draft freeze once Standing Committee 'issue' attestation begins (vacant see d4).
+        $d4 = $this->seedDiocese('Diocese Hardened 4');
+        $sc1 = $this->seedUser($d4, 'sc.freeze.1');
+        $sc2 = $this->seedUser($d4, 'sc.freeze.2');
+        self::assertNotNull($committee->addMember($d4, $sc1['user_id'], StandingCommitteeService::ROLE_PRESIDENT, 'clerical', $today, null, 'Conv', $sysAdmin));
+        self::assertNotNull($committee->addMember($d4, $sc2['user_id'], StandingCommitteeService::ROLE_SECRETARY, 'lay', $today, null, 'Conv', $sysAdmin));
+        $vacantPriest = $this->seedCleric($d4, 'priest', 'resident');
+        $tVacant = (int) $service->initiateByDiocese($sc1['user_id'], $d4, $vacantPriest['person_id'], $d2, $today, 'written_letter', 'Vacant Req');
+        self::assertGreaterThan(0, $tVacant);
+        self::assertTrue($service->saveDraftPreparation($tVacant, $sc1['user_id'], 'CPG-STAGE-1', 'LD-STAGE-1'));
+        $att = $service->attest($tVacant, 'issue', $sc1['user_id'], $today, 'Min-1', 'Ev-1', [
+            'pension_statement_reference' => 'CPG-STAGE-1',
+            'good_standing_certified'     => true,
+        ]);
+        self::assertTrue($att['ok']);
+        self::assertFalse($service->saveDraftPreparation($tVacant, $sc1['user_id'], 'CPG-TAMPER', 'LD-TAMPER'));
+        self::assertSame('DRAFT_LOCKED_BY_ATTESTATION', $service->lastErrorCode());
+
+        // 6. Encrypted person.email decryption, blind-index search, delivery validation, and post-intake portal withdrawal.
+        $encEmail = 'encrypted.cleric@example.org';
+        $encCipher = \App\Services\PersonContactService::encrypt($encEmail);
+        $encHash = \App\Services\PersonContactService::emailIndex($encEmail);
+        $this->db->table('person')->insert([
+            'first_name' => 'Encrypted', 'last_name' => 'Cleric',
+            'email' => $encCipher, 'email_hash' => $encHash,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $encPersonId = (int) $this->db->insertID();
+        $this->created['person'][] = $encPersonId;
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $encPersonId, 'order_code' => 'priest',
+            'verification_status' => 'verified', 'verified_by_user_id' => $ord1['user_id'], 'verified_at' => $now,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seedStanding($encPersonId, $d1, 'resident', date('Y-m-d', strtotime('-1 year')));
+
+        $searchRes = $service->searchEligibleClergyForDiocese($d1, $encEmail);
+        self::assertCount(1, $searchRes);
+        self::assertSame($encEmail, $searchRes[0]['email']);
+
+        $tEnc = (int) $service->initiateByDiocese($canon1['user_id'], $d1, $encPersonId, $d2, $today, 'email', 'Email Ref #9');
+        $detailedEnc = $service->findDetailed($tEnc);
+        self::assertSame($encEmail, $detailedEnc['person_email']);
+
+        self::assertTrue($service->issueLetters($tEnc, $ord1['user_id'], 'LD-ENC', 'CPG-ENC', true));
+        // Reject delivery date earlier than issued_on.
+        self::assertFalse($service->recordDelivery($tEnc, $canon1['user_id'], 'certified_mail', 'USPS-1', date('Y-m-d', strtotime('-2 days'))));
+        self::assertSame('INVALID_DATE', $service->lastErrorCode());
+        // Reject portal_and_email for non-portal cleric.
+        self::assertFalse($service->recordDelivery($tEnc, $canon1['user_id'], 'portal_and_email', null, $today));
+        self::assertSame('PORTAL_ACCOUNT_REQUIRED', $service->lastErrorCode());
+        // Valid delivery + cleric-only resend when issued; reject resend when on_hold.
+        $this->notifications = [];
+        self::assertTrue($service->recordDelivery($tEnc, $canon1['user_id'], 'certified_mail', 'USPS-1', $today, true));
+        self::assertCount(1, $this->notifications);
+        self::assertTrue($service->markReceived($tEnc, $ord2['user_id'], $today));
+        self::assertTrue($service->placeOnHold($tEnc, $ord2['user_id'], 'Title IV inquiry'));
+        self::assertFalse($service->recordDelivery($tEnc, $canon1['user_id'], 'certified_mail', 'USPS-2', $today, true));
+        self::assertSame('INVALID_STATE', $service->lastErrorCode());
+
+        // Cleric later receives portal account and can withdraw transfer initiated with user_id = null.
+        $laterUser = $this->seedUser($d1, 'later.portal');
+        $this->db->table('user_person')->where('user_id', $laterUser['user_id'])->update(['person_id' => $encPersonId]);
+        $this->db->table('profile')->where('user_id', $laterUser['user_id'])->update(['person_id' => $encPersonId]);
+        self::assertTrue($service->withdraw($tEnc, $laterUser['user_id']));
+
+        // Office-recorded withdrawal persists withdrawal_evidence_reference without overwriting request/letters refs.
+        $priestOfficeW = $this->seedCleric($d1, 'priest', 'resident');
+        $tOffW = (int) $service->initiateByDiocese($canon1['user_id'], $d1, $priestOfficeW['person_id'], $d2, $today, 'written_letter', 'Orig Req Ref');
+        self::assertTrue($service->withdraw($tOffW, $canon1['user_id'], 'Signed Withdrawal #77'));
+        $offWRow = $service->findDetailed($tOffW);
+        self::assertSame('Orig Req Ref', $offWRow['request_evidence_reference']);
+        self::assertSame('Signed Withdrawal #77', $offWRow['withdrawal_evidence_reference']);
+    }
+
     private function authz(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);

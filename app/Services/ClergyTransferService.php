@@ -66,7 +66,6 @@ final class ClergyTransferService
 
     private ?string $lastErrorCode = null;
     private ?string $lastErrorMessage = null;
-    private bool $lastClericDelivered = false;
     /** @var list<int> */
     private array $lastEndedPositionIds = [];
     /** @var list<int> */
@@ -521,6 +520,10 @@ final class ClergyTransferService
             return $this->fail('LETTERS_EVIDENCE_REQUIRED', 'Letters Dimissory reference cannot exceed 255 characters.');
         }
 
+        if (! $this->hasActiveResidenceInDiocese($personId, $fromDioceseId)) {
+            return $this->fail('CLERIC_OUT_OF_SCOPE', 'Selected cleric is not canonically resident in this diocese.');
+        }
+
         $eligibility = $this->resolveEligibilityForPerson($personId, $fromDioceseId, true, false);
         if (! $eligibility['eligible']) {
             return $this->fail((string) $eligibility['code'], (string) $eligibility['message']);
@@ -583,6 +586,13 @@ final class ClergyTransferService
             }
 
             $this->db->transCommit();
+            $this->recordAuditEvent('clergy.transfer.initiated_by_diocese', $transferId, $actorId, [
+                'initiation_channel'   => 'diocesan_office',
+                'signified_on'         => $signifiedOn,
+                'signification_method' => $significationMethod,
+                'from_diocese_id'      => $fromDioceseId,
+                'to_diocese_id'        => $toDioceseId,
+            ]);
             $this->notify('requested', $this->findDetailed($transferId) ?? []);
             return $transferId;
         } catch (\Throwable $e) {
@@ -623,37 +633,68 @@ final class ClergyTransferService
             return $this->failBool('LETTERS_EVIDENCE_REQUIRED', 'Letters Dimissory reference cannot exceed 255 characters.');
         }
 
-        $transfer = $this->findDetailed($transferId);
-        if ($transfer === null) {
-            return $this->failBool('NOT_FOUND', 'Transfer request not found.');
-        }
-        if ($transfer['status_code'] !== 'requested') {
-            return $this->failBool('INVALID_STATE', 'Draft preparation can only be saved while the transfer is requested.');
+        $this->db->transBegin();
+        try {
+            $transfer = $this->lockTransfer($transferId);
+            if ($transfer === null) {
+                $this->db->transRollback();
+                return $this->failBool('NOT_FOUND', 'Transfer request not found.');
+            }
+            if ($transfer['status_code'] !== 'requested') {
+                $this->db->transRollback();
+                return $this->failBool('INVALID_STATE', 'Draft preparation can only be saved while the transfer is requested.');
+            }
+
+            $fromDioceseId = (int) $transfer['from_diocese_id'];
+            $personId = (int) $transfer['person_id'];
+            if (! $this->authority->canProcessTransfers($actorId, $fromDioceseId, $personId)) {
+                $this->db->transRollback();
+                return $this->failBool('AUTHORITY_REQUIRED', 'Only authorized sending-diocese transfer officers may prepare this dossier.');
+            }
+
+            $hasIssueAttestations = $this->db->table('clergy_transfer_attestation')
+                ->where('transfer_id', $transferId)
+                ->where('action', 'issue')
+                ->countAllResults() > 0;
+            if ($hasIssueAttestations) {
+                $this->db->transRollback();
+                return $this->failBool('DRAFT_LOCKED_BY_ATTESTATION', 'Draft references cannot be modified after Standing Committee issuance attestations have begun.');
+            }
+
+            $update = [
+                'prepared_by_user_id' => $actorId,
+                'updated_at'          => date('Y-m-d H:i:s'),
+            ];
+            if ($cleanPension !== null) {
+                $update['pension_statement_reference'] = $cleanPension;
+            }
+            if ($cleanLetters !== null) {
+                $update['letters_evidence_reference'] = $cleanLetters;
+            }
+
+            $this->db->table('clergy_transfer')
+                ->where('id', $transferId)
+                ->where('status_code', 'requested')
+                ->update($update);
+
+            if ($this->db->affectedRows() === 0 || $this->db->transStatus() === false) {
+                $this->db->transRollback();
+                return $this->failBool('CONFLICT', 'Unable to save draft preparation for this transfer.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'ClergyTransferService::saveDraftPreparation failed: ' . $e->getMessage());
+            return $this->failBool('PERSISTENCE_FAILED', 'Unable to save draft preparation for this transfer.');
         }
 
-        $fromDioceseId = (int) $transfer['from_diocese_id'];
-        $personId = (int) $transfer['person_id'];
-        if (! $this->authority->canProcessTransfers($actorId, $fromDioceseId, $personId)) {
-            return $this->failBool('AUTHORITY_REQUIRED', 'Only authorized sending-diocese transfer officers may prepare this dossier.');
-        }
+        $this->recordAuditEvent('clergy.transfer.draft_prepared', $transferId, $actorId, [
+            'has_pension_ref' => $cleanPension !== null,
+            'has_letters_ref' => $cleanLetters !== null,
+        ]);
 
-        $update = [
-            'prepared_by_user_id' => $actorId,
-            'updated_at'          => date('Y-m-d H:i:s'),
-        ];
-        if ($cleanPension !== null) {
-            $update['pension_statement_reference'] = $cleanPension;
-        }
-        if ($cleanLetters !== null) {
-            $update['letters_evidence_reference'] = $cleanLetters;
-        }
-
-        $this->db->table('clergy_transfer')
-            ->where('id', $transferId)
-            ->where('status_code', 'requested')
-            ->update($update);
-
-        return $this->db->affectedRows() > 0;
+        return true;
     }
 
     /**
@@ -706,11 +747,28 @@ final class ClergyTransferService
         if (! in_array($transfer['status_code'], ['issued', 'on_hold', 'accepted'], true)) {
             return $this->failBool('INVALID_STATE', 'Delivery can only be recorded after Letters Dimissory have been issued.');
         }
+        if ($resendNotice && $transfer['status_code'] !== 'issued') {
+            return $this->failBool('INVALID_STATE', 'Issued Letters Dimissory notices can only be resent while the transfer is in issued status.');
+        }
+        if (! empty($transfer['issued_on']) && substr($effectiveDeliveredAt, 0, 10) < (string) $transfer['issued_on']) {
+            return $this->failBool('INVALID_DATE', 'Delivery date cannot precede the date Letters Dimissory were issued.');
+        }
 
         $fromDioceseId = (int) $transfer['from_diocese_id'];
         $personId = (int) $transfer['person_id'];
         if (! $this->authority->canProcessTransfers($actorId, $fromDioceseId, $personId)) {
             return $this->failBool('AUTHORITY_REQUIRED', 'Only authorized sending-diocese transfer officers may record delivery.');
+        }
+
+        if ($deliveryMethod === 'portal_and_email') {
+            $portalUid = (int) ($transfer['user_id'] ?? 0);
+            if ($portalUid <= 0) {
+                $link = $this->resolveUnambiguousUserIdForPerson($personId);
+                $portalUid = $link['ok'] ? $link['user_id'] : 0;
+            }
+            if ($portalUid <= 0 || ! $this->committee->activeAccount($portalUid)) {
+                return $this->failBool('PORTAL_ACCOUNT_REQUIRED', 'Portal delivery requires an active portal account for this cleric.');
+            }
         }
 
         $this->db->table('clergy_transfer')
@@ -728,8 +786,14 @@ final class ClergyTransferService
             return $this->failBool('CONFLICT', 'Unable to record delivery for this transfer.');
         }
 
+        $this->recordAuditEvent('clergy.transfer.delivered', $transferId, $actorId, [
+            'delivery_method' => $deliveryMethod,
+            'delivered_at'    => $effectiveDeliveredAt,
+            'resend_notice'   => $resendNotice,
+        ]);
+
         if ($resendNotice) {
-            $this->notify('issued', $this->findDetailed($transferId) ?? $transfer);
+            $this->resendClericIssuedNotice($this->findDetailed($transferId) ?? $transfer);
         }
 
         return true;
@@ -785,13 +849,17 @@ final class ClergyTransferService
             return $this->failBool('NOT_FOUND', 'Transfer request not found.');
         }
 
-        $isClericOwner = (int) ($transfer['user_id'] ?? 0) > 0 && (int) $transfer['user_id'] === $userId;
+        $personId = (int) $transfer['person_id'];
+        $storedUserId = (int) ($transfer['user_id'] ?? 0);
+        $isClericOwner = ($storedUserId > 0 && $storedUserId === $userId)
+            || ($userId > 0 && $this->committee->personForUser($userId) === $personId);
         $isOfficeProcessor = ! $isClericOwner
-            && $this->authority->canProcessTransfers($userId, (int) $transfer['from_diocese_id'], (int) $transfer['person_id']);
+            && $this->authority->canProcessTransfers($userId, (int) $transfer['from_diocese_id'], $personId);
 
         if (! $isClericOwner && ! $isOfficeProcessor) {
             return $this->failBool('FORBIDDEN', 'Only the requesting cleric or an authorized sending-diocese officer may withdraw this transfer.');
         }
+        $cleanEvidence = null;
         if ($isOfficeProcessor) {
             $cleanEvidence = $evidence !== null ? trim($evidence) : '';
             if ($cleanEvidence === '' || strlen($cleanEvidence) > 255) {
@@ -803,19 +871,30 @@ final class ClergyTransferService
         }
 
         $now = date('Y-m-d H:i:s');
+        $updateData = [
+            'status_code'          => 'withdrawn',
+            'decided_by_user_id'   => $userId,
+            'decided_at'           => $now,
+            'decision_reason_code' => $isClericOwner ? 'cleric_withdrawn' : 'office_recorded_withdrawal',
+            'updated_at'           => $now,
+        ];
+        if ($isOfficeProcessor && $cleanEvidence !== null) {
+            $updateData['withdrawal_evidence_reference'] = $cleanEvidence;
+        }
+
         $this->db->table('clergy_transfer')
             ->where('id', $transferId)
             ->whereIn('status_code', ClergyTransferModel::OPEN_STATUSES)
-            ->update([
-                'status_code'          => 'withdrawn',
-                'decided_by_user_id'   => $userId,
-                'decided_at'           => $now,
-                'decision_reason_code' => $isClericOwner ? 'cleric_withdrawn' : 'office_recorded_withdrawal',
-                'updated_at'           => $now,
-            ]);
+            ->update($updateData);
 
         if ($this->db->affectedRows() === 0) {
             return $this->failBool('CONFLICT', 'Transfer state changed before withdrawal completed.');
+        }
+
+        if ($isOfficeProcessor) {
+            $this->recordAuditEvent('clergy.transfer.office_withdrawn', $transferId, $userId, [
+                'decision_reason_code' => 'office_recorded_withdrawal',
+            ]);
         }
 
         $this->notify('withdrawn', $this->findDetailed($transferId) ?? $transfer);
@@ -909,7 +988,6 @@ final class ClergyTransferService
 
         $detailed = $this->findDetailed($transferId) ?? [];
         $this->notify('issued', $detailed);
-        $this->stampAutoDigitalDeliveryIfDelivered($transferId, $detailed, $actorId);
 
         return true;
     }
@@ -1800,9 +1878,6 @@ final class ClergyTransferService
                 'ended_position_ids'  => $this->lastEndedPositionIds,
                 'affected_parish_ids' => $this->lastAffectedParishIds,
             ]);
-            if ($action === 'issue') {
-                $this->stampAutoDigitalDeliveryIfDelivered($transferId, $detailed, $memberUserId);
-            }
         }
 
         return [
@@ -1888,7 +1963,7 @@ final class ClergyTransferService
                 . 'fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name'
             )
             ->join('person per', 'per.id = ct.person_id', 'left')
-            ->join('profile p', '((ct.user_id IS NOT NULL AND p.user_id = ct.user_id) OR (ct.user_id IS NULL AND p.person_id = ct.person_id))', 'left')
+            ->join('profile p', 'p.user_id = ct.user_id', 'left')
             ->join('auth_identities ai', "ai.user_id = ct.user_id AND ai.type = 'email_password'", 'left')
             ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
             ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
@@ -1899,6 +1974,19 @@ final class ClergyTransferService
 
         if (! is_array($row)) {
             return null;
+        }
+
+        if (! empty($row['person_email'])) {
+            $row['person_email'] = PersonContactService::decrypt((string) $row['person_email']);
+        }
+        if (empty($row['user_id']) && (int) ($row['person_id'] ?? 0) > 0) {
+            $profiles = $this->loadCurrentProfilesByPersonIds([(int) $row['person_id']]);
+            $prof = $profiles[(int) $row['person_id']] ?? null;
+            if (is_array($prof)) {
+                $row['profile_nickname'] = $prof['nickname'] ?? null;
+                $row['profile_first_name'] = $prof['first_name'] ?? null;
+                $row['profile_last_name'] = $prof['last_name'] ?? null;
+            }
         }
 
         $row['cleric_name'] = $this->formatClericName($row);
@@ -1927,7 +2015,7 @@ final class ClergyTransferService
                 . 'fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name'
             )
             ->join('person per', 'per.id = ct.person_id', 'left')
-            ->join('profile p', '((ct.user_id IS NOT NULL AND p.user_id = ct.user_id) OR (ct.user_id IS NULL AND p.person_id = ct.person_id))', 'left')
+            ->join('profile p', 'p.user_id = ct.user_id', 'left')
             ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
             ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
             ->join('parish tp', 'tp.id = ct.to_parish_id', 'left');
@@ -1958,7 +2046,21 @@ final class ClergyTransferService
             ->get()
             ->getResultArray();
 
+        $nullUserPersonIds = [];
+        foreach ($rows as $row) {
+            if (empty($row['user_id']) && (int) ($row['person_id'] ?? 0) > 0) {
+                $nullUserPersonIds[] = (int) $row['person_id'];
+            }
+        }
+        $fallbackProfiles = $this->loadCurrentProfilesByPersonIds($nullUserPersonIds);
+
         foreach ($rows as &$row) {
+            if (empty($row['user_id']) && isset($fallbackProfiles[(int) ($row['person_id'] ?? 0)])) {
+                $prof = $fallbackProfiles[(int) $row['person_id']];
+                $row['profile_nickname'] = $prof['nickname'] ?? null;
+                $row['profile_first_name'] = $prof['first_name'] ?? null;
+                $row['profile_last_name'] = $prof['last_name'] ?? null;
+            }
             $row['cleric_name'] = $this->formatClericName($row);
         }
         unset($row);
@@ -2005,7 +2107,7 @@ final class ClergyTransferService
                 . 'fd.name AS from_diocese_name, td.name AS to_diocese_name, tp.name AS to_parish_name'
             )
             ->join('person per', 'per.id = ct.person_id', 'left')
-            ->join('profile p', '((ct.user_id IS NOT NULL AND p.user_id = ct.user_id) OR (ct.user_id IS NULL AND p.person_id = ct.person_id))', 'left')
+            ->join('profile p', 'p.user_id = ct.user_id', 'left')
             ->join('diocese fd', 'fd.id = ct.from_diocese_id', 'left')
             ->join('diocese td', 'td.id = ct.to_diocese_id', 'left')
             ->join('parish tp', 'tp.id = ct.to_parish_id', 'left');
@@ -2082,9 +2184,22 @@ final class ClergyTransferService
 
         $transferIds = array_map(static fn (array $r): int => (int) ($r['id'] ?? 0), $rows);
         $groupedAttestations = (new ClergyTransferAttestationModel($this->db))->listGroupedByTransferIds($transferIds);
+        $nullUserPersonIds = [];
+        foreach ($rows as $row) {
+            if (empty($row['user_id']) && (int) ($row['person_id'] ?? 0) > 0) {
+                $nullUserPersonIds[] = (int) $row['person_id'];
+            }
+        }
+        $fallbackProfiles = $this->loadCurrentProfilesByPersonIds($nullUserPersonIds);
 
         foreach ($rows as &$row) {
             $tid = (int) ($row['id'] ?? 0);
+            if (empty($row['user_id']) && isset($fallbackProfiles[(int) ($row['person_id'] ?? 0)])) {
+                $prof = $fallbackProfiles[(int) $row['person_id']];
+                $row['profile_nickname'] = $prof['nickname'] ?? null;
+                $row['profile_first_name'] = $prof['first_name'] ?? null;
+                $row['profile_last_name'] = $prof['last_name'] ?? null;
+            }
             $row['cleric_name'] = $this->formatClericName($row);
             $row['attestations'] = $groupedAttestations[$tid] ?? [];
         }
@@ -2113,16 +2228,37 @@ final class ClergyTransferService
 
         $today = date('Y-m-d');
         $cleanLimit = max(1, min(50, $limit));
+        $cleanQuery = strtolower(trim($query));
+        $hasProfileTable = $this->db->tableExists('profile');
+        $hasProfileDeletedAt = $hasProfileTable && $this->db->fieldExists('deleted_at', 'profile');
+        $hasPersonEmailHash = $this->db->fieldExists('email_hash', 'person');
+
+        $matchingProfilePids = [];
+        $emailHash = null;
+        if ($cleanQuery !== '') {
+            $emailHash = str_contains($cleanQuery, '@') ? PersonContactService::emailIndex($cleanQuery) : null;
+            if ($hasProfileTable) {
+                $profQuery = $this->db->table('profile')->select('person_id')->where('person_id >', 0);
+                if ($hasProfileDeletedAt) {
+                    $profQuery->where('deleted_at IS NULL', null, false);
+                }
+                $profQuery->groupStart()
+                    ->like('LOWER(COALESCE(first_name, \'\'))', $cleanQuery, 'both', null, false)
+                    ->orLike('LOWER(COALESCE(last_name, \'\'))', $cleanQuery, 'both', null, false)
+                    ->orLike('LOWER(COALESCE(nickname, \'\'))', $cleanQuery, 'both', null, false)
+                    ->groupEnd();
+                $matchingProfilePids = array_values(array_unique(array_filter(array_map(
+                    static fn (array $r): int => (int) ($r['person_id'] ?? 0),
+                    $profQuery->get()->getResultArray()
+                ))));
+            }
+        }
+
         $builder = $this->db->table('clergy_canonical_status ccs')
-            ->select(
-                'per.id AS person_id, per.first_name AS person_first_name, per.last_name AS person_last_name, per.email AS person_email, '
-                . 'p.nickname AS profile_nickname, p.first_name AS profile_first_name, p.last_name AS profile_last_name, '
-                . 'p.user_id AS profile_user_id'
-            )
+            ->select('per.id AS person_id, per.first_name AS person_first_name, per.last_name AS person_last_name, per.email AS person_email')
             ->distinct()
             ->join('person per', 'per.id = ccs.person_id', 'inner')
             ->join('clergy_ordination co', 'co.person_id = per.id', 'inner')
-            ->join('profile p', 'p.person_id = per.id', 'left')
             ->whereIn('co.order_code', ['priest', 'deacon'])
             ->where('co.verification_status', 'verified')
             ->where('co.verified_at IS NOT NULL', null, false)
@@ -2134,16 +2270,18 @@ final class ClergyTransferService
                 ->orWhere('ccs.effective_to >=', $today)
             ->groupEnd();
 
-        $cleanQuery = strtolower(trim($query));
         if ($cleanQuery !== '') {
             $builder->groupStart()
                 ->like('LOWER(COALESCE(per.first_name, \'\'))', $cleanQuery, 'both', null, false)
                 ->orLike('LOWER(COALESCE(per.last_name, \'\'))', $cleanQuery, 'both', null, false)
-                ->orLike('LOWER(COALESCE(p.first_name, \'\'))', $cleanQuery, 'both', null, false)
-                ->orLike('LOWER(COALESCE(p.last_name, \'\'))', $cleanQuery, 'both', null, false)
-                ->orLike('LOWER(COALESCE(p.nickname, \'\'))', $cleanQuery, 'both', null, false)
-                ->orLike('LOWER(COALESCE(per.email, \'\'))', $cleanQuery, 'both', null, false)
-                ->groupEnd();
+                ->orLike('LOWER(COALESCE(per.email, \'\'))', $cleanQuery, 'both', null, false);
+            if ($emailHash !== null && $hasPersonEmailHash) {
+                $builder->orWhere('per.email_hash', $emailHash);
+            }
+            if ($matchingProfilePids !== []) {
+                $builder->orWhereIn('ccs.person_id', $matchingProfilePids);
+            }
+            $builder->groupEnd();
         }
 
         $candidates = $builder->orderBy('per.last_name', 'ASC')
@@ -2152,26 +2290,230 @@ final class ClergyTransferService
             ->get()
             ->getResultArray();
 
+        if ($candidates === []) {
+            return [];
+        }
+
+        $personIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $r): int => (int) ($r['person_id'] ?? 0),
+            $candidates
+        ))));
+
+        // Batch-load all supporting tables for the candidate slice.
+        $profilesByPerson = $this->loadCurrentProfilesByPersonIds($personIds);
+        $linksByPerson = [];
+        $allCandidateUserIds = [];
+        if ($this->db->tableExists('user_person')) {
+            foreach ($this->db->table('user_person')->select('user_id, person_id, is_primary')->whereIn('person_id', $personIds)->get()->getResultArray() as $r) {
+                $pid = (int) ($r['person_id'] ?? 0);
+                $uid = (int) ($r['user_id'] ?? 0);
+                if ($pid > 0 && $uid > 0) {
+                    $linksByPerson[$pid][$uid] = true;
+                    $allCandidateUserIds[$uid] = true;
+                }
+            }
+        }
+        if ($this->db->tableExists('profile')) {
+            $pLinkQuery = $this->db->table('profile')->select('user_id, person_id')->whereIn('person_id', $personIds)->where('user_id IS NOT NULL', null, false)->where('user_id >', 0);
+            if ($this->db->fieldExists('deleted_at', 'profile')) {
+                $pLinkQuery->where('deleted_at IS NULL', null, false);
+            }
+            foreach ($pLinkQuery->get()->getResultArray() as $r) {
+                $pid = (int) ($r['person_id'] ?? 0);
+                $uid = (int) ($r['user_id'] ?? 0);
+                if ($pid > 0 && $uid > 0) {
+                    $linksByPerson[$pid][$uid] = true;
+                    $allCandidateUserIds[$uid] = true;
+                }
+            }
+        }
+
+        $userIds = array_keys($allCandidateUserIds);
+        $authEmailsByUser = [];
+        $elevatedByUser = [];
+        $activePortalByUser = [];
+        $personForUserCache = [];
+        if ($userIds !== []) {
+            if ($this->db->tableExists('auth_identities')) {
+                foreach ($this->db->table('auth_identities')->select('user_id, secret')->where('type', 'email_password')->whereIn('user_id', $userIds)->get()->getResultArray() as $r) {
+                    $authEmailsByUser[(int) $r['user_id']] = trim((string) ($r['secret'] ?? ''));
+                }
+            }
+            if ($this->db->tableExists('auth_groups_users')) {
+                foreach ($this->db->table('auth_groups_users')->select('user_id')->whereIn('user_id', $userIds)->whereIn('group', self::ELEVATED_GROUPS)->get()->getResultArray() as $r) {
+                    $elevatedByUser[(int) $r['user_id']] = true;
+                }
+            }
+            foreach ($userIds as $uid) {
+                $activePortalByUser[$uid] = $this->committee->activeAccount($uid);
+                $personForUserCache[$uid] = $this->committee->personForUser($uid);
+            }
+        }
+
+        $verifiedOrdersByPerson = [];
+        foreach ($this->db->table('clergy_ordination')->select('person_id, order_code')->whereIn('person_id', $personIds)->where('verification_status', 'verified')->where('verified_at IS NOT NULL', null, false)->get()->getResultArray() as $r) {
+            $verifiedOrdersByPerson[(int) $r['person_id']][(string) $r['order_code']] = true;
+        }
+
+        $episcopalByPerson = [];
+        $episcopalByUser = [];
+        if ($this->db->tableExists('leadership_position')) {
+            $epQuery = $this->db->table('leadership_position')
+                ->select('person_id, user_id')
+                ->whereIn('role_code', self::EPISCOPAL_OFFICES)
+                ->where('active', 1)
+                ->where('revoked_at IS NULL', null, false)
+                ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+                ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd();
+            $epQuery->groupStart()->whereIn('person_id', $personIds);
+            if ($userIds !== []) {
+                $epQuery->orWhereIn('user_id', $userIds);
+            }
+            $epQuery->groupEnd();
+            foreach ($epQuery->get()->getResultArray() as $r) {
+                if ((int) ($r['person_id'] ?? 0) > 0) {
+                    $episcopalByPerson[(int) $r['person_id']] = true;
+                }
+                if ((int) ($r['user_id'] ?? 0) > 0) {
+                    $episcopalByUser[(int) $r['user_id']] = true;
+                }
+            }
+        }
+
+        $standingByPerson = [];
+        foreach ($this->db->table('clergy_canonical_status')
+            ->select('person_id, diocese_id, status_code')
+            ->whereIn('person_id', $personIds)
+            ->where('effective_from <=', $today)
+            ->groupStart()->where('effective_to IS NULL', null, false)->orWhere('effective_to >=', $today)->groupEnd()
+            ->get()->getResultArray() as $r) {
+            $standingByPerson[(int) $r['person_id']][] = $r;
+        }
+
+        $openTransferByPerson = [];
+        foreach ($this->db->table('clergy_transfer')->select('id, person_id')->whereIn('person_id', $personIds)->whereIn('status_code', ClergyTransferModel::OPEN_STATUSES)->get()->getResultArray() as $r) {
+            $openTransferByPerson[(int) $r['person_id']] = (int) $r['id'];
+        }
+
         $results = [];
-        $seenPersons = [];
         foreach ($candidates as $row) {
             $pid = (int) ($row['person_id'] ?? 0);
-            if ($pid <= 0 || isset($seenPersons[$pid])) {
+            if ($pid <= 0) {
                 continue;
             }
-            $seenPersons[$pid] = true;
+            $prof = $profilesByPerson[$pid] ?? null;
+            if (is_array($prof)) {
+                $row['profile_nickname'] = $prof['nickname'] ?? null;
+                $row['profile_first_name'] = $prof['first_name'] ?? null;
+                $row['profile_last_name'] = $prof['last_name'] ?? null;
+            }
 
-            $eligibility = $this->resolveEligibilityForPerson($pid, $dioceseId, true, false);
-            $email = trim((string) ($row['person_email'] ?? ''));
-            $uid = (int) ($eligibility['user_id'] ?? $row['profile_user_id'] ?? 0);
-            if ($email === '' && $uid > 0 && $this->db->tableExists('auth_identities')) {
-                $idRow = $this->db->table('auth_identities')
-                    ->select('secret')
-                    ->where('user_id', $uid)
-                    ->where('type', 'email_password')
-                    ->get()
-                    ->getRowArray();
-                $email = trim((string) ($idRow['secret'] ?? ''));
+            $distinctUids = array_keys($linksByPerson[$pid] ?? []);
+            $linkOk = true;
+            $uid = 0;
+            if (count($distinctUids) > 1) {
+                $linkOk = false;
+            } elseif (count($distinctUids) === 1) {
+                $uid = (int) $distinctUids[0];
+                if (($personForUserCache[$uid] ?? 0) !== $pid) {
+                    $linkOk = false;
+                }
+            }
+
+            $orders = $verifiedOrdersByPerson[$pid] ?? [];
+            $orderCode = isset($orders['priest']) ? 'priest' : (isset($orders['deacon']) ? 'deacon' : null);
+
+            $hasSuspension = false;
+            $byDiocese = [];
+            foreach ($standingByPerson[$pid] ?? [] as $sRow) {
+                $sc = (string) ($sRow['status_code'] ?? '');
+                if (in_array($sc, ['suspended', 'inhibited'], true)) {
+                    $hasSuspension = true;
+                }
+                $dId = (int) ($sRow['diocese_id'] ?? 0);
+                if ($dId > 0) {
+                    $byDiocese[$dId][$sc] = true;
+                }
+            }
+
+            $residentD = [];
+            $retiredD = [];
+            $licensedD = [];
+            foreach ($byDiocese as $dId => $codes) {
+                if (isset($codes['transferred'])) {
+                    continue;
+                }
+                if (isset($codes['retired'])) {
+                    $retiredD[] = $dId;
+                } elseif (isset($codes['resident'])) {
+                    $residentD[] = $dId;
+                } elseif (isset($codes['licensed'])) {
+                    $licensedD[] = $dId;
+                }
+            }
+
+            $residenceStatus = null;
+            $fromDiocese = null;
+            $residenceErr = null;
+            if ($residentD !== []) {
+                if (count($residentD) > 1) {
+                    $residenceErr = ['MULTIPLE_RESIDENCE_DRIFT', 'Multiple dioceses record active resident standing for this cleric.'];
+                } else {
+                    $fromDiocese = $residentD[0];
+                    $residenceStatus = 'resident';
+                }
+            } elseif ($retiredD !== []) {
+                if (count($retiredD) > 1) {
+                    $residenceErr = ['MULTIPLE_RESIDENCE_DRIFT', 'Multiple dioceses record active retired standing for this cleric.'];
+                } else {
+                    $fromDiocese = $retiredD[0];
+                    $residenceStatus = 'retired';
+                }
+            } elseif ($licensedD !== []) {
+                if (count($licensedD) > 1) {
+                    $residenceErr = ['MULTIPLE_RESIDENCE_DRIFT', 'Multiple dioceses record active licensed standing without a single diocese of canonical residence.'];
+                } else {
+                    $fromDiocese = $licensedD[0];
+                    $residenceStatus = 'licensed';
+                }
+            } else {
+                $residenceErr = ['NO_CANONICAL_RESIDENCE', 'No active diocese of canonical residence was found for this cleric.'];
+            }
+
+            $eligible = false;
+            $code = null;
+            $msg = null;
+            if (! $linkOk) {
+                $code = 'PERSON_IDENTITY_MISSING';
+                $msg = 'No unambiguous canonical person record was found for this cleric.';
+            } elseif ($uid > 0 && ! empty($elevatedByUser[$uid])) {
+                $code = 'ELEVATED_ADMIN_BLOCKED';
+                $msg = 'Elevated administrative roles must be removed before transferring between dioceses.';
+            } elseif (isset($orders['bishop']) || isset($episcopalByPerson[$pid]) || ($uid > 0 && isset($episcopalByUser[$uid]))) {
+                $code = 'BISHOP_EXCLUDED';
+                $msg = 'Bishops and active episcopal officeholders cannot transfer through this workflow.';
+            } elseif ($orderCode === null) {
+                $code = 'UNVERIFIED_ORDER';
+                $msg = 'A verified priest or deacon ordination record is required.';
+            } elseif ($hasSuspension) {
+                $code = 'DISQUALIFYING_STANDING';
+                $msg = 'Cleric has an active suspension or inhibition and is not in good standing.';
+            } elseif ($residenceErr !== null) {
+                [$code, $msg] = $residenceErr;
+            } elseif ($fromDiocese !== $dioceseId) {
+                $code = 'RESIDENCE_CHANGED';
+                $msg = 'Canonical residence no longer matches the sending diocese of this transfer.';
+            } elseif (isset($openTransferByPerson[$pid])) {
+                $code = 'OPEN_TRANSFER_EXISTS';
+                $msg = 'An open clergy transfer request already exists for this person.';
+            } else {
+                $eligible = true;
+            }
+
+            $decryptedEmail = PersonContactService::decrypt($row['person_email'] ?? null);
+            $email = trim((string) ($decryptedEmail ?? ''));
+            if ($email === '' && $uid > 0) {
+                $email = $authEmailsByUser[$uid] ?? '';
             }
 
             $results[] = [
@@ -2179,11 +2521,11 @@ final class ClergyTransferService
                 'user_id'          => $uid > 0 ? $uid : null,
                 'name'             => $this->formatClericName($row),
                 'email'            => $email !== '' ? $email : null,
-                'order_code'       => $eligibility['order_code'],
-                'residence_status' => $eligibility['residence_status'],
-                'eligible'         => $eligibility['eligible'],
-                'ineligible_code'  => $eligibility['code'],
-                'ineligible_msg'   => $eligibility['message'],
+                'order_code'       => $orderCode,
+                'residence_status' => $residenceStatus,
+                'eligible'         => $eligible,
+                'ineligible_code'  => $code,
+                'ineligible_msg'   => $msg,
             ];
         }
 
@@ -2413,11 +2755,15 @@ final class ClergyTransferService
         $this->committee->endActiveSeatsForPersonInDiocese($personId, $fromDioceseId, $acceptDate, $cascadeNote);
 
         // 6. Flip profile.diocese_id to receiving diocese and clear sending-diocese profile.parish_id.
+        $effectiveUserId = (int) ($eligibility['user_id'] ?? $userId);
         $profileQuery = $this->db->table('profile')->select('id, parish_id');
-        if ($userId > 0) {
-            $profileQuery->where('user_id', $userId);
+        if ($this->db->fieldExists('deleted_at', 'profile')) {
+            $profileQuery->where('deleted_at IS NULL', null, false);
+        }
+        if ($effectiveUserId > 0) {
+            $profileQuery->where('user_id', $effectiveUserId);
         } else {
-            $profileQuery->where('person_id', $personId);
+            $profileQuery->where('person_id', $personId)->orderBy('id', 'DESC');
         }
         $profile = $profileQuery->get()->getRowArray();
 
@@ -2715,7 +3061,6 @@ final class ClergyTransferService
      */
     private function notify(string $event, array $transfer, array $context = []): void
     {
-        $this->lastClericDelivered = false;
         if ($transfer === []) {
             return;
         }
@@ -2727,30 +3072,118 @@ final class ClergyTransferService
             if (class_exists(ClergyTransferNotificationService::class)) {
                 $notif = new ClergyTransferNotificationService($this->db, $this->authority);
                 $notif->dispatch($event, $transfer, $context);
-                $this->lastClericDelivered = $notif->lastClericDelivered();
             }
         } catch (\Throwable $e) {
             log_message('warning', sprintf('ClergyTransferService notify(%s) failed: %s', $event, $e->getMessage()));
         }
     }
 
-    private function stampAutoDigitalDeliveryIfDelivered(int $transferId, array $transfer, int $actorId): void
+    private function resendClericIssuedNotice(array $transfer): void
     {
-        if (! $this->lastClericDelivered || ! empty($transfer['delivered_to_cleric_at'])) {
+        if ($transfer === []) {
             return;
         }
+        try {
+            if ($this->notificationCallback !== null) {
+                ($this->notificationCallback)('issued', $transfer, ['cleric_only' => true]);
+                return;
+            }
+            if (class_exists(ClergyTransferNotificationService::class)) {
+                (new ClergyTransferNotificationService($this->db, $this->authority))
+                    ->resendIssuedToClericOnly($transfer);
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ClergyTransferService resendClericIssuedNotice failed: ' . $e->getMessage());
+        }
+    }
 
-        $method = (int) ($transfer['user_id'] ?? 0) > 0 ? 'portal_and_email' : 'email';
-        $now = date('Y-m-d H:i:s');
-        $this->db->table('clergy_transfer')
-            ->where('id', $transferId)
-            ->where('delivered_to_cleric_at IS NULL', null, false)
-            ->update([
-                'delivered_to_cleric_at' => $now,
-                'delivered_by_user_id'   => $actorId > 0 ? $actorId : null,
-                'delivery_method'        => $method,
-                'updated_at'             => $now,
-            ]);
+    private function hasActiveResidenceInDiocese(int $personId, int $dioceseId): bool
+    {
+        if ($personId <= 0 || $dioceseId <= 0 || ! $this->db->tableExists('clergy_canonical_status')) {
+            return false;
+        }
+
+        $today = date('Y-m-d');
+        $rows = $this->db->table('clergy_canonical_status')
+            ->select('status_code')
+            ->where('person_id', $personId)
+            ->where('diocese_id', $dioceseId)
+            ->where('effective_from <=', $today)
+            ->groupStart()
+                ->where('effective_to IS NULL', null, false)
+                ->orWhere('effective_to >=', $today)
+            ->groupEnd()
+            ->get()
+            ->getResultArray();
+
+        $codes = [];
+        foreach ($rows as $r) {
+            $codes[(string) ($r['status_code'] ?? '')] = true;
+        }
+
+        if (isset($codes['transferred'])) {
+            return false;
+        }
+
+        return isset($codes['resident']) || isset($codes['retired']) || isset($codes['licensed']);
+    }
+
+    /**
+     * Load one active, non-deleted profile per person_id without multiplying rows.
+     *
+     * @param list<int> $personIds
+     * @return array<int, array<string, mixed>>
+     */
+    private function loadCurrentProfilesByPersonIds(array $personIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $personIds), static fn (int $id): bool => $id > 0)));
+        if ($cleanIds === [] || ! $this->db->tableExists('profile')) {
+            return [];
+        }
+
+        $query = $this->db->table('profile')
+            ->select('id, person_id, user_id, nickname, first_name, last_name')
+            ->whereIn('person_id', $cleanIds);
+        if ($this->db->fieldExists('deleted_at', 'profile')) {
+            $query->where('deleted_at IS NULL', null, false);
+        }
+        $rows = $query->orderBy('id', 'DESC')->get()->getResultArray();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $pid = (int) ($row['person_id'] ?? 0);
+            if ($pid > 0 && ! isset($grouped[$pid])) {
+                $grouped[$pid] = $row;
+            }
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @param array<string, mixed> $newValues
+     */
+    private function recordAuditEvent(string $action, int $transferId, int $actorId, array $newValues = []): void
+    {
+        if (! $this->db->tableExists('audit_log')) {
+            return;
+        }
+        try {
+            if (function_exists('service')) {
+                $audit = service('audit');
+                if ($audit instanceof AuditService) {
+                    $audit->log($action, [
+                        'user_id'     => $actorId > 0 ? $actorId : null,
+                        'entity_type' => 'clergy_transfer',
+                        'entity_id'   => $transferId,
+                        'new_values'  => $newValues,
+                    ]);
+                    return;
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ClergyTransferService::recordAuditEvent failed: ' . $e->getMessage());
+        }
     }
 
     /**

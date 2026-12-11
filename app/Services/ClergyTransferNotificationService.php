@@ -19,7 +19,7 @@ final class ClergyTransferNotificationService
     private BaseConnection $db;
     private EcclesiasticalAuthorityService $authority;
     private EmailScopeService $emailScope;
-    private bool $lastClericDelivered = false;
+    private bool $lastClericNoticeSent = false;
 
     public function __construct(
         ?BaseConnection $db = null,
@@ -31,9 +31,36 @@ final class ClergyTransferNotificationService
         $this->emailScope = $emailScope ?? new EmailScopeService();
     }
 
-    public function lastClericDelivered(): bool
+    public function lastClericNoticeSent(): bool
     {
-        return $this->lastClericDelivered;
+        return $this->lastClericNoticeSent;
+    }
+
+    /**
+     * Resend the issued Letters Dimissory notice to the cleric only (no receiving-office fan-out).
+     *
+     * @param array<string, mixed> $transfer Enriched transfer row in 'issued' status
+     */
+    public function resendIssuedToClericOnly(array $transfer): bool
+    {
+        $this->lastClericNoticeSent = false;
+        if (($transfer['status_code'] ?? '') !== 'issued') {
+            return false;
+        }
+
+        $clericEmail = $this->resolveClericEmail($transfer);
+        if ($clericEmail === null) {
+            return false;
+        }
+
+        $fromDioceseId = (int) ($transfer['from_diocese_id'] ?? 0);
+        $fromScope = $this->emailScope->resolveScope(['diocese_id' => $fromDioceseId]);
+        [$clericSubject, $clericBody] = $this->composeIssuedClericMessage($transfer);
+
+        $sent = $this->sendSingle($fromScope, $clericEmail, $clericSubject, $clericBody, 'issued');
+        $this->lastClericNoticeSent = $sent;
+
+        return $sent;
     }
 
     /**
@@ -46,7 +73,7 @@ final class ClergyTransferNotificationService
      */
     public function dispatch(string $event, array $transfer, array $context = []): int
     {
-        $this->lastClericDelivered = false;
+        $this->lastClericNoticeSent = false;
 
         $fromDioceseId = (int) ($transfer['from_diocese_id'] ?? 0);
         $toDioceseId = (int) ($transfer['to_diocese_id'] ?? 0);
@@ -62,7 +89,7 @@ final class ClergyTransferNotificationService
             if ($clericEmail !== null) {
                 [$clericSubject, $clericBody] = $this->composeIssuedClericMessage($transfer);
                 if ($this->sendSingle($fromScope, $clericEmail, $clericSubject, $clericBody, $event)) {
-                    $this->lastClericDelivered = true;
+                    $this->lastClericNoticeSent = true;
                     $sent++;
                 }
             }
@@ -212,7 +239,9 @@ final class ClergyTransferNotificationService
             }
         }
 
-        $personEmail = strtolower(trim((string) ($transfer['person_email'] ?? $transfer['profile_email'] ?? '')));
+        $rawPersonEmail = $transfer['person_email'] ?? $transfer['profile_email'] ?? null;
+        $decryptedPersonEmail = is_string($rawPersonEmail) ? PersonContactService::decrypt($rawPersonEmail) : null;
+        $personEmail = strtolower(trim((string) ($decryptedPersonEmail ?? '')));
         if ($personEmail !== '' && filter_var($personEmail, FILTER_VALIDATE_EMAIL)) {
             return $personEmail;
         }
@@ -225,7 +254,8 @@ final class ClergyTransferNotificationService
                 ->where('email IS NOT NULL', null, false)
                 ->get()
                 ->getRowArray();
-            $addr = strtolower(trim((string) ($row['email'] ?? '')));
+            $decrypted = is_array($row) ? PersonContactService::decrypt($row['email'] ?? null) : null;
+            $addr = strtolower(trim((string) ($decrypted ?? '')));
             if ($addr !== '' && filter_var($addr, FILTER_VALIDATE_EMAIL)) {
                 return $addr;
             }
@@ -263,7 +293,7 @@ final class ClergyTransferNotificationService
                 sprintf(
                     "Letters Dimissory (#%d) have been issued for %s from %s to %s.\n"
                     . "Issued on: %s\nValid for presentation through: %s\n"
-                    . "Review dossier: %s\n\n"
+                    . "Review transfer queue: %s\n\n"
                     . 'Per Canons III.9.4 / III.7.6.b, canonical residence transfers upon formal acceptance by the receiving Ecclesiastical Authority.'
                     . '%s',
                     $transferId,
@@ -272,7 +302,9 @@ final class ClergyTransferNotificationService
                     $toName,
                     (string) ($transfer['issued_on'] ?? ''),
                     (string) ($transfer['valid_until'] ?? ''),
-                    function_exists('base_url') ? base_url('diocese/clergy-transfers/' . $transferId) : ('/diocese/clergy-transfers/' . $transferId),
+                    function_exists('base_url')
+                        ? base_url('diocese/clergy-review/transfers/' . (int) ($transfer['to_diocese_id'] ?? 0))
+                        : ('/diocese/clergy-review/transfers/' . (int) ($transfer['to_diocese_id'] ?? 0)),
                     $cpgReminder
                 ),
             ],
