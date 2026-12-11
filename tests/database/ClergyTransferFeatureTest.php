@@ -912,6 +912,36 @@ final class ClergyTransferFeatureTest extends CIUnitTestCase
 
         $expectedHref = 'href="' . esc(base_url('diocese/clergy-transfers'), 'attr') . '"';
 
+        // Reset the shared renderer so no previous view data supplies the flag.
+        foreach ([
+            [$ord['user_id'], ['clergy'], ['governance.diocese.approve', 'clergy.transfer.sign', 'clergy.transfer.process']],
+            [$delegate['user_id'], ['member'], ['clergy.transfer.process']],
+            [$scMember['user_id'], ['member'], []],
+            [$dioAdmin['user_id'], ['dioceseadmin'], ['diocese.admin']],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            service('renderer')->resetData();
+            $sidebarHtml = view('partials/sidebar');
+            self::assertSame(1, substr_count($sidebarHtml, $expectedHref), 'fallback for uid ' . $uid);
+
+            service('renderer')->resetData();
+            $sidebarHtml = view('partials/sidebar', ['can_view_diocesan_transfers' => false]);
+            self::assertSame(0, substr_count($sidebarHtml, $expectedHref), 'explicit false for uid ' . $uid);
+        }
+
+        foreach ([
+            [$plainMember['user_id'], ['member'], []],
+            [$plainCleric['user_id'], ['clergy'], []],
+            [$suspended['user_id'], ['clergy'], ['clergy.transfer.process']],
+            [$sysAdmin['user_id'], ['systemadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+            [$provAdmin['user_id'], ['provinceadmin'], ['diocese.admin', 'clergy.transfer.process', 'clergy.transfer.sign']],
+        ] as [$uid, $groups, $perms]) {
+            $this->injectAuth($uid, $groups, $perms);
+            service('renderer')->resetData();
+            $sidebarHtml = view('partials/sidebar');
+            self::assertSame(0, substr_count($sidebarHtml, $expectedHref), 'fallback for uid ' . $uid);
+        }
+
         // Non-dioceseadmin authorized actors see the sidebar link on GET /diocese/clergy-transfers.
         foreach ([
             [$ord['user_id'], ['clergy'], ['governance.diocese.approve', 'clergy.transfer.sign', 'clergy.transfer.process']],
