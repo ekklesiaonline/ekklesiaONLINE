@@ -531,7 +531,7 @@ class ClergyTransfers extends BaseController
 
         return $this->jsonResponse([
             'success' => true,
-            'message' => 'Draft preparation references saved.',
+            'message' => lang('Clergy.transferDraftSavedSuccess'),
             'data'    => ['transfer_id' => $transferId],
         ]);
     }
@@ -574,7 +574,7 @@ class ClergyTransfers extends BaseController
 
         return $this->jsonResponse([
             'success' => true,
-            'message' => 'Letters Dimissory delivery recorded.',
+            'message' => lang('Clergy.transferDeliveryRecordedSuccess'),
             'data'    => [
                 'transfer_id'     => $transferId,
                 'delivery_method' => $method,

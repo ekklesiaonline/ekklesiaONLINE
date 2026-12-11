@@ -16,7 +16,7 @@ $methods = $signification_methods ?? ['written_letter', 'email', 'in_person', 'p
             <form id="initiateTransferForm" novalidate>
                 <div class="modal-header">
                     <h5 class="modal-title" id="initiateTransferModalLabel">
-                        <i class="bi bi-envelope-plus me-1" aria-hidden="true"></i>Initiate Clergy Transfer
+                        <i class="bi bi-envelope-plus me-1" aria-hidden="true"></i><?= lang('Clergy.transferInitiateModalTitle') ?>
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= esc(lang('App.close')) ?>"></button>
                 </div>
@@ -25,11 +25,11 @@ $methods = $signification_methods ?? ['written_letter', 'email', 'in_person', 'p
                     <input type="hidden" name="person_id" id="initiatePersonId" value="">
 
                     <div class="mb-3">
-                        <label for="initiateClergySearchInput" class="form-label">Search Resident Clergy <span class="text-danger">*</span></label>
+                        <label for="initiateClergySearchInput" class="form-label"><?= lang('Clergy.transferSearchResidentClergy') ?> <span class="text-danger">*</span></label>
                         <div class="input-group input-group-sm">
-                            <input type="text" class="form-control" id="initiateClergySearchInput" placeholder="Search by name or email...">
+                            <input type="text" class="form-control" id="initiateClergySearchInput" placeholder="<?= esc(lang('Clergy.transferSearchPlaceholder'), 'attr') ?>">
                             <button type="button" class="btn btn-outline-primary" id="btnInitiateClergySearch">
-                                <i class="bi bi-search me-1" aria-hidden="true"></i>Search
+                                <i class="bi bi-search me-1" aria-hidden="true"></i><?= lang('App.search') ?>
                             </button>
                         </div>
                         <div id="initiateClergyResults" class="list-group mt-2 d-none"></div>
@@ -70,7 +70,7 @@ $methods = $signification_methods ?? ['written_letter', 'email', 'in_person', 'p
                             <label for="initiateSignificationMethod" class="form-label">Signification Method <span class="text-danger">*</span></label>
                             <select class="form-select form-select-sm" id="initiateSignificationMethod" name="signification_method" required>
                                 <?php foreach ($methods as $m): ?>
-                                    <option value="<?= esc($m, 'attr') ?>"><?= esc(ucwords(str_replace('_', ' ', (string) $m))) ?></option>
+                                    <option value="<?= esc($m, 'attr') ?>"><?= esc(lang('Clergy.transferSignification.' . (string) $m)) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -94,7 +94,7 @@ $methods = $signification_methods ?? ['written_letter', 'email', 'in_person', 'p
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
                     <button type="submit" class="btn btn-outline-primary">
-                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Initiate Transfer
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i><?= lang('Clergy.transferInitiateAction') ?>
                     </button>
                 </div>
             </form>

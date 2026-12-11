@@ -71,4 +71,5 @@ return [
     'noPortalAccess' => 'no portal access',
     'selectParish' => 'Select parish',
     'revokedOfficeCannotReactivate' => 'This office was revoked and cannot be reactivated. Create a new appointment instead.',
+    'roleDiocesanSecretary' => 'Diocesan Secretary',
 ];

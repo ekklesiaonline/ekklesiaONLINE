@@ -17,7 +17,7 @@
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h6 class="mb-0"><?= lang('Clergy.transferLettersHeading') ?></h6>
                         <a href="#" target="_blank" rel="noopener" id="canonicalPrintLettersLink" class="btn btn-outline-primary btn-sm d-none">
-                            <i class="bi bi-printer me-1" aria-hidden="true"></i>Print
+                            <i class="bi bi-printer me-1" aria-hidden="true"></i><?= lang('Clergy.transferPrintDocument') ?>
                         </a>
                     </div>
                     <blockquote class="blockquote small border-start border-3 ps-3" id="canonicalLettersText"></blockquote>
@@ -26,7 +26,7 @@
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h6 class="mb-0"><?= lang('Clergy.transferCertificateHeading') ?></h6>
                         <a href="#" target="_blank" rel="noopener" id="canonicalPrintCertLink" class="btn btn-outline-success btn-sm d-none">
-                            <i class="bi bi-printer me-1" aria-hidden="true"></i>Print
+                            <i class="bi bi-printer me-1" aria-hidden="true"></i><?= lang('Clergy.transferPrintDocument') ?>
                         </a>
                     </div>
                     <blockquote class="blockquote small border-start border-3 border-success ps-3" id="canonicalCertText"></blockquote>

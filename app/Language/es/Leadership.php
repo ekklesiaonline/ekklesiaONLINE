@@ -71,4 +71,5 @@ return [
     'clergyOrderSelectPrompt' => '— Orden (solo clero) —',
     'selectParish' => 'Seleccionar parroquia',
     'revokedOfficeCannotReactivate' => 'Este cargo fue revocado y no puede reactivarse. Cree un nuevo nombramiento.',
+    'roleDiocesanSecretary' => 'Secretario/a Diocesano/a',
 ];

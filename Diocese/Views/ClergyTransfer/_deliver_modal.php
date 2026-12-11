@@ -14,7 +14,7 @@ $methods = $delivery_methods ?? ['portal_and_email', 'email', 'certified_mail', 
             <form id="deliverTransferForm" novalidate>
                 <div class="modal-header">
                     <h5 class="modal-title" id="deliverTransferModalLabel">
-                        <i class="bi bi-send-check me-1" aria-hidden="true"></i>Record Delivery to Cleric
+                        <i class="bi bi-send-check me-1" aria-hidden="true"></i><?= lang('Clergy.transferDeliverModalTitle') ?>
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= esc(lang('App.close')) ?>"></button>
                 </div>
@@ -25,7 +25,7 @@ $methods = $delivery_methods ?? ['portal_and_email', 'email', 'certified_mail', 
                         <label for="deliverMethodSelect" class="form-label">Delivery Method <span class="text-danger">*</span></label>
                         <select class="form-select" id="deliverMethodSelect" name="delivery_method" required>
                             <?php foreach ($methods as $m): ?>
-                                <option value="<?= esc($m, 'attr') ?>"><?= esc(ucwords(str_replace('_', ' ', (string) $m))) ?></option>
+                                <option value="<?= esc($m, 'attr') ?>"><?= esc(lang('Clergy.transferDelivery.' . (string) $m)) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

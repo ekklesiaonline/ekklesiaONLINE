@@ -8,7 +8,7 @@ Every workflow rule maps directly to the 2024 *Constitution and Canons of The Ep
 
 | Provision | Canonical Requirement | Implementation in ekklesiaONLINE |
 |---|---|---|
-| **Canon III.9.4.a** (Priests) / **III.7.6.b.1 & .4** (Deacons) | Cleric initiates transfer; sending Ecclesiastical Authority certifies good standing and three-year freedom from evil report; accompanied by Church Pension Fund payment record. | Cleric self-service request at `/me/clergy-transfer` (immediately dispatches `'requested'` notice to the sending Ecclesiastical Authority); issuance requires mandatory `pension_statement_reference`, `letters_evidence_reference`, and `good_standing_certified` checkbox; UI surfaces any 3-year disciplinary history. |
+| **Canon III.9.4.a** (Priests) / **III.7.6.b.1 & .4** (Deacons) | Cleric initiates transfer; sending Ecclesiastical Authority certifies good standing and three-year freedom from evil report; accompanied by Church Pension Fund payment record. | Supported via both diocesan-office intake (`ClergyTransferService::initiateByDiocese()`, documenting written letter, email, or in-person signification for portal-linked and non-portal/registry-only clerics) and optional cleric self-service (`/me/clergy-transfer`). Both immediately notify the sending Ecclesiastical Authority; `saveDraftPreparation()` lets processors stage CPG/letters references (frozen once Standing Committee `issue` attestations begin); issuance requires mandatory `pension_statement_reference`, `letters_evidence_reference`, and `good_standing_certified` checkbox, and UI surfaces any 3-year disciplinary history. `recordDelivery()` tracks delivery (`portal_and_email`, `email`, `certified_mail`, `in_person`, `courier`) to the cleric. |
 | **Canon III.9.4.b** / **III.7.6.b.2** | Canonical residence dates from the receiving Ecclesiastical Authority's acceptance; prompt notice to applicant and sending authority. | Completion cascade writes `transferred` (sending) and `resident` or `retired` (receiving) effective on `accepted_on`; post-commit prompt notice sent via `ClergyTransferNotificationService` (`EmailScopeService`). |
 | **Canon III.9.4.c** / **III.7.6.b.3** | Letters Dimissory become void if not **presented** within 6 months of receipt/transmission. | `valid_until = issued_on + 6 months`. Receipt tracked via `received_on` (must satisfy `received_on <= valid_until`). Daily `clergy:expire-transfers` sweep voids only unpresented overdue rows (`received_on IS NULL AND valid_until < today`). Letters presented on time may still be accepted after `valid_until`. |
 | **Canon III.9.4.d** | When called to a Cure, receiving authority should accept within 3 months unless credible information forming grounds for Title IV inquiry exists (notify sending authority and hold until exculpated). | `called_to_cure` + optional `to_parish_id` sets `accept_by = received_on + 3 months` and disallows `no_ministry_need` decline; `on_hold` non-terminal state (`placeOnHold()` requires `received_on` and, during vacancy, Standing Committee President/Secretary; releasing a hold during vacancy requires full committee majority `attest('resume')`) notifies sending authority without exposing confidential details. |
@@ -24,7 +24,10 @@ Every workflow rule maps directly to the 2024 *Constitution and Canons of The Ep
 
 ## Schema & Models
 
-Migration: `app/Database/Migrations/2026-12-08-132840_CreateClergyTransferWorkflow.php` (additive only; `down()` refuses to drop non-empty canonical history).
+Migrations:
+- `app/Database/Migrations/2026-12-08-132840_CreateClergyTransferWorkflow.php` (additive only; `down()` refuses to drop non-empty canonical history).
+- `app/Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php` (nullable `user_id` for non-portal clerics, 9 intake/draft/delivery tracking columns, and `clergy.transfer.process` backfill for installed `diocesan_bishop`s).
+- `app/Database/Migrations/2026-12-11-103911_AddWithdrawalEvidenceToClergyTransfer.php` (`withdrawal_evidence_reference VARCHAR(255) NULL`).
 
 - **`leadership_position` additions:** `member_class VARCHAR(10) NULL` (`clerical` | `lay`, informational only — clerical/lay balance is diocesan law) and `election_evidence_reference VARCHAR(255) NULL`. Standing Committee seats reuse `leadership_position` with `scope_type='diocese'` and `role_code IN ('standing_committee_member', 'standing_committee_president', 'standing_committee_secretary')`. Never create Shield groups for Standing Committee membership.
 - **`clergy_transfer` (`App\Models\ClergyTransferModel`):** Workflow state machine row with RESTRICT FKs to `person`, `users`, `diocese`, `parish`, per-act Standing Committee size snapshots (`issued_committee_size_snapshot`, `accepted_committee_size_snapshot`), and a MySQL 8 stored generated column `open_person_id` + `UNIQUE KEY uq_clergy_transfer_open_person` enforcing at most one open transfer (`requested`, `issued`, `on_hold`) per person.
@@ -74,11 +77,16 @@ Executed atomically in `ClergyTransferService::acceptLetters()` or upon reaching
 - **MemberPortal (cleric self-service, `session`):**
   - `GET /me/clergy-transfer`, `GET /me/clergy-transfer/parishes/{dioceseId}`
   - `POST /me/clergy-transfer/store`, `POST /me/clergy-transfer/withdraw/{transferId}`
-- **Diocese Transfer Queue (`diocese/clergy-review/transfers/*`):**
-  - `GET /diocese/clergy-transfers` (convenience redirect) and `GET /diocese/clergy-review/transfers/{dioceseId}`
-  - `POST /diocese/clergy-review/transfers/{issue|refuse|resume|accept|decline}/{transferId}` (`permission:clergy.transfer.sign`)
-  - `POST /diocese/clergy-review/transfers/{acknowledge-intent|receive|hold|issue-certificate|attest}/{transferId}` (`session` + service-layer Ordinary/delegate/committee-officer/committee authority)
-  - A scoped `clergy.transfer.process` grant also permits viewing that diocese's queue and recording receipt of incoming letters, but does not confer signing or committee authority. Actors cannot record receipt of their own transfer.
+- **Diocese Transfer Queue (`Diocese\Controllers\ClergyTransfers`, canonical `/diocese/clergy-transfers/*`):**
+  - `GET /diocese/clergy-transfers` (resolves actor's diocese directly), `GET /diocese/clergy-transfers/diocese/{dioceseId}` (paginated queue with KPI counts and search)
+  - `GET /diocese/clergy-transfers/clergy-search`, `GET /diocese/clergy-transfers/parishes/{toDioceseId}`
+  - `POST /diocese/clergy-transfers/store` (diocesan intake), `GET /diocese/clergy-transfers/{transferId}` (dossier), `GET /diocese/clergy-transfers/{transferId}/print/(letters|certificate)`
+  - `POST /diocese/clergy-transfers/{transferId}/{prepare|deliver|acknowledge-intent|receive|hold|issue-certificate|attest|withdraw}` (`session` + service-layer Ordinary/delegate/processor/committee-officer/committee authority)
+  - `POST /diocese/clergy-transfers/{transferId}/{issue|refuse|resume|accept|decline}` (`permission:clergy.transfer.sign`)
+  - Legacy `diocese/clergy-review/transfers/*` endpoints remain as backward-compatible aliases.
+  - **Processing vs Signing Segregation:** `clergy.transfer.process` permits intake, draft prep, receipt logging, delivery logging, and intent acknowledgment, while **never** conferring `clergy.transfer.sign` or committee attestation authority.
+  - **Elevated Admin Exclusion:** `systemadmin` and `provinceadmin` are hard-excluded (`403` / `/me` redirect) from `/diocese/clergy-transfers/*`, sidebar navigation, and transfer notifications.
+  - **Multi-Recipient & Confidential Hold Notices:** `issued` dispatches simultaneously to the cleric (with decrypted `person.email` fallback) and receiving office (`EcclesiasticalAuthorityService::notifyOfficeRecipients()`: Ordinary/delegates/SC + approved `canon_to_ordinary`, `diocesan_secretary`, `archdeacon` for deacons only + active `clergy.transfer.process` delegates + scoped primary `dioceseadmin`). Confidential Canon III.9.4.d `on_hold` / `resumed` events notify only the Ecclesiastical Authority (`notifyRecipients()`) and cleric.
 - **Diocese Standing Committee (`diocese/standing-committee/*`, `permission:diocese.admin`):**
   - `GET /diocese/standing-committee`, `GET /diocese/standing-committee/person-search`
   - `POST /diocese/standing-committee/store`, `POST /diocese/standing-committee/end/{positionId}`

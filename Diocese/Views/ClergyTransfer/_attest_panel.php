@@ -26,11 +26,11 @@
 
                     <div id="attestAlreadyWarning" class="alert alert-warning py-2 small d-none" role="alert">
                         <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
-                        You have already recorded an attestation for this action.
+                        <?= lang('Clergy.transferAlreadyAttestedWarning') ?>
                     </div>
 
                     <div id="attestExistingBox" class="mb-3 d-none">
-                        <div class="small fw-semibold mb-1">Recorded Attestations</div>
+                        <div class="small fw-semibold mb-1"><?= lang('Clergy.transferRecordedAttestations') ?></div>
                         <ul id="attestExistingList" class="list-group list-group-flush small border rounded"></ul>
                     </div>
 
