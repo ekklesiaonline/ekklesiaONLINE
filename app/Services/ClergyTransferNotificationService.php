@@ -19,6 +19,7 @@ final class ClergyTransferNotificationService
     private BaseConnection $db;
     private EcclesiasticalAuthorityService $authority;
     private EmailScopeService $emailScope;
+    private bool $lastClericDelivered = false;
 
     public function __construct(
         ?BaseConnection $db = null,
@@ -28,6 +29,11 @@ final class ClergyTransferNotificationService
         $this->db = $db ?? db_connect();
         $this->authority = $authority ?? new EcclesiasticalAuthorityService($this->db);
         $this->emailScope = $emailScope ?? new EmailScopeService();
+    }
+
+    public function lastClericDelivered(): bool
+    {
+        return $this->lastClericDelivered;
     }
 
     /**
@@ -40,43 +46,75 @@ final class ClergyTransferNotificationService
      */
     public function dispatch(string $event, array $transfer, array $context = []): int
     {
+        $this->lastClericDelivered = false;
+
         $fromDioceseId = (int) ($transfer['from_diocese_id'] ?? 0);
         $toDioceseId = (int) ($transfer['to_diocese_id'] ?? 0);
-        $clericUserId = (int) ($transfer['user_id'] ?? 0);
+        $personId = (int) ($transfer['person_id'] ?? 0);
+        $orderCode = trim((string) ($transfer['order_code'] ?? ''));
+        $orderFilter = $orderCode !== '' ? $orderCode : null;
+        $clericEmail = $this->resolveClericEmail($transfer);
 
+        if ($event === 'issued') {
+            $sent = 0;
+            $fromScope = $this->emailScope->resolveScope(['diocese_id' => $fromDioceseId]);
+
+            if ($clericEmail !== null) {
+                [$clericSubject, $clericBody] = $this->composeIssuedClericMessage($transfer);
+                if ($this->sendSingle($fromScope, $clericEmail, $clericSubject, $clericBody, $event)) {
+                    $this->lastClericDelivered = true;
+                    $sent++;
+                }
+            }
+
+            $officeUserIds = $this->authority->notifyOfficeRecipients($toDioceseId, $orderFilter, $personId);
+            $officeEmails = $this->resolveEmails($officeUserIds);
+            if ($clericEmail !== null) {
+                $officeEmails = array_values(array_filter(
+                    $officeEmails,
+                    static fn (string $addr): bool => $addr !== $clericEmail
+                ));
+            }
+
+            if ($officeEmails !== []) {
+                [$officeSubject, $officeBody] = $this->composeMessage('issued', $transfer);
+                foreach ($officeEmails as $toEmail) {
+                    if ($this->sendSingle($fromScope, $toEmail, $officeSubject, $officeBody, $event)) {
+                        $sent++;
+                    }
+                }
+            }
+
+            return $sent;
+        }
+
+        // Confidential Canon III.9.4.d holds notify Ecclesiastical Authority ONLY (never general office staff).
         $recipientUserIds = match ($event) {
-            'requested' => $this->authority->notifyRecipients($fromDioceseId),
-            'issued' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($toDioceseId)
-            ),
+            'requested' => $this->authority->notifyOfficeRecipients($fromDioceseId, $orderFilter, $personId),
             'accepted' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($fromDioceseId),
-                $this->authority->notifyRecipients($toDioceseId),
+                $this->authority->notifyOfficeRecipients($fromDioceseId, $orderFilter, $personId),
+                $this->authority->notifyOfficeRecipients($toDioceseId, $orderFilter, $personId),
                 $this->parishPrimaryAdminUserIds((array) ($context['affected_parish_ids'] ?? []))
             ),
-            'certificate_issued' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($toDioceseId)
-            ),
-            'on_hold', 'resumed', 'declined' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($fromDioceseId)
-            ),
-            'refused' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($toDioceseId)
-            ),
+            'certificate_issued' => $this->authority->notifyOfficeRecipients($toDioceseId, $orderFilter, $personId),
+            'on_hold', 'resumed' => $this->authority->notifyRecipients($fromDioceseId),
+            'declined' => $this->authority->notifyOfficeRecipients($fromDioceseId, $orderFilter, $personId),
+            'refused' => $this->authority->notifyOfficeRecipients($toDioceseId, $orderFilter, $personId),
             'withdrawn', 'void' => array_merge(
-                [$clericUserId],
-                $this->authority->notifyRecipients($fromDioceseId),
-                $this->authority->notifyRecipients($toDioceseId)
+                $this->authority->notifyOfficeRecipients($fromDioceseId, $orderFilter, $personId),
+                $this->authority->notifyOfficeRecipients($toDioceseId, $orderFilter, $personId)
             ),
             default => [],
         };
 
         $emails = $this->resolveEmails($recipientUserIds);
+        $includeCleric = in_array($event, [
+            'accepted', 'certificate_issued', 'on_hold', 'resumed', 'declined', 'refused', 'withdrawn', 'void',
+        ], true);
+        if ($includeCleric && $clericEmail !== null && ! in_array($clericEmail, $emails, true)) {
+            array_unshift($emails, $clericEmail);
+        }
+
         if ($emails === []) {
             return 0;
         }
@@ -90,22 +128,110 @@ final class ClergyTransferNotificationService
         $sent = 0;
 
         foreach ($emails as $toEmail) {
-            try {
-                $mailer = $this->emailScope->mailer($scope, [
-                    'overrides' => ['mailType' => 'text'],
-                ]);
-                $mailer->setTo($toEmail);
-                $mailer->setSubject($subject);
-                $mailer->setMessage($body);
-                if ($mailer->send(false)) {
-                    $sent++;
-                }
-            } catch (\Throwable $e) {
-                log_message('warning', sprintf('Clergy transfer email (%s) failed: %s', $event, $e->getMessage()));
+            if ($this->sendSingle($scope, $toEmail, $subject, $body, $event)) {
+                $sent++;
             }
         }
 
         return $sent;
+    }
+
+    /**
+     * @param array<string, mixed> $scope
+     */
+    private function sendSingle(array $scope, string $toEmail, string $subject, string $body, string $event): bool
+    {
+        try {
+            $mailer = $this->emailScope->mailer($scope, [
+                'overrides' => ['mailType' => 'text'],
+            ]);
+            $mailer->setTo($toEmail);
+            $mailer->setSubject($subject);
+            $mailer->setMessage($body);
+
+            return (bool) $mailer->send(false);
+        } catch (\Throwable $e) {
+            log_message('warning', sprintf('Clergy transfer email (%s) failed: %s', $event, $e->getMessage()));
+
+            return false;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $transfer
+     * @return array{0: string, 1: string}
+     */
+    private function composeIssuedClericMessage(array $transfer): array
+    {
+        $clericName = trim((string) ($transfer['cleric_name'] ?? 'Cleric'));
+        $orderLabel = (($transfer['order_code'] ?? 'priest') === 'deacon') ? 'Deacon' : 'Priest';
+        $fromName = trim((string) ($transfer['from_diocese_name'] ?? ('Diocese #' . (int) ($transfer['from_diocese_id'] ?? 0))));
+        $toName = trim((string) ($transfer['to_diocese_name'] ?? ('Diocese #' . (int) ($transfer['to_diocese_id'] ?? 0))));
+        $transferId = (int) ($transfer['id'] ?? 0);
+        $issuedOn = (string) ($transfer['issued_on'] ?? '');
+        $validUntil = (string) ($transfer['valid_until'] ?? '');
+        $canonicalText = sprintf(
+            'I hereby certify that %s, who has signified to me the desire to be transferred to the Ecclesiastical Authority of %s, '
+            . 'is a %s of the Diocese of %s in regular standing, and has not, so far as I know or believe, been justly liable to evil report, '
+            . 'for error in religion or for viciousness of life, for the last three years. (Issued %s)',
+            $clericName,
+            $toName,
+            $orderLabel,
+            $fromName,
+            $issuedOn
+        );
+
+        return [
+            sprintf('[ekklesiaONLINE] Your Letters Dimissory Have Been Issued — %s', $clericName),
+            sprintf(
+                "Letters Dimissory (#%d) have been signed and issued for your canonical transfer from %s to %s.\n\n"
+                . "Canonical Testimonial:\n\"%s\"\n\n"
+                . "Issued on: %s\nMust be presented to %s on or before: %s\n\n"
+                . 'The receiving diocese has also been notified through the system. Your canonical residence transfers upon formal acceptance by the receiving Ecclesiastical Authority.',
+                $transferId,
+                $fromName,
+                $toName,
+                $canonicalText,
+                $issuedOn,
+                $toName,
+                $validUntil
+            ),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $transfer
+     */
+    private function resolveClericEmail(array $transfer): ?string
+    {
+        $clericUserId = (int) ($transfer['user_id'] ?? 0);
+        if ($clericUserId > 0) {
+            $emails = $this->resolveEmails([$clericUserId]);
+            if ($emails !== []) {
+                return $emails[0];
+            }
+        }
+
+        $personEmail = strtolower(trim((string) ($transfer['person_email'] ?? $transfer['profile_email'] ?? '')));
+        if ($personEmail !== '' && filter_var($personEmail, FILTER_VALIDATE_EMAIL)) {
+            return $personEmail;
+        }
+
+        $personId = (int) ($transfer['person_id'] ?? 0);
+        if ($personId > 0 && $this->db->tableExists('person')) {
+            $row = $this->db->table('person')
+                ->select('email')
+                ->where('id', $personId)
+                ->where('email IS NOT NULL', null, false)
+                ->get()
+                ->getRowArray();
+            $addr = strtolower(trim((string) ($row['email'] ?? '')));
+            if ($addr !== '' && filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+                return $addr;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -136,7 +262,8 @@ final class ClergyTransferNotificationService
                 sprintf('[ekklesiaONLINE] Letters Dimissory Issued — %s', $clericName),
                 sprintf(
                     "Letters Dimissory (#%d) have been issued for %s from %s to %s.\n"
-                    . "Issued on: %s\nValid for presentation through: %s\n\n"
+                    . "Issued on: %s\nValid for presentation through: %s\n"
+                    . "Review dossier: %s\n\n"
                     . 'Per Canons III.9.4 / III.7.6.b, canonical residence transfers upon formal acceptance by the receiving Ecclesiastical Authority.'
                     . '%s',
                     $transferId,
@@ -145,6 +272,7 @@ final class ClergyTransferNotificationService
                     $toName,
                     (string) ($transfer['issued_on'] ?? ''),
                     (string) ($transfer['valid_until'] ?? ''),
+                    function_exists('base_url') ? base_url('diocese/clergy-transfers/' . $transferId) : ('/diocese/clergy-transfers/' . $transferId),
                     $cpgReminder
                 ),
             ],

@@ -168,16 +168,67 @@ final class EcclesiasticalAuthorityService
     }
 
     /**
-     * Whether a user may view the diocesan transfer queue.
+     * Whether a user belongs to an elevated admin group (systemadmin or provinceadmin)
+     * that is excluded from diocesan transfer queues and actions.
+     */
+    public function isExcludedElevatedAdmin(int $userId): bool
+    {
+        if ($userId <= 0 || ! $this->db->tableExists('auth_groups_users')) {
+            return false;
+        }
+
+        return $this->db->table('auth_groups_users')
+            ->where('user_id', $userId)
+            ->whereIn('group', ['systemadmin', 'provinceadmin'])
+            ->countAllResults() > 0;
+    }
+
+    /**
+     * Whether a user may administratively process diocesan transfers (intake,
+     * draft preparation, receipt logging, delivery logging) for $dioceseId.
+     * Grants NO canonical signing authority (clergy.transfer.sign).
+     */
+    public function canProcessTransfers(int $userId, int $dioceseId, int $excludePersonId = 0): bool
+    {
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)) {
+            return false;
+        }
+        if ($excludePersonId > 0 && $this->isSamePerson($userId, $excludePersonId)) {
+            return false;
+        }
+        if (! $this->committee->activeAccount($userId)) {
+            return false;
+        }
+
+        if ($this->canActDirectly($userId, $dioceseId, $excludePersonId)) {
+            return true;
+        }
+        if ($this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)) {
+            return true;
+        }
+        if ($this->canActAsCommitteeOfficer($userId, $dioceseId, $excludePersonId) !== null) {
+            return true;
+        }
+
+        return $this->isScopedDioceseAdmin($userId, $dioceseId);
+    }
+
+    /**
+     * Whether a user may view the diocesan transfer queue (Ordinary / delegate,
+     * active transfer processor, scoped dioceseadmin, or active Standing Committee member).
+     * Excluded elevated admins (systemadmin / provinceadmin) are always denied.
      */
     public function canViewTransfers(int $userId, int $dioceseId): bool
     {
-        if ($userId <= 0 || $dioceseId <= 0) {
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)) {
             return false;
         }
-        if ($this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)
-            || $this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId)
-            || $this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId)) {
+        if ($this->canProcessTransfers($userId, $dioceseId)) {
+            return true;
+        }
+        if ($this->authorization->allows($userId, 'clergy.transfer.sign', 'diocese', $dioceseId)
+            || $this->authorization->allows($userId, 'clergy.ordination.verify', 'diocese', $dioceseId)
+            || $this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)) {
             return true;
         }
 
@@ -186,14 +237,106 @@ final class EcclesiasticalAuthorityService
 
     public function canRecordTransferReceipt(int $userId, int $dioceseId, int $excludePersonId = 0): bool
     {
-        if ($userId <= 0 || $dioceseId <= 0
+        if ($userId <= 0 || $dioceseId <= 0 || $this->isExcludedElevatedAdmin($userId)
             || ($excludePersonId > 0 && $this->isSamePerson($userId, $excludePersonId))) {
             return false;
         }
 
-        return $this->authorization->allows($userId, 'clergy.transfer.process', 'diocese', $dioceseId)
-            || $this->canActDirectly($userId, $dioceseId, $excludePersonId)
+        return $this->canProcessTransfers($userId, $dioceseId, $excludePersonId)
             || $this->canActAsCommitteeMember($userId, $dioceseId, $excludePersonId) !== null;
+    }
+
+    /**
+     * Resolve user IDs for standard diocesan transfer notices:
+     * - Ecclesiastical Authority (Ordinary + signing delegates, or vacant-see Standing Committee)
+     * - Canon to the Ordinary & Diocesan Secretary (+ Archdeacon when orderCode === 'deacon')
+     * - Active clergy.transfer.process delegates
+     * - Primary dioceseadmin(s) scoped to this diocese.
+     *
+     * @return list<int>
+     */
+    public function notifyOfficeRecipients(int $dioceseId, ?string $orderCode = null, int $excludePersonId = 0): array
+    {
+        if ($dioceseId <= 0) {
+            return [];
+        }
+
+        $ids = $this->notifyRecipients($dioceseId);
+
+        // Active diocese-scoped officeholders: canon_to_ordinary, diocesan_secretary, and archdeacon (for deacons).
+        if ($this->db->tableExists('leadership_position')) {
+            $officeRoles = ['canon_to_ordinary', 'diocesan_secretary'];
+            if ($orderCode === 'deacon') {
+                $officeRoles[] = 'archdeacon';
+            }
+            $today = date('Y-m-d');
+            $officeRows = $this->db->table('leadership_position')
+                ->select('user_id, person_id')
+                ->where('scope_type', 'diocese')
+                ->where('diocese_id', $dioceseId)
+                ->whereIn('role_code', $officeRoles)
+                ->where('active', 1)
+                ->where('revoked_at IS NULL', null, false)
+                ->where('user_id >', 0)
+                ->groupStart()->where('started_at IS NULL', null, false)->orWhere('started_at <=', $today)->groupEnd()
+                ->groupStart()->where('ended_at IS NULL', null, false)->orWhere('ended_at >=', $today)->groupEnd()
+                ->get()
+                ->getResultArray();
+
+            foreach ($officeRows as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                if ($uid <= 0 || ! $this->committee->activeAccount($uid) || $this->isExcludedElevatedAdmin($uid)) {
+                    continue;
+                }
+                $pid = (int) ($row['person_id'] ?? 0);
+                if ($pid <= 0) {
+                    $pid = $this->committee->personForUser($uid);
+                }
+                if ($this->authorization->hasSystemWideSuspension($pid)) {
+                    continue;
+                }
+                $ids[] = $uid;
+            }
+        }
+
+        // Active diocesan transfer-processing delegates.
+        if ($this->db->tableExists('clergy_access_grant')) {
+            $now = date('Y-m-d H:i:s');
+            $delegates = $this->db->table('clergy_access_grant')
+                ->select('user_id, granted_by_user_id')
+                ->where('grant_type', 'delegation')
+                ->where('permission', 'clergy.transfer.process')
+                ->where('scope_type', 'diocese')
+                ->where('scope_id', $dioceseId)
+                ->where('starts_at <=', $now)
+                ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
+                ->where('revoked_at', null)
+                ->get()
+                ->getResultArray();
+
+            foreach ($delegates as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                $grantedBy = (int) ($row['granted_by_user_id'] ?? 0);
+                if ($this->isActiveDelegateForNotification($uid, $grantedBy, $dioceseId, 'clergy.transfer.process')) {
+                    $ids[] = $uid;
+                }
+            }
+        }
+
+        // Primary dioceseadmin(s) for this diocese.
+        foreach ($this->scopedPrimaryDioceseAdminIds($dioceseId) as $adminId) {
+            $ids[] = $adminId;
+        }
+
+        $clean = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if ($excludePersonId > 0) {
+            $clean = array_values(array_filter(
+                $clean,
+                fn (int $uid): bool => ! $this->isSamePerson($uid, $excludePersonId)
+            ));
+        }
+
+        return $clean;
     }
 
     /**
@@ -411,6 +554,88 @@ final class EcclesiasticalAuthorityService
      *   blocking_bishop_role: ?string
      * }
      */
+    private function isScopedDioceseAdmin(int $userId, int $dioceseId): bool
+    {
+        if ($userId <= 0 || $dioceseId <= 0 || ! $this->db->tableExists('auth_groups_users')) {
+            return false;
+        }
+        $inGroup = $this->db->table('auth_groups_users')
+            ->where('user_id', $userId)
+            ->where('group', 'dioceseadmin')
+            ->countAllResults() > 0;
+        if (! $inGroup) {
+            return false;
+        }
+
+        $personId = $this->committee->personForUser($userId);
+        if ($personId > 0 && $this->authorization->hasSystemWideSuspension($personId)) {
+            return false;
+        }
+
+        if ($this->db->tableExists('diocese_admin_primary')) {
+            $primary = $this->db->table('diocese_admin_primary')
+                ->select('diocese_id')
+                ->where('user_id', $userId)
+                ->get()
+                ->getRowArray();
+            if (is_array($primary) && (int) ($primary['diocese_id'] ?? 0) > 0) {
+                return (int) $primary['diocese_id'] === $dioceseId;
+            }
+        }
+
+        if ($this->db->tableExists('profile')) {
+            $profile = $this->db->table('profile')
+                ->select('diocese_id')
+                ->where('user_id', $userId)
+                ->get()
+                ->getRowArray();
+            if (is_array($profile) && (int) ($profile['diocese_id'] ?? 0) > 0) {
+                return (int) $profile['diocese_id'] === $dioceseId;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function scopedPrimaryDioceseAdminIds(int $dioceseId): array
+    {
+        $ids = [];
+        if ($this->db->tableExists('diocese_admin_primary')) {
+            $rows = $this->db->table('diocese_admin_primary')
+                ->select('user_id')
+                ->where('diocese_id', $dioceseId)
+                ->get()
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                if ($uid > 0 && $this->committee->activeAccount($uid) && ! $this->isExcludedElevatedAdmin($uid)) {
+                    $ids[] = $uid;
+                }
+            }
+        }
+
+        if ($ids === [] && $this->db->tableExists('auth_groups_users') && $this->db->tableExists('profile')) {
+            $rows = $this->db->table('auth_groups_users agu')
+                ->select('agu.user_id')
+                ->join('profile p', 'p.user_id = agu.user_id', 'inner')
+                ->where('agu.group', 'dioceseadmin')
+                ->where('p.diocese_id', $dioceseId)
+                ->get()
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $uid = (int) ($row['user_id'] ?? 0);
+                if ($uid > 0 && $this->committee->activeAccount($uid) && ! $this->isExcludedElevatedAdmin($uid)) {
+                    $ids[] = $uid;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     private function emptyAuthority(): array
     {
         return [
