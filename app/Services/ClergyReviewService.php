@@ -22,7 +22,7 @@ final class ClergyReviewService
 
     public const OFFICE_PERMISSIONS = [
         'diocesan_bishop' => [
-            'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify', 'clergy.transfer.sign',
+            'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify', 'clergy.transfer.sign', 'clergy.transfer.process',
         ],
         'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
         'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
@@ -1382,7 +1382,7 @@ final class ClergyReviewService
         string $permission, string $endsOn, string $evidenceReference): ?int
     {
         if (! in_array($permission, [
-            'governance.diocese.approve', 'clergy.ordination.verify', 'clergy.appointment.manage', 'clergy.transfer.sign',
+            'governance.diocese.approve', 'clergy.ordination.verify', 'clergy.appointment.manage', 'clergy.transfer.sign', 'clergy.transfer.process',
         ], true) || $ordinaryId === $recipientId || $recipientId <= 0 || $dioceseId <= 0
             || trim($evidenceReference) === '' || strlen($evidenceReference) > 255
             || ! $this->validDate($endsOn) || $endsOn < date('Y-m-d')

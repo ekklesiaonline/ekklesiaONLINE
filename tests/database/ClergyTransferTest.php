@@ -716,6 +716,72 @@ final class ClergyTransferTest extends CIUnitTestCase
         self::assertTrue($service->issueLetters($tDel, $transferDelegate['user_id'], 'LD-ALLOW', 'CPG-ALLOW', true));
     }
 
+    public function testTransferProcessDelegationAndBoundary(): void
+    {
+        $d1 = $this->seedDiocese('Diocese Process A');
+        $sysAdmin = $this->seedUser($d1, 'sysadmin.proc')['user_id'];
+        $ord = $this->seedOrdinary($d1, $sysAdmin);
+        $canon = $this->seedUser($d1, 'canon.proc');
+        $secretary = $this->seedUser($d1, 'sec.proc');
+
+        $authz = $this->authz();
+        $committee = new StandingCommitteeService($this->db);
+        $authority = new EcclesiasticalAuthorityService($this->db, $authz, $committee);
+        $review = new ClergyReviewService($this->db, $authz);
+
+        // 1. Installed Diocesan Bishop automatically holds clergy.transfer.process and clergy.transfer.sign.
+        self::assertTrue($authz->allows($ord['user_id'], 'clergy.transfer.process', 'diocese', $d1));
+        self::assertTrue($authz->allows($ord['user_id'], 'clergy.transfer.sign', 'diocese', $d1));
+
+        // 2. Ordinary can delegate clergy.transfer.process to Canon / Diocesan Secretary without granting signing authority.
+        self::assertNotNull($review->issueDelegation(
+            $ord['user_id'],
+            $canon['user_id'],
+            $d1,
+            'clergy.transfer.process',
+            date('Y-m-d', strtotime('+14 days')),
+            'Canon Transfer Intake Delegation'
+        ));
+        self::assertNotNull($review->issueDelegation(
+            $ord['user_id'],
+            $secretary['user_id'],
+            $d1,
+            'clergy.transfer.process',
+            date('Y-m-d', strtotime('+14 days')),
+            'Secretary Transfer Intake Delegation'
+        ));
+
+        self::assertTrue($authz->allows($canon['user_id'], 'clergy.transfer.process', 'diocese', $d1));
+        self::assertFalse($authz->allows($canon['user_id'], 'clergy.transfer.sign', 'diocese', $d1));
+        self::assertFalse($authority->canActDirectly($canon['user_id'], $d1));
+
+        self::assertTrue($authz->allows($secretary['user_id'], 'clergy.transfer.process', 'diocese', $d1));
+        self::assertFalse($authz->allows($secretary['user_id'], 'clergy.transfer.sign', 'diocese', $d1));
+        self::assertFalse($authority->canActDirectly($secretary['user_id'], $d1));
+
+        // 3. Migration backfill is idempotent for existing installed Diocesan Bishops.
+        $this->db->table('clergy_access_grant')
+            ->where('user_id', $ord['user_id'])
+            ->where('permission', 'clergy.transfer.process')
+            ->delete();
+        self::assertFalse($authz->allows($ord['user_id'], 'clergy.transfer.process', 'diocese', $d1));
+
+        require_once APPPATH . 'Database/Migrations/2026-12-11-001807_AddDiocesanIntakeAndDeliveryToClergyTransfer.php';
+        $migration = new \App\Database\Migrations\AddDiocesanIntakeAndDeliveryToClergyTransfer();
+        $migration->up();
+        $migration->up();
+
+        $grantCount = $this->db->table('clergy_access_grant')
+            ->where('user_id', $ord['user_id'])
+            ->where('permission', 'clergy.transfer.process')
+            ->where('scope_type', 'diocese')
+            ->where('scope_id', $d1)
+            ->where('revoked_at IS NULL', null, false)
+            ->countAllResults();
+        self::assertSame(1, $grantCount);
+        self::assertTrue($authz->allows($ord['user_id'], 'clergy.transfer.process', 'diocese', $d1));
+    }
+
     private function authz(): ClergyAuthorizationService
     {
         return new ClergyAuthorizationService($this->db, static fn (): bool => true);
