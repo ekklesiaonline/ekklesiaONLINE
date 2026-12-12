@@ -81,6 +81,72 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $foreignParishResponse->assertStatus(403);
     }
 
+    public function testDioceseAdminCanFilterParishLeadershipWithoutSwitchingWorkingParish(): void
+    {
+        $dioceseId = $this->insertDiocese('Filter Diocese');
+        $workingParish = $this->insertParish($dioceseId, 'Working Parish');
+        $targetParish = $this->insertParish($dioceseId, 'Target Parish');
+        $adminId = $this->insertUser('leadership.filter.admin');
+        $this->upsertProfile($adminId, $workingParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+
+        foreach ([[$workingParish, 'Working Parish Office'], [$targetParish, 'Target Parish Office']] as [$parishId, $title]) {
+            $subject = $this->insertUser('filter.subject.' . $parishId);
+            $this->upsertProfile($subject, $parishId, $dioceseId);
+            $this->db->table('leadership_position')->insert([
+                'user_id' => $subject, 'scope_type' => 'parish',
+                'parish_id' => $parishId, 'title' => $title, 'active' => 1,
+            ]);
+        }
+
+        session()->start();
+        $response = $this->withSession(['selected_parish_id' => $workingParish])
+            ->get('leadership?scope=parish&parish_id=' . $targetParish);
+        $response->assertOK();
+        $response->assertSee('Target Parish Office');
+        $response->assertDontSee('Working Parish Office');
+        $response->assertSessionHas('selected_parish_id', $workingParish);
+
+        $fallback = $this->withSession(['selected_parish_id' => $workingParish])
+            ->get('leadership?scope=parish');
+        $fallback->assertOK();
+        $fallback->assertSee('Working Parish Office');
+        $fallback->assertDontSee('Target Parish Office');
+    }
+
+    public function testParishLeadershipFilterRejectsInvalidAndForeignParishes(): void
+    {
+        $ownDiocese = $this->insertDiocese('Filter Own Diocese');
+        $otherDiocese = $this->insertDiocese('Filter Foreign Diocese');
+        $ownParish = $this->insertParish($ownDiocese, 'Filter Own Parish');
+        $foreignParish = $this->insertParish($otherDiocese, 'Filter Foreign Parish');
+        $deletedParish = $this->insertParish($ownDiocese, 'Filter Deleted Parish');
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.invalid.filter.admin');
+        $this->upsertProfile($adminId, $ownParish, $ownDiocese);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+
+        foreach (['parish_id=0', 'parish_id=-1', 'parish_id=', 'parish_id=abc', 'parish_id=1.5',
+            'parish_id[]=1', 'parish_id=999999999', 'parish_id=' . $foreignParish,
+            'parish_id=' . $deletedParish] as $query) {
+            $this->withSession(['selected_parish_id' => $ownParish])
+                ->get('leadership?scope=parish&' . $query)->assertStatus(403);
+        }
+    }
+
+    public function testParishAdminCannotOverrideWorkingParishThroughListingFilter(): void
+    {
+        $dioceseId = $this->insertDiocese('Parish Filter Diocese');
+        $ownParish = $this->insertParish($dioceseId, 'Parish Filter Own');
+        $otherParish = $this->insertParish($dioceseId, 'Parish Filter Other');
+        $adminId = $this->insertUser('leadership.parish.filter.admin');
+        $this->upsertProfile($adminId, $ownParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'parishadmin');
+
+        $this->get('leadership?scope=parish&parish_id=' . $otherParish)->assertStatus(403);
+        $this->get('leadership?scope=parish&parish_id=' . $ownParish)->assertOK();
+    }
+
     public function testOtherParishOperatorRoutesRemainClosedToDiocesanAdmin(): void
     {
         $dioceseId = $this->insertDiocese('Boundary Diocese');
@@ -104,6 +170,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             ->get('leadership?scope=diocese');
 
         $response->assertStatus(403);
+        $this->get('leadership?scope=parish&parish_id=' . $parishId)->assertStatus(403);
     }
 
     public function testDioceseAdminCanCreateOwnParishPositionButNotForeignParishPosition(): void

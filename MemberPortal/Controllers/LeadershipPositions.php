@@ -29,7 +29,8 @@ class LeadershipPositions extends BaseController
             return $redirect;
         }
 
-        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        $parishId = $operationalParishId;
         $dioceseId = $this->isDioceseAdmin() ? $this->assignedDioceseId() : 0;
         $scope = trim((string) ($this->request->getGet('scope') ?? ($parishId > 0 ? 'parish' : 'diocese')));
         $page = max(1, (int) ($this->request->getGet('page') ?? 1));
@@ -45,6 +46,26 @@ class LeadershipPositions extends BaseController
         }
 
         $db = db_connect();
+        $selectedParish = null;
+        if ($scope === 'parish') {
+            $requestedParishId = $this->request->getGet('parish_id');
+            if ($requestedParishId !== null) {
+                $validatedParishId = is_string($requestedParishId)
+                    ? filter_var($requestedParishId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+                    : false;
+                if ($validatedParishId === false || (! $this->isDioceseAdmin() && $validatedParishId !== $parishId)) {
+                    return $this->forbiddenResponse();
+                }
+                $parishId = $validatedParishId;
+            }
+            if ($parishId > 0) {
+                $selectedParish = $db->table('parish')->select('id, name, diocese_id')
+                    ->where('id', $parishId)->where('deleted_at', null)->get()->getRowArray();
+                if ($selectedParish === null) {
+                    return $this->forbiddenResponse();
+                }
+            }
+        }
         if ($this->isDioceseAdmin() && ($dioceseId <= 0 || ($scope === 'parish'
             && ! (new HierarchyService($db))->parishInDiocese($parishId, $dioceseId)))) {
             return $this->forbiddenResponse();
@@ -65,9 +86,11 @@ class LeadershipPositions extends BaseController
             return view('MemberPortal\\Views\\Leadership/index', array_merge($this->getCommonViewData('Leadership Positions'), [
                 'positions' => [],
                 'selected_scope' => $scope,
+                'selected_parish_id' => $scope === 'parish' ? $parishId : null,
+                'selected_parish_name' => $selectedParish['name'] ?? null,
                 'deaneries' => $deaneries,
                 'parishes' => $parishes,
-                'operational_parish_id' => $parishId,
+                'operational_parish_id' => $operationalParishId,
                 'is_diocese_admin' => $this->isDioceseAdmin(),
                 'profile_data' => $this->getProfile(),
                 'page' => 1,
@@ -126,9 +149,11 @@ class LeadershipPositions extends BaseController
         return view('MemberPortal\Views\Leadership/index', array_merge($this->getCommonViewData('Leadership Positions'), [
             'positions' => $positions,
             'selected_scope' => $scope,
+            'selected_parish_id' => $scope === 'parish' ? $parishId : null,
+            'selected_parish_name' => $selectedParish['name'] ?? null,
             'deaneries' => $deaneries,
             'parishes' => $parishes,
-            'operational_parish_id' => $parishId,
+            'operational_parish_id' => $operationalParishId,
             'is_diocese_admin' => $this->isDioceseAdmin(),
             'profile_data' => $this->getProfile(),
             'page' => $page,
