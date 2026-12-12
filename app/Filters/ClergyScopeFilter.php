@@ -153,6 +153,7 @@ class ClergyScopeFilter implements FilterInterface
             $fallback = db_connect()->table('parish')
                 ->select('id')
                 ->where('diocese_id', $dioceseId)
+                ->where('deleted_at', null)
                 ->orderBy('id', 'ASC')
                 ->get()
                 ->getRowArray();

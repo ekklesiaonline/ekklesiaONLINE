@@ -138,6 +138,24 @@ final class ClergyScopeFilterTest extends CIUnitTestCase
         self::assertInstanceOf(RedirectResponse::class, $this->runFilter('pastoral.parish.manage'));
     }
 
+    public function testDiocesanAdminFallbackSkipsDeletedParishes(): void
+    {
+        [$diocese, , $deletedParish, $activeParish] = $this->places();
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        [$user, $person] = $this->personUser();
+        $this->order($person, 'priest');
+        $this->standing($person, $diocese);
+        $position = $this->position($user, $person, 'parish', $activeParish, 'rector');
+        $this->grant($user, $position, 'pastoral.parish.manage', 'parish', $activeParish);
+        $this->row('auth_groups_users', ['user_id' => $user, 'group' => 'dioceseadmin']);
+        $this->row('diocese_admin_primary', ['user_id' => $user, 'diocese_id' => $diocese]);
+        $this->loginWithPermission($user, 'pastoral.parish.manage');
+        session()->remove('selected_parish_id');
+
+        self::assertNull($this->runFilter('pastoral.parish.manage'));
+        self::assertSame($activeParish, (int) session('selected_parish_id'));
+    }
+
     public function testExpiredOrRevokedGrantDenies(): void
     {
         [$diocese, , $parish] = $this->places();

@@ -62,7 +62,23 @@ class LeadershipPositions extends BaseController
                 $selectedParish = $db->table('parish')->select('id, name, diocese_id')
                     ->where('id', $parishId)->where('deleted_at', null)->get()->getRowArray();
                 if ($selectedParish === null) {
-                    return $this->forbiddenResponse();
+                    $deletedDefault = $requestedParishId === null && $this->isDioceseAdmin() && $dioceseId > 0
+                        ? $db->table('parish')->select('id')
+                            ->where('id', $parishId)->where('diocese_id', $dioceseId)
+                            ->where('deleted_at IS NOT NULL', null, false)->get()->getRowArray()
+                        : null;
+                    if ($deletedDefault === null) {
+                        return $this->forbiddenResponse();
+                    }
+
+                    $selectedParish = $db->table('parish')->select('id, name, diocese_id')
+                        ->where('diocese_id', $dioceseId)->where('deleted_at', null)
+                        ->orderBy('id', 'ASC')->get()->getRowArray();
+                    if ($selectedParish === null) {
+                        $scope = 'diocese';
+                    } else {
+                        $parishId = (int) $selectedParish['id'];
+                    }
                 }
             }
         }
