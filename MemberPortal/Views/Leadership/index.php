@@ -2,31 +2,72 @@
 
 <?= $this->section('content') ?>
 
+<?php
+$selectedScope = (string) ($selected_scope ?? 'parish');
+$perPage = (int) ($per_page ?? 10);
+$parishFilterId = isset($parish_filter_id) && $parish_filter_id !== null ? (int) $parish_filter_id : null;
+$filtersActive = (bool) ($filters_active ?? false);
+$isDioceseAdminView = !empty($is_diocese_admin);
+$selectedParishId = (int) ($selected_parish_id ?? 0);
+$buildPageUrl = static function (int $targetPage, int $targetPerPage) use ($selectedScope, $isDioceseAdminView, $selectedParishId): string {
+    $query = [
+        'page' => $targetPage,
+        'per_page' => $targetPerPage,
+    ];
+    // Pin the resolved parish for diocesan admins so paginated URLs stay
+    // stable and shareable; parish operators always follow their own
+    // operational parish instead.
+    $pinParishId = $isDioceseAdminView && $selectedScope === 'parish' ? $selectedParishId : 0;
+    if ($pinParishId > 0) {
+        $query['parish_id'] = $pinParishId;
+    }
+    $query['scope'] = $selectedScope;
+
+    return base_url('leadership') . '?' . http_build_query($query);
+};
+$clearUrl = base_url('leadership') . ($perPage !== 10 ? '?per_page=' . $perPage : '');
+?>
+
 <div class="card mb-3">
-    <div class="card-body">
-        <form method="get" action="<?= base_url('leadership') ?>" class="row g-2 align-items-end">
-            <div class="col-md-4">
-                <label for="scope" class="form-label"><?= lang('Leadership.scope') ?></label>
-                <select class="form-select" id="scope" name="scope">
-                    <option value="parish" <?= ($selected_scope ?? 'parish') === 'parish' ? 'selected' : '' ?>><?= lang('App.scopeParish') ?></option>
-                    <?php if (!empty($is_diocese_admin)): ?>
-                        <option value="deanery" <?= ($selected_scope ?? '') === 'deanery' ? 'selected' : '' ?>><?= lang('Leadership.scopeDeanery') ?></option>
-                        <option value="diocese" <?= ($selected_scope ?? '') === 'diocese' ? 'selected' : '' ?>><?= lang('App.scopeDiocese') ?></option>
-                    <?php endif; ?>
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label for="per_page" class="form-label"><?= lang('Leadership.perPage') ?></label>
-                <select class="form-select" id="per_page" name="per_page">
-                    <?php foreach ([10, 25, 50, 100] as $size): ?>
-                        <option value="<?= $size ?>" <?= (int) ($per_page ?? 25) === $size ? 'selected' : '' ?>><?= $size ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-5 text-md-end">
-                <button type="submit" class="btn btn-outline-primary"><i class="bi bi-funnel" aria-hidden="true"></i> <?= lang('Leadership.applyScope') ?></button>
-            </div>
-        </form>
+    <div class="card-header d-flex align-items-center justify-content-end filter-panel-header">
+        <button class="btn btn-outline-secondary btn-sm" type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#leadershipFilterPanel"
+            aria-expanded="<?= $filtersActive ? 'true' : 'false' ?>">
+            <i class="bi bi-funnel" aria-hidden="true"></i> <?= lang('App.filter') ?>
+        </button>
+    </div>
+    <div id="leadershipFilterPanel" class="collapse <?= $filtersActive ? 'show' : '' ?>">
+        <div class="card-body border-top">
+            <form method="get" action="<?= base_url('leadership') ?>" class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label for="leadershipFilterScope" class="form-label form-label-sm"><?= lang('Leadership.scope') ?></label>
+                    <select class="form-select form-select-sm" id="leadershipFilterScope" name="scope">
+                        <option value="parish" <?= $selectedScope === 'parish' ? 'selected' : '' ?>><?= lang('App.scopeParish') ?></option>
+                        <?php if ($isDioceseAdminView): ?>
+                            <option value="deanery" <?= $selectedScope === 'deanery' ? 'selected' : '' ?>><?= lang('Leadership.scopeDeanery') ?></option>
+                            <option value="diocese" <?= $selectedScope === 'diocese' ? 'selected' : '' ?>><?= lang('App.scopeDiocese') ?></option>
+                        <?php endif; ?>
+                    </select>
+                </div>
+                <?php if ($isDioceseAdminView && !empty($parishes)): ?>
+                    <div class="col-md-4" id="leadershipFilterParishGroup">
+                        <label for="leadershipFilterParish" class="form-label form-label-sm"><?= lang('App.scopeParish') ?></label>
+                        <select class="form-select form-select-sm" id="leadershipFilterParish" name="parish_id" <?= $selectedScope !== 'parish' ? 'disabled' : '' ?>>
+                            <option value=""><?= lang('Leadership.parishContextAuto') ?><?= $parishFilterId === null && !empty($selected_parish_name) ? ' — ' . esc($selected_parish_name) : '' ?></option>
+                            <?php foreach ($parishes as $parish): ?>
+                                <option value="<?= (int) $parish['id'] ?>" <?= $parishFilterId === (int) $parish['id'] ? 'selected' : '' ?>><?= esc($parish['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endif; ?>
+                <input type="hidden" name="per_page" value="<?= $perPage ?>">
+                <div class="col-md-3 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-funnel" aria-hidden="true"></i> <?= lang('Services.apply') ?></button>
+                    <a href="<?= $clearUrl ?>" class="btn btn-sm btn-outline-secondary flex-fill"><?= lang('App.clear') ?></a>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -70,7 +111,7 @@
                     <select id="leadershipParish" name="parish_id" class="form-select">
                         <option value=""><?= lang('Leadership.selectParish') ?></option>
                         <?php foreach ($parishes as $parish): ?>
-                            <option value="<?= (int) $parish['id'] ?>" <?= (int) ($operational_parish_id ?? 0) === (int) $parish['id'] ? 'selected' : '' ?>><?= esc($parish['name']) ?></option>
+                            <option value="<?= (int) $parish['id'] ?>" <?= (int) ($selected_parish_id ?? $operational_parish_id ?? 0) === (int) $parish['id'] ? 'selected' : '' ?>><?= esc($parish['name']) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -162,12 +203,21 @@
 
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="bi bi-list-ul" aria-hidden="true"></i> <?= lang('Leadership.positionsTitle') ?></h5>
+        <div>
+            <h5 class="mb-0"><i class="bi bi-list-ul" aria-hidden="true"></i> <?= lang('Leadership.positionsTitle') ?></h5>
+            <?php if ($selectedScope === 'parish' && !empty($selected_parish_name)): ?>
+                <small class="text-muted"><?= lang('App.scopeParish') ?>: <?= esc($selected_parish_name) ?></small>
+            <?php endif; ?>
+        </div>
         <span class="badge border border-secondary text-secondary fw-normal"><?= (int) ($total_rows ?? count($positions ?? [])) ?> <?= lang('Leadership.records') ?></span>
     </div>
     <div class="card-body p-0">
         <?php if (empty($positions)): ?>
-            <p class="text-muted text-center py-4 mb-0"><?= lang('Leadership.noPositionsForScope') ?></p>
+            <p class="text-muted text-center py-4 mb-0">
+                <?= $selectedScope === 'parish' && !empty($selected_parish_name)
+                    ? lang('Leadership.noPositionsForParish', [$selected_parish_name])
+                    : lang('Leadership.noPositionsForScope') ?>
+            </p>
         <?php else: ?>
             <div class="table-responsive">
                 <table class="table table-hover mb-0 align-middle">
@@ -296,23 +346,17 @@
         <?php endif; ?>
     </div>
 
-    <?php if (($total_pages ?? 1) > 1): ?>
-        <?php
-        $currentPage = (int) ($page ?? 1);
-        $query = [
-            'scope' => (string) ($selected_scope ?? 'parish'),
-            'per_page' => (int) ($per_page ?? 25),
-        ];
-        ?>
-        <div class="card-footer bg-white d-flex justify-content-between align-items-center">
-            <small class="text-muted"><?= lang('Leadership.pageOf', [$currentPage, (int) ($total_pages ?? 1)]) ?></small>
-            <div class="btn-group">
-                <?php if ($currentPage > 1): ?>
-                    <a class="btn btn-sm btn-outline-primary" href="<?= base_url('leadership') . '?' . http_build_query(array_merge($query, ['page' => $currentPage - 1])) ?>"><?= lang('App.previous') ?></a>
-                <?php endif; ?>
-                <?php if ($currentPage < (int) ($total_pages ?? 1)): ?>
-                    <a class="btn btn-sm btn-outline-primary" href="<?= base_url('leadership') . '?' . http_build_query(array_merge($query, ['page' => $currentPage + 1])) ?>"><?= lang('App.next') ?></a>
-                <?php endif; ?>
+    <?php if ((int) ($total_pages ?? 1) > 1): ?>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-top">
+            <div class="btn-group btn-group-sm" role="group" aria-label="<?= esc(lang('Dashboard.recentActivityPerPageAria')) ?>">
+                <?php foreach ([10, 25, 50, 100] as $size): ?>
+                    <a href="<?= $buildPageUrl(1, $size) ?>" class="btn <?= $perPage === $size ? 'btn-primary' : 'btn-outline-primary' ?>"><?= $size ?></a>
+                <?php endforeach; ?>
+            </div>
+            <div class="btn-group btn-group-sm" role="group" aria-label="<?= esc(lang('App.pagination')) ?>">
+                <a href="<?= $buildPageUrl(max(1, (int) ($page ?? 1) - 1), $perPage) ?>" class="btn btn-outline-secondary <?= (int) ($page ?? 1) <= 1 ? 'disabled' : '' ?>">&laquo; <?= lang('Dashboard.recentActivityPrev') ?></a>
+                <span class="btn btn-light disabled"><?= lang('Dashboard.recentActivityPageLabel') ?> <?= number_format((int) ($page ?? 1)) ?> / <?= number_format((int) ($total_pages ?? 1)) ?></span>
+                <a href="<?= $buildPageUrl(min((int) ($total_pages ?? 1), (int) ($page ?? 1) + 1), $perPage) ?>" class="btn btn-outline-secondary <?= (int) ($page ?? 1) >= (int) ($total_pages ?? 1) ? 'disabled' : '' ?>"><?= lang('Dashboard.recentActivityNext') ?> &raquo;</a>
             </div>
         </div>
     <?php endif; ?>
@@ -333,6 +377,20 @@
     if (scopeEl) {
         scopeEl.addEventListener('change', syncScopeFields);
         syncScopeFields();
+    }
+
+    const filterScopeEl = document.getElementById('leadershipFilterScope');
+    const filterParishGroup = document.getElementById('leadershipFilterParishGroup');
+    const filterParishEl = document.getElementById('leadershipFilterParish');
+    function syncFilterScopeFields() {
+        if (!filterScopeEl) return;
+        const isParish = filterScopeEl.value === 'parish';
+        if (filterParishGroup) filterParishGroup.classList.toggle('d-none', !isParish);
+        if (filterParishEl) filterParishEl.disabled = !isParish;
+    }
+    if (filterScopeEl) {
+        filterScopeEl.addEventListener('change', syncFilterScopeFields);
+        syncFilterScopeFields();
     }
 })();
 </script>

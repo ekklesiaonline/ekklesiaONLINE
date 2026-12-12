@@ -35,9 +35,9 @@ class LeadershipPositions extends BaseController
         $requestedScope = $this->request->getGet('scope');
         $scope = trim((string) ($requestedScope ?? ($parishId > 0 ? 'parish' : 'diocese')));
         $page = max(1, (int) ($this->request->getGet('page') ?? 1));
-        $perPage = (int) ($this->request->getGet('per_page') ?? 25);
-        if ($perPage < 10 || $perPage > 100) {
-            $perPage = 25;
+        $perPage = (int) ($this->request->getGet('per_page') ?? 10);
+        if (! in_array($perPage, [10, 25, 50, 100], true)) {
+            $perPage = 10;
         }
         if (!in_array($scope, ['parish', 'deanery', 'diocese'], true)) {
             $scope = 'parish';
@@ -48,6 +48,7 @@ class LeadershipPositions extends BaseController
 
         $db = db_connect();
         $selectedParish = null;
+        $parishFilterId = null;
         if ($scope === 'parish') {
             $requestedParishId = $this->request->getGet('parish_id');
             if ($requestedParishId !== null) {
@@ -58,6 +59,7 @@ class LeadershipPositions extends BaseController
                     return $this->forbiddenResponse();
                 }
                 $parishId = $validatedParishId;
+                $parishFilterId = $validatedParishId;
             }
             if ($parishId > 0) {
                 $selectedParish = $db->table('parish')->select('id, name, diocese_id')
@@ -107,6 +109,14 @@ class LeadershipPositions extends BaseController
             }
             $scope = 'diocese';
         }
+        $parishDisplayName = $scope === 'parish' ? ($selectedParish['name'] ?? null) : null;
+        if ($parishDisplayName === null && $scope === 'parish' && $parishId > 0) {
+            // A parish-scoped operator can still have a soft-deleted parish;
+            // keep showing its name for context even though it fails the
+            // live-parish checks above.
+            $parishRow = $db->table('parish')->select('name')->where('id', $parishId)->get()->getRowArray();
+            $parishDisplayName = $parishRow['name'] ?? null;
+        }
         $deaneries = $dioceseId > 0 && $db->tableExists('deanery')
             ? (new HierarchyService($db))->deaneriesInDiocese($dioceseId) : [];
         $parishes = $this->isDioceseAdmin() && $dioceseId > 0
@@ -124,7 +134,9 @@ class LeadershipPositions extends BaseController
                 'positions' => [],
                 'selected_scope' => $scope,
                 'selected_parish_id' => $scope === 'parish' ? $parishId : null,
-                'selected_parish_name' => $selectedParish['name'] ?? null,
+                'selected_parish_name' => $parishDisplayName,
+                'parish_filter_id' => $parishFilterId,
+                'filters_active' => $requestedScope !== null || $this->request->getGet('parish_id') !== null,
                 'deaneries' => $deaneries,
                 'parishes' => $parishes,
                 'operational_parish_id' => $operationalParishId,
@@ -187,7 +199,9 @@ class LeadershipPositions extends BaseController
             'positions' => $positions,
             'selected_scope' => $scope,
             'selected_parish_id' => $scope === 'parish' ? $parishId : null,
-            'selected_parish_name' => $selectedParish['name'] ?? null,
+            'selected_parish_name' => $parishDisplayName,
+            'parish_filter_id' => $parishFilterId,
+            'filters_active' => $requestedScope !== null || $this->request->getGet('parish_id') !== null,
             'deaneries' => $deaneries,
             'parishes' => $parishes,
             'operational_parish_id' => $operationalParishId,

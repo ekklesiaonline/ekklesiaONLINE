@@ -46,6 +46,8 @@ return [
     'positionsTitle' => 'Postes de leadership',
     'records' => 'enregistrements',
     'noPositionsForScope' => 'Aucun poste de leadership trouve pour cette portee.',
+    'noPositionsForParish' => 'Aucun poste de leadership trouvé pour la paroisse "{0}".',
+    'parishContextAuto' => 'Paroisse du contexte actuel',
     'period' => 'Periode',
     'to' => 'a',
     'present' => 'Actuel',

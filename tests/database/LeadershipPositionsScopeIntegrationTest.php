@@ -109,6 +109,8 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $response->assertOK();
         $response->assertSee('Target Parish Office');
         $response->assertDontSee('Working Parish Office');
+        $response->assertSee('leadershipFilterParish');
+        $response->assertSee('Parish: Target Parish');
         $response->assertSessionHas('selected_parish_id', $workingParish);
 
         $fallback = $this->withSession(['selected_parish_id' => $workingParish])
@@ -116,6 +118,34 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $fallback->assertOK();
         $fallback->assertSee('Working Parish Office');
         $fallback->assertDontSee('Target Parish Office');
+        $fallback->assertSee('Current parish context — Working Parish');
+    }
+
+    public function testParishFilterPaginationPreservesScopeAndParish(): void
+    {
+        $dioceseId = $this->insertDiocese('Pagination Filter Diocese');
+        $workingParish = $this->insertParish($dioceseId, 'Pagination Working Parish');
+        $targetParish = $this->insertParish($dioceseId, 'Pagination Target Parish');
+        $adminId = $this->insertUser('leadership.pagination.filter.admin');
+        $this->upsertProfile($adminId, $workingParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.pagination.subject');
+        $this->upsertProfile($subject, $targetParish, $dioceseId);
+
+        for ($i = 0; $i < 11; $i++) {
+            $this->db->table('leadership_position')->insert([
+                'user_id' => $subject, 'scope_type' => 'parish',
+                'parish_id' => $targetParish, 'title' => 'Paged Office ' . $i, 'active' => 1,
+            ]);
+        }
+
+        $response = $this->withSession(['selected_parish_id' => $workingParish])
+            ->get('leadership?scope=parish&parish_id=' . $targetParish . '&per_page=10');
+        $response->assertOK();
+        $response->assertSee('Paged Office 0');
+        $response->assertSee('parish_id=' . $targetParish . '&amp;scope=parish');
+        $response->assertSee('per_page=25');
+        $response->assertDontSee('parish_id=' . $workingParish . '&amp;scope=parish');
     }
 
     public function testFreshDioceseAdminSessionDefaultsToAnActiveParish(): void
@@ -330,6 +360,11 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
 
         $this->get('leadership?scope=parish&parish_id=' . $otherParish)->assertStatus(403);
         $this->get('leadership?scope=parish&parish_id=' . $ownParish)->assertOK();
+
+        $ownListing = $this->get('leadership?scope=parish');
+        $ownListing->assertOK();
+        $ownListing->assertDontSee('leadershipFilterParish');
+        $ownListing->assertSee('Parish: Parish Filter Own');
     }
 
     public function testOtherParishOperatorRoutesRemainClosedToDiocesanAdmin(): void
