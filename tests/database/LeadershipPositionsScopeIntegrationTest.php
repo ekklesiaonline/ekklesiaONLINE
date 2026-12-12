@@ -208,6 +208,97 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             ->get('leadership?scope=parish')->assertStatus(403);
     }
 
+    public function testUnfilteredLeadershipFallsBackWhenStoredDefaultParishIsDeleted(): void
+    {
+        $dioceseId = $this->insertDiocese('Stale Default Parish Diocese');
+        $deletedParish = $this->insertParish($dioceseId, 'Stale Default Parish');
+        $activeParish = $this->insertParish($dioceseId, 'Live Fallback Parish');
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.stale.default.admin');
+        $this->upsertProfile($adminId, 0, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.stale.default.subject');
+        $this->upsertProfile($subject, $activeParish, $dioceseId);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'parish',
+            'parish_id' => $activeParish, 'title' => 'Live Fallback Office', 'active' => 1,
+        ]);
+        session()->start();
+
+        $response = $this->withSession(['default_parish_id' => $deletedParish])->get('leadership');
+
+        $response->assertOK();
+        $response->assertSee('Live Fallback Office');
+        $response->assertSessionHas('default_parish_id', $activeParish);
+    }
+
+    public function testUnfilteredLeadershipShowsDiocesanScopeWhenDeletedDefaultLeavesNoParish(): void
+    {
+        $dioceseId = $this->insertDiocese('Only Deleted Parish Diocese');
+        $deletedParish = $this->insertParish($dioceseId, 'Only Deleted Default Parish');
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.only.deleted.admin');
+        $this->upsertProfile($adminId, 0, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.only.deleted.subject');
+        $this->upsertProfile($subject, 0, $dioceseId);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId, 'title' => 'Diocesan Only Office', 'active' => 1,
+        ]);
+        session()->start();
+
+        $response = $this->withSession(['default_parish_id' => $deletedParish])->get('leadership');
+
+        $response->assertOK();
+        $response->assertSee('Diocesan Only Office');
+    }
+
+    public function testUnfilteredLeadershipFallsBackWhenSelectedParishIsDeletedOutsideDiocese(): void
+    {
+        $ownDiocese = $this->insertDiocese('Stale Selection Own Diocese');
+        $foreignDiocese = $this->insertDiocese('Stale Selection Foreign Diocese');
+        $foreignParish = $this->insertParish($foreignDiocese, 'Stale Foreign Parish');
+        $this->db->table('parish')->where('id', $foreignParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.stale.selection.admin');
+        $this->upsertProfile($adminId, 0, $ownDiocese);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.stale.selection.subject');
+        $this->upsertProfile($subject, 0, $ownDiocese);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'diocese',
+            'diocese_id' => $ownDiocese, 'title' => 'Own Diocesan Office', 'active' => 1,
+        ]);
+        session()->start();
+
+        $response = $this->withSession(['selected_parish_id' => $foreignParish])->get('leadership');
+
+        $response->assertOK();
+        $response->assertSee('Own Diocesan Office');
+    }
+
+    public function testUnfilteredLeadershipRendersWhenParishAdminParishIsDeleted(): void
+    {
+        $dioceseId = $this->insertDiocese('Deleted Parishadmin Parish Diocese');
+        $deletedParish = $this->insertParish($dioceseId, 'Deleted Parishadmin Parish');
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.deleted.parishadmin.admin');
+        $this->upsertProfile($adminId, $deletedParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'parishadmin');
+        $subject = $this->insertUser('leadership.deleted.parishadmin.subject');
+        $this->upsertProfile($subject, $deletedParish, $dioceseId);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'parish',
+            'parish_id' => $deletedParish, 'title' => 'Deleted Parish Office', 'active' => 1,
+        ]);
+        session()->start();
+
+        $response = $this->get('leadership');
+
+        $response->assertOK();
+        $response->assertSee('Deleted Parish Office');
+    }
+
     public function testParishLeadershipFilterRejectsInvalidAndForeignParishes(): void
     {
         $ownDiocese = $this->insertDiocese('Filter Own Diocese');

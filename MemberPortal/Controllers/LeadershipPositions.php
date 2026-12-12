@@ -69,29 +69,43 @@ class LeadershipPositions extends BaseController
                             ->where('deleted_at IS NOT NULL', null, false)->get()->getRowArray()
                         : null;
                     if ($deletedDefault === null) {
-                        return $this->forbiddenResponse();
-                    }
-
-                    $selectedParish = $db->table('parish')->select('id, name, diocese_id')
-                        ->where('diocese_id', $dioceseId)->where('deleted_at', null)
-                        ->orderBy('id', 'ASC')->get()->getRowArray();
-                    if ($selectedParish === null) {
-                        // Diocesan fallback is only for unfiltered requests;
-                        // an explicit parish-scope request must not silently
-                        // return diocesan offices.
-                        if ($requestedScope !== null) {
+                        // Live-parish rejection applies only to explicit
+                        // filter values; an unfiltered request keeps the
+                        // fallback when the operational parish is stale.
+                        if ($requestedParishId !== null || $requestedScope !== null) {
                             return $this->forbiddenResponse();
                         }
-                        $scope = 'diocese';
+                        if ($this->isDioceseAdmin() && $dioceseId > 0) {
+                            $scope = 'diocese';
+                        }
                     } else {
-                        $parishId = (int) $selectedParish['id'];
+                        $selectedParish = $db->table('parish')->select('id, name, diocese_id')
+                            ->where('diocese_id', $dioceseId)->where('deleted_at', null)
+                            ->orderBy('id', 'ASC')->get()->getRowArray();
+                        if ($selectedParish === null) {
+                            // Diocesan fallback is only for unfiltered requests;
+                            // an explicit parish-scope request must not silently
+                            // return diocesan offices.
+                            if ($requestedScope !== null) {
+                                return $this->forbiddenResponse();
+                            }
+                            $scope = 'diocese';
+                        } else {
+                            $parishId = (int) $selectedParish['id'];
+                        }
                     }
                 }
             }
         }
-        if ($this->isDioceseAdmin() && ($dioceseId <= 0 || ($scope === 'parish'
-            && ! (new HierarchyService($db))->parishInDiocese($parishId, $dioceseId)))) {
-            return $this->forbiddenResponse();
+        $parishOutsideDiocese = $scope === 'parish' && $dioceseId > 0
+            && ! (new HierarchyService($db))->parishInDiocese($parishId, $dioceseId);
+        if ($this->isDioceseAdmin() && ($dioceseId <= 0 || $parishOutsideDiocese)) {
+            // Explicit parish filter values are rejected; an unfiltered
+            // request falls back when the operational parish is stale.
+            if ($dioceseId <= 0 || $requestedParishId !== null || $requestedScope !== null) {
+                return $this->forbiddenResponse();
+            }
+            $scope = 'diocese';
         }
         $deaneries = $dioceseId > 0 && $db->tableExists('deanery')
             ? (new HierarchyService($db))->deaneriesInDiocese($dioceseId) : [];
