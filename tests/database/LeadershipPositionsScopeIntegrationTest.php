@@ -135,12 +135,14 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         ]);
         session()->start();
         session()->remove('selected_parish_id');
+        session()->remove('default_parish_id');
 
         $response = $this->get('leadership');
 
         $response->assertOK();
         $response->assertSee('Active Default Office');
-        $response->assertSessionHas('selected_parish_id', $activeParish);
+        $response->assertSessionMissing('selected_parish_id');
+        $response->assertSessionHas('default_parish_id', $activeParish);
     }
 
     public function testDeletedWorkingParishUsesPageLocalFallback(): void
@@ -190,6 +192,20 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $response->assertOK();
         $response->assertSee('Diocesan Fallback Office');
         $response->assertSessionHas('selected_parish_id', $deletedParish);
+    }
+
+    public function testExplicitParishScopeWithDeletedWorkingParishAndNoFallbackIsForbidden(): void
+    {
+        $dioceseId = $this->insertDiocese('Explicit Scope Diocese');
+        $deletedParish = $this->insertParish($dioceseId, 'Explicit Scope Deleted Parish');
+        $this->db->table('parish')->where('id', $deletedParish)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $adminId = $this->insertUser('leadership.explicit.scope.admin');
+        $this->upsertProfile($adminId, 0, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        session()->start();
+
+        $this->withSession(['selected_parish_id' => $deletedParish])
+            ->get('leadership?scope=parish')->assertStatus(403);
     }
 
     public function testParishLeadershipFilterRejectsInvalidAndForeignParishes(): void

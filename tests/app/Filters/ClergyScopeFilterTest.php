@@ -151,9 +151,11 @@ final class ClergyScopeFilterTest extends CIUnitTestCase
         $this->row('diocese_admin_primary', ['user_id' => $user, 'diocese_id' => $diocese]);
         $this->loginWithPermission($user, 'pastoral.parish.manage');
         session()->remove('selected_parish_id');
+        session()->remove('default_parish_id');
 
         self::assertNull($this->runFilter('pastoral.parish.manage'));
-        self::assertSame($activeParish, (int) session('selected_parish_id'));
+        self::assertNull(session('selected_parish_id'));
+        self::assertSame($activeParish, (int) session('default_parish_id'));
     }
 
     public function testExpiredOrRevokedGrantDenies(): void

@@ -32,7 +32,8 @@ class LeadershipPositions extends BaseController
         $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
         $parishId = $operationalParishId;
         $dioceseId = $this->isDioceseAdmin() ? $this->assignedDioceseId() : 0;
-        $scope = trim((string) ($this->request->getGet('scope') ?? ($parishId > 0 ? 'parish' : 'diocese')));
+        $requestedScope = $this->request->getGet('scope');
+        $scope = trim((string) ($requestedScope ?? ($parishId > 0 ? 'parish' : 'diocese')));
         $page = max(1, (int) ($this->request->getGet('page') ?? 1));
         $perPage = (int) ($this->request->getGet('per_page') ?? 25);
         if ($perPage < 10 || $perPage > 100) {
@@ -75,6 +76,12 @@ class LeadershipPositions extends BaseController
                         ->where('diocese_id', $dioceseId)->where('deleted_at', null)
                         ->orderBy('id', 'ASC')->get()->getRowArray();
                     if ($selectedParish === null) {
+                        // Diocesan fallback is only for unfiltered requests;
+                        // an explicit parish-scope request must not silently
+                        // return diocesan offices.
+                        if ($requestedScope !== null) {
+                            return $this->forbiddenResponse();
+                        }
                         $scope = 'diocese';
                     } else {
                         $parishId = (int) $selectedParish['id'];
