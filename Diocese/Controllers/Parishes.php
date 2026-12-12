@@ -92,8 +92,8 @@ class Parishes extends BaseController
                 $paginated,
                 [
                     'parishes'           => $paginated['parish'] ?? [],
-                    'selectedParishId'   => (int) ($this->getOperationalparishId() ?? 0),
-                    'selectedparishId'   => (int) ($this->getOperationalparishId() ?? 0),
+                    'selectedParishId'   => (int) ($this->getDeliberateParishSelectionId() ?? 0),
+                    'selectedparishId'   => (int) ($this->getDeliberateParishSelectionId() ?? 0),
                     'isProvinceAdmin'    => true,
                     'isDiocesanAdmin'    => false,
                     'isSystemAdmin'      => false,
@@ -142,8 +142,8 @@ class Parishes extends BaseController
             $paginated,
             [
                 'parishes'           => $paginated['parish'] ?? [],
-                'selectedParishId'   => (int) ($this->getOperationalparishId() ?? 0),
-                'selectedparishId'   => (int) ($this->getOperationalparishId() ?? 0),
+                'selectedParishId'   => (int) ($this->getDeliberateParishSelectionId() ?? 0),
+                'selectedparishId'   => (int) ($this->getDeliberateParishSelectionId() ?? 0),
                 'isProvinceAdmin'    => false,
                 'isDiocesanAdmin'    => $isDiocesanAdmin,
                 'isSystemAdmin'      => $isSystemAdmin,
@@ -652,7 +652,7 @@ class Parishes extends BaseController
     protected function deleteParishRecord(int $parishId, bool $purgeNullableRefs): array
     {
         $parish = $this->parishModel->find($parishId);
-        $selectedparishId = (int) ($this->getOperationalparishId() ?? 0);
+        $selectedparishId = (int) ($this->getDeliberateParishSelectionId() ?? 0);
 
         if ($selectedparishId === $parishId) {
             return ['success' => false, 'status' => 409, 'message' => lang('Diocesan.parishDeleteCurrentSelectionBlocked')];

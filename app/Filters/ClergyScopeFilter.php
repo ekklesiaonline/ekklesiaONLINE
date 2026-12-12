@@ -149,16 +149,32 @@ class ClergyScopeFilter implements FilterInterface
             return 0;
         }
 
+        // Honor a previously inferred default before recomputing, mirroring
+        // BaseController::getOperationalParishId. The default lives in its
+        // own session key so it is never treated as a deliberate selection.
+        $storedDefaultParishId = (int) (session()->get('default_parish_id') ?? 0);
+        if ($storedDefaultParishId > 0) {
+            $storedDefault = model('ParishModel')->find($storedDefaultParishId);
+            if ($storedDefault !== null && (int) ($storedDefault['diocese_id'] ?? 0) === $dioceseId) {
+                return $storedDefaultParishId;
+            }
+
+            session()->remove('default_parish_id');
+        }
+
         try {
             $fallback = db_connect()->table('parish')
                 ->select('id')
                 ->where('diocese_id', $dioceseId)
+                ->where('deleted_at', null)
                 ->orderBy('id', 'ASC')
                 ->get()
                 ->getRowArray();
             $parishId = (int) ($fallback['id'] ?? 0);
             if ($parishId > 0) {
-                session()->set('selected_parish_id', $parishId);
+                session()->set('default_parish_id', $parishId);
+            } else {
+                session()->remove('default_parish_id');
             }
 
             return $parishId;

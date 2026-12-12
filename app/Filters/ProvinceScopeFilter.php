@@ -43,6 +43,11 @@ class ProvinceScopeFilter implements FilterInterface
             session()->remove('selected_parish_id');
         }
 
+        $defaultParishId = (int) (session()->get('default_parish_id') ?? 0);
+        if ($defaultParishId > 0 && !$this->parishBelongsToProvince($defaultParishId, $provinceId)) {
+            session()->remove('default_parish_id');
+        }
+
         $selectedDioceseId = (int) (session()->get('province_selected_diocese_id') ?? 0);
         if ($selectedDioceseId > 0 && !$this->dioceseBelongsToProvince($selectedDioceseId, $provinceId)) {
             session()->remove('province_selected_diocese_id');

@@ -29,9 +29,11 @@ class LeadershipPositions extends BaseController
             return $redirect;
         }
 
-        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        $parishId = $operationalParishId;
         $dioceseId = $this->isDioceseAdmin() ? $this->assignedDioceseId() : 0;
-        $scope = trim((string) ($this->request->getGet('scope') ?? ($parishId > 0 ? 'parish' : 'diocese')));
+        $requestedScope = $this->request->getGet('scope');
+        $scope = trim((string) ($requestedScope ?? ($parishId > 0 ? 'parish' : 'diocese')));
         $page = max(1, (int) ($this->request->getGet('page') ?? 1));
         $perPage = (int) ($this->request->getGet('per_page') ?? 25);
         if ($perPage < 10 || $perPage > 100) {
@@ -45,9 +47,65 @@ class LeadershipPositions extends BaseController
         }
 
         $db = db_connect();
-        if ($this->isDioceseAdmin() && ($dioceseId <= 0 || ($scope === 'parish'
-            && ! (new HierarchyService($db))->parishInDiocese($parishId, $dioceseId)))) {
-            return $this->forbiddenResponse();
+        $selectedParish = null;
+        if ($scope === 'parish') {
+            $requestedParishId = $this->request->getGet('parish_id');
+            if ($requestedParishId !== null) {
+                $validatedParishId = is_string($requestedParishId)
+                    ? filter_var($requestedParishId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+                    : false;
+                if ($validatedParishId === false || (! $this->isDioceseAdmin() && $validatedParishId !== $parishId)) {
+                    return $this->forbiddenResponse();
+                }
+                $parishId = $validatedParishId;
+            }
+            if ($parishId > 0) {
+                $selectedParish = $db->table('parish')->select('id, name, diocese_id')
+                    ->where('id', $parishId)->where('deleted_at', null)->get()->getRowArray();
+                if ($selectedParish === null) {
+                    $deletedDefault = $requestedParishId === null && $this->isDioceseAdmin() && $dioceseId > 0
+                        ? $db->table('parish')->select('id')
+                            ->where('id', $parishId)->where('diocese_id', $dioceseId)
+                            ->where('deleted_at IS NOT NULL', null, false)->get()->getRowArray()
+                        : null;
+                    if ($deletedDefault === null) {
+                        // Live-parish rejection applies only to explicit
+                        // filter values; an unfiltered request keeps the
+                        // fallback when the operational parish is stale.
+                        if ($requestedParishId !== null || $requestedScope !== null) {
+                            return $this->forbiddenResponse();
+                        }
+                        if ($this->isDioceseAdmin() && $dioceseId > 0) {
+                            $scope = 'diocese';
+                        }
+                    } else {
+                        $selectedParish = $db->table('parish')->select('id, name, diocese_id')
+                            ->where('diocese_id', $dioceseId)->where('deleted_at', null)
+                            ->orderBy('id', 'ASC')->get()->getRowArray();
+                        if ($selectedParish === null) {
+                            // Diocesan fallback is only for unfiltered requests;
+                            // an explicit parish-scope request must not silently
+                            // return diocesan offices.
+                            if ($requestedScope !== null) {
+                                return $this->forbiddenResponse();
+                            }
+                            $scope = 'diocese';
+                        } else {
+                            $parishId = (int) $selectedParish['id'];
+                        }
+                    }
+                }
+            }
+        }
+        $parishOutsideDiocese = $scope === 'parish' && $dioceseId > 0
+            && ! (new HierarchyService($db))->parishInDiocese($parishId, $dioceseId);
+        if ($this->isDioceseAdmin() && ($dioceseId <= 0 || $parishOutsideDiocese)) {
+            // Explicit parish filter values are rejected; an unfiltered
+            // request falls back when the operational parish is stale.
+            if ($dioceseId <= 0 || $requestedParishId !== null || $requestedScope !== null) {
+                return $this->forbiddenResponse();
+            }
+            $scope = 'diocese';
         }
         $deaneries = $dioceseId > 0 && $db->tableExists('deanery')
             ? (new HierarchyService($db))->deaneriesInDiocese($dioceseId) : [];
@@ -65,9 +123,11 @@ class LeadershipPositions extends BaseController
             return view('MemberPortal\\Views\\Leadership/index', array_merge($this->getCommonViewData('Leadership Positions'), [
                 'positions' => [],
                 'selected_scope' => $scope,
+                'selected_parish_id' => $scope === 'parish' ? $parishId : null,
+                'selected_parish_name' => $selectedParish['name'] ?? null,
                 'deaneries' => $deaneries,
                 'parishes' => $parishes,
-                'operational_parish_id' => $parishId,
+                'operational_parish_id' => $operationalParishId,
                 'is_diocese_admin' => $this->isDioceseAdmin(),
                 'profile_data' => $this->getProfile(),
                 'page' => 1,
@@ -126,9 +186,11 @@ class LeadershipPositions extends BaseController
         return view('MemberPortal\Views\Leadership/index', array_merge($this->getCommonViewData('Leadership Positions'), [
             'positions' => $positions,
             'selected_scope' => $scope,
+            'selected_parish_id' => $scope === 'parish' ? $parishId : null,
+            'selected_parish_name' => $selectedParish['name'] ?? null,
             'deaneries' => $deaneries,
             'parishes' => $parishes,
-            'operational_parish_id' => $parishId,
+            'operational_parish_id' => $operationalParishId,
             'is_diocese_admin' => $this->isDioceseAdmin(),
             'profile_data' => $this->getProfile(),
             'page' => $page,

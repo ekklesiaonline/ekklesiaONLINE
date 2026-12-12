@@ -55,6 +55,11 @@ class DioceseScopeFilter implements FilterInterface
             session()->remove('selected_parish_id');
         }
 
+        $defaultParishId = (int) (session()->get('default_parish_id') ?? 0);
+        if ($defaultParishId > 0 && !$this->parishBelongsToDiocese($defaultParishId, $dioceseId)) {
+            session()->remove('default_parish_id');
+        }
+
         // Validate explicit query/body scope selectors
         $parishIdRaw = $incoming->getGet('parish_id');
         if ($parishIdRaw === null) {
@@ -110,6 +115,14 @@ class DioceseScopeFilter implements FilterInterface
             $parish = model('ParishModel')->find($parishId);
             if (!empty($parish['diocese_id'])) {
                 return (int) $parish['diocese_id'];
+            }
+        }
+
+        $defaultParishId = (int) (session()->get('default_parish_id') ?? 0);
+        if ($defaultParishId > 0) {
+            $defaultParish = model('ParishModel')->find($defaultParishId);
+            if (!empty($defaultParish['diocese_id'])) {
+                return (int) $defaultParish['diocese_id'];
             }
         }
 

@@ -463,21 +463,46 @@ abstract class BaseController extends Controller
                 }
 
                 if ($dioceseId > 0) {
+                    // The inferred diocesan default lives in its own session
+                    // key so directory controls and deletion guards never
+                    // mistake it for a parish the admin deliberately chose.
+                    $storedDefaultParishId = (int) (session()->get('default_parish_id') ?? 0);
+                    if ($storedDefaultParishId > 0) {
+                        $storedDefault = db_connect()->table('parish')
+                            ->select('id')
+                            ->where('id', $storedDefaultParishId)
+                            ->where('diocese_id', $dioceseId)
+                            ->where('deleted_at', null)
+                            ->get()
+                            ->getRowArray();
+
+                        if ($storedDefault !== null) {
+                            $this->operationalParishResolved = true;
+                            return $this->operationalParishId = $storedDefaultParishId;
+                        }
+
+                        session()->remove('default_parish_id');
+                    }
+
                     $fallbackParish = db_connect()->table('parish')
                         ->select('id')
                         ->where('diocese_id', $dioceseId)
+                        ->where('deleted_at', null)
                         ->orderBy('id', 'ASC')
                         ->get()
                         ->getRowArray();
 
                     $fallbackparishId = (int) ($fallbackParish['id'] ?? 0);
                     if ($fallbackparishId > 0) {
-                        $this->parishId = $fallbackparishId;
-                        session()->set('selected_parish_id', $fallbackparishId);
+                        session()->set('default_parish_id', $fallbackparishId);
 
                         $this->operationalParishResolved = true;
                         return $this->operationalParishId = $fallbackparishId;
                     }
+
+                    session()->remove('default_parish_id');
+                } else {
+                    session()->remove('default_parish_id');
                 }
             }
 
@@ -503,6 +528,26 @@ abstract class BaseController extends Controller
 
         $this->operationalParishResolved = true;
         return $this->operationalParishId = $homeParishId;
+    }
+
+    /**
+     * Parish the user deliberately selected or is affiliated with.
+     *
+     * Unlike getOperationalParishId(), this excludes the inferred diocesan
+     * default (session default_parish_id), so directory controls and
+     * deletion guards only protect a working parish the user actually
+     * chose or belongs to.
+     */
+    protected function getDeliberateParishSelectionId(): ?int
+    {
+        if ($this->isProvinceAdmin() || $this->isDioceseAdmin()) {
+            $selectedParishId = (int) (session()->get('selected_parish_id') ?? 0);
+            if ($selectedParishId > 0) {
+                return $selectedParishId;
+            }
+        }
+
+        return $this->getHomeparishId();
     }
 
     /**
