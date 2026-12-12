@@ -46,6 +46,8 @@ return [
     'positionsTitle' => 'Cargos de liderazgo',
     'records' => 'registros',
     'noPositionsForScope' => 'No se encontraron cargos de liderazgo para este alcance.',
+    'noPositionsForParish' => 'No se encontraron cargos de liderazgo para la parroquia "{0}".',
+    'parishContextAuto' => 'Parroquia del contexto actual',
     'period' => 'Periodo',
     'to' => 'a',
     'present' => 'Actual',

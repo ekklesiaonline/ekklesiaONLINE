@@ -49,6 +49,8 @@ return [
     'positionsTitle' => 'Leadership Positions',
     'records' => 'records',
     'noPositionsForScope' => 'No leadership positions found for this scope.',
+    'noPositionsForParish' => 'No leadership positions found for parish "{0}".',
+    'parishContextAuto' => 'Current parish context',
     'period' => 'Period',
     'to' => 'to',
     'present' => 'Present',
