@@ -4,7 +4,7 @@
       "content": "ekklesiaONLINE is a multiparish management system for Episcopal provinces, dioceses, parish networks, clergy, vestry officers, finance officers, ministry coordinators, and members. It combines membership and canonical identity, visitor follow-up, worship and attendance, finance, events, volunteers, governance, clergy review/transfers, scoped email, and operational auditing."
     },
     {
-      "content": "Generation requirements for every page: verify claims against the current checkout before writing; do not copy stale counts or filenames from memory; end each page with a \"Sources:\" footer citing real file:line references; use Mermaid only with double-quoted node/state/participant labels and no color directives; do not add emojis or icons; explicitly mark commented-out, disabled, schema-drifted, deprecated, or compatibility-only behavior."
+      "content": "Generation requirements for every page: verify claims against the current checkout before writing; do not copy stale counts or filenames from memory; end each page with a \"Sources:\" footer citing real file:line references; use Mermaid only with double-quoted node/state/participant labels; never emit Mermaid classDef, style, fill, stroke, or hexadecimal color directives; do not add emojis or icons; explicitly mark commented-out, disabled, schema-drifted, deprecated, or compatibility-only behavior."
     },
     {
       "content": "Important version nuance as of this regeneration: composer.json constrains PHP ^8.5, codeigniter4/framework ^4.7, and codeigniter4/shield ^1.4 (composer.json:12-18); composer.lock currently installs framework v4.7.7 and Shield v1.5.0. AGENTS.md:5 still describes Shield 1.4+ as v1.4.1, so distinguish declared constraints, locked packages, and that historical note rather than repeating v1.4.1 as the current locked version."
@@ -16,7 +16,7 @@
       "purpose": "Rapid system orientation that must include the verified stack, System→Province→Diocese→Parish→Personal hierarchy, and three Mermaid diagrams: HTTP request lifecycle through app/Config/Routes.php/filters/controller/service/scoped model, users/person/user_person/profile/parish_affiliation identity chain, and the eight-module PSR-4 map including app/Controllers/System* ownership.",
       "page_notes": [
         {
-          "content": "Use `.devin/wiki-sources/overview-required-facts.md` as the authoritative checklist and reproduce its three diagrams. The relevant-source header must cite `composer.json`, `composer.lock`, `AGENTS.md`, `app/Config/Routes.php`, `app/Controllers/BaseController.php`, `app/Database/canonical_schema_tables.sql`, and `phpunit.xml.dist`, not only clergy-review files. End with a `Sources:` footer. No emojis or color directives."
+          "content": "Use `.devin/wiki-sources/overview.md` as the authoritative checklist and reproduce its three diagrams. Mandatory request-lifecycle nodes: \"HTTP request\", \"app/Config/Routes.php\", \"Scoped Shield shadow routes and legacy redirects\", \"Module Config/Routes.php files\", \"Global and route filters\", \"session and permission:* filters\", \"loginRateLimit and apiRateLimit filters\", \"RegistrationGateFilter\", \"ForcePasswordResetFilter\", \"DeviceVerificationFilter\", \"Controller\", \"Domain service\", \"Scoped model query\", and \"Database\". The module map must list exactly the eight composer PSR-4 modules Province, Diocese, Clergy, Parish, Worship, Finance, Volunteer, MemberPortal plus app/Controllers/System*; do not invent Me, Public, Auth, or Api top-level modules. Name SystemDashboard, SystemOverview, SystemMissionOutcomes, SystemProvinces, SystemDioceses, SystemAdminUsers, SystemPrimary, SystemSettings, SystemAudit, SystemEmailSettingsController, SystemEvents, SystemEventCalendars, SystemFollowupWorkflow, SystemChartOfAccounts, SystemDiocesanOrdinaries, and SystemAdminService. The relevant-source header must cite composer.json, composer.lock, AGENTS.md, app/Config/Routes.php, app/Controllers/BaseController.php, app/Database/canonical_schema_tables.sql, and phpunit.xml.dist. End with a `Sources:` footer. No emojis or color directives. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ]
     },
@@ -25,7 +25,7 @@
       "purpose": "Composer/PHP setup, environment configuration, spark usage, PHPUnit/PHPStan invocation, seeding/readiness checks, and repository workflow conventions for new contributors.",
       "page_notes": [
         {
-          "content": "Ground setup instructions in composer.json:12-24, composer.json:58-72, AGENTS.md:15-31, README.md, docs/HOSTGATOR_DEPLOY.md, and docs/MIGRATIONS_AND_SEEDERS.md. State explicitly that tests run with `vendor/bin/phpunit --no-coverage`, not `php spark test`."
+          "content": "Ground setup instructions in composer.json:12-24, composer.json:58-72, AGENTS.md:15-31, README.md, docs/HOSTGATOR_DEPLOY.md, and docs/MIGRATIONS_AND_SEEDERS.md. State explicitly that tests run with `vendor/bin/phpunit --no-coverage`, not `php spark test`. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
@@ -35,7 +35,7 @@
       "purpose": "PSR-4 module namespaces, app-level compatibility routes, module route loading, controller ownership boundaries, layouts, and deprecated route shims.",
       "page_notes": [
         {
-          "content": "Use composer.json:26-38, app/Config/Routes.php:87-115, each module `Config/Routes.php`, docs/MODULARIZATION_CUTOVER_EXECUTION_PLAN.md, docs/MEMBERPORTAL_CUTOVER_CHECKLIST.md, and docs/FINAL_REPOSITORY_CONTROLLER_OWNERSHIP_SCAN.md. Distinguish owning module routes from legacy redirects/shims."
+          "content": "Use composer.json:26-38, app/Config/Routes.php:87-115, each module `Config/Routes.php`, docs/MODULARIZATION_CUTOVER_EXECUTION_PLAN.md, docs/MEMBERPORTAL_CUTOVER_CHECKLIST.md, and docs/FINAL_REPOSITORY_CONTROLLER_OWNERSHIP_SCAN.md. Distinguish owning module routes from legacy redirects/shims. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
@@ -45,27 +45,37 @@
       "purpose": "Index and completeness contract for the full app/Services catalog: 97 service classes grouped across the child domain inventory pages, with each service receiving exactly one line naming responsibility and primary consumers.",
       "page_notes": [
         {
-          "content": "Treat this as the index page. State that the complete catalog is split across child pages because 97 service files exceed a single low-effort page context. Link every child page, state the domain counts, and do not imply the parent page alone contains the full inventory. End with a `Sources:` footer."
+          "content": "Treat this as the index page. State that the complete catalog is split across child pages because 97 service files exceed a single low-effort page context. Link every child page, state the domain counts, and do not imply the parent page alone contains the full inventory. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
     },
     {
-      "title": "Identity, People and Membership Services",
-      "purpose": "Complete one-line inventory for the 30 services in the identity, people, and membership domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-identity-people-membership.md`.",
+      "title": "Identity Accounts, Access and Registration Services",
+      "purpose": "Complete one-line inventory for 11 account creation, administrator, portal-access, registration, profile lookup, and system-admin user services from `.devin/wiki-sources/service-inventory-identity-accounts-registration.md`.",
+      "parent": "Service Layer Inventory",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-identity-people-membership.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-identity-accounts-registration.md` first and transcribe every one of the 11 service rows before adding prose. Do not omit RegistrationParishLookupService or SystemAdminUserService. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
-      ],
-      "parent": "Service Layer Inventory"
+      ]
+    },
+    {
+      "title": "People, Membership and Sacrament Services",
+      "purpose": "Complete one-line inventory for 19 canonical-person, family, membership-status, affiliation, pathway, merge, note, onboarding, and sacrament services from `.devin/wiki-sources/service-inventory-people-membership-sacraments.md`.",
+      "parent": "Service Layer Inventory",
+      "page_notes": [
+        {
+          "content": "Read `.devin/wiki-sources/service-inventory-people-membership-sacraments.md` first and transcribe every one of the 19 service rows before adding prose. Do not omit SacramentalRecordService. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
     },
     {
       "title": "Finance and Accounting Services",
       "purpose": "Complete one-line inventory for the 13 services in the finance and accounting domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-finance-accounting.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-finance-accounting.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-finance-accounting.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -75,7 +85,7 @@
       "purpose": "Complete one-line inventory for the 11 services in the clergy and governance domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-clergy-governance.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-clergy-governance.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-clergy-governance.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -85,7 +95,7 @@
       "purpose": "Complete one-line inventory for the 8 services in the follow-up and visitors domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-followup-visitors.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-followup-visitors.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-followup-visitors.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -95,7 +105,7 @@
       "purpose": "Complete one-line inventory for the 6 services in the email and messaging domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-email-messaging.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-email-messaging.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-email-messaging.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -105,7 +115,7 @@
       "purpose": "Complete one-line inventory for the 6 services in the dashboards and hierarchy reads domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-dashboards-hierarchy-reads.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-dashboards-hierarchy-reads.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-dashboards-hierarchy-reads.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -115,7 +125,7 @@
       "purpose": "Complete one-line inventory for the 8 services in the security, audit, and observability domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-security-audit-observability.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-security-audit-observability.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-security-audit-observability.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -125,7 +135,7 @@
       "purpose": "Complete one-line inventory for the 6 services in the worship, events, and groups domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-worship-events-groups.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-worship-events-groups.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-worship-events-groups.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
@@ -135,574 +145,17 @@
       "purpose": "Complete one-line inventory for the 9 services in the parish operations and configuration domain, each with responsibility and primary consumers from `.devin/wiki-sources/service-inventory-parish-operations-configuration.md`.",
       "page_notes": [
         {
-          "content": "Read `.devin/wiki-sources/service-inventory-parish-operations-configuration.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer."
+          "content": "Read `.devin/wiki-sources/service-inventory-parish-operations-configuration.md` first and transcribe every service row before adding prose. Do not invent “implied” services, omit services without controllers, or collapse rows. Verify key claims against the named `app/Services` files where feasible. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Service Layer Inventory"
-    },
-    {
-      "title": "Authorization, Scoping and Identity",
-      "purpose": "Shield authentication, hierarchical authorization, scoped data access, canonical person identity, and audit boundaries across system, province, diocese, parish, and personal tiers.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Dashboard Scope Resolution and Role Policy",
-      "purpose": "BaseController dashboard-scope resolution, operational versus home parish behavior, elevated-admin restrictions, sidebar visibility, and role-to-menu permission policy.",
-      "page_notes": [
-        {
-          "content": "Anchor in app/Controllers/BaseController.php:1026-1216, app/Config/AuthGroups.php, docs/ROLE_MENU_PERMISSION_POLICY.md, and .devin/rules/hierarchy-authz.md. Explain first-match-wins highest-tier landing and the special operational parish fallback without treating deanery as an administrative tier."
-        }
-      ],
-      "parent": "Authorization, Scoping and Identity"
-    },
-    {
-      "title": "Authentication, Registration and Session Security",
-      "purpose": "Exact Shield route-shadowing, scoped registration, activation, profile completion, pending-review approval, device verification, and resolveDashboardScope landing flow, including the required sequence diagram and public connect-card/health-route behavior.",
-      "page_notes": [
-        {
-          "content": "Use `.devin/wiki-sources/auth-routing-registration.md` as the authoritative checklist and reproduce its sequence diagram. Explicitly document ScopedMagicLinkController shadow routes, Shield register exclusion, RegisterController replacement routes, forgot/reset aliases, churches/parishes legacy redirects, public /health versus permission-gated /health/ready, and public connect/:token. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Authorization, Scoping and Identity"
-    },
-    {
-      "title": "Canonical Identity Chain and Data Integrity",
-      "purpose": "Canonical users/person/user_person/profile/parish_affiliation relationships, synchronization and cleanup services, lifecycle invariants, and diagnostic/remediation commands.",
-      "page_notes": [
-        {
-          "content": "Verify table names and keys in app/Database/canonical_schema_tables.sql and current models. Cover PersonProfileSyncService, PersonProvisioningService, PersonCleanupService, MemberAffiliationService, person:diagnose, person:link-profiles, and people:audit-affiliation-drift. State that parish_affiliation.membership_status is canonical and is_member is generated."
-        }
-      ],
-      "parent": "Authorization, Scoping and Identity"
-    },
-    {
-      "title": "Audit Logging",
-      "purpose": "Audit event write/read paths, scope-aware audit queries, redaction rules, finance audit payload contracts, and administrative audit viewers.",
-      "page_notes": [
-        {
-          "content": "Use AuditService, AuditLogQueryService, app/Controllers/SystemAudit.php, MemberPortal/Controllers/AuditLogs.php, and .devin/skills/audit-logging/SKILL.md. Distinguish audit logs from MonitoringService structured operational logs."
-        }
-      ],
-      "parent": "Authorization, Scoping and Identity"
-    },
-    {
-      "title": "Finance and Accounting",
-      "purpose": "Parish-scoped finance subsystem covering funds, donations, pledges, expenses, budgets, banking, double-entry ledger synchronization, periods, reports, and statements.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Donations, Funds and Pledges",
-      "purpose": "Donation validation and writes, fund usability and lifecycle guards, finance readiness, annual pledges, pledge fulfillment, receipts, and giving statements.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Finance and Accounting"
-    },
-    {
-      "title": "Expenses, Budgets and Banking",
-      "purpose": "Expense entry and receipt uploads, parish budgets, bank accounts, statement parsing/import, reconciliation, and parish financial write boundaries.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Finance and Accounting"
-    },
-    {
-      "title": "General Ledger, Chart of Accounts and Accounting Periods",
-      "purpose": "Hierarchical chart of accounts, journal-entry synchronization, double-entry invariants, accounting period generation/closure/reopening, and audit commands.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Finance and Accounting"
-    },
-    {
-      "title": "Financial Reports and Parochial Report",
-      "purpose": "Finance report aggregation and exports plus Episcopal parochial-report data assembly, approval signatures, snapshots, and review workflow.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Finance and Accounting"
-    },
-    {
-      "title": "Hierarchy Administration and Dashboards",
-      "purpose": "System, province, diocese, parish, and personal administrative dashboards with scoped management, metrics, exports, and operational context switching.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Province and Diocese Dashboards",
-      "purpose": "Province/diocese dashboard data services, attendance and membership metrics, parish health summaries, staff directories, exports, and scoped rollup caveats.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Hierarchy Administration and Dashboards"
-    },
-    {
-      "title": "Parish Administration and Staff",
-      "purpose": "Parish dashboard and administration, parish list CRUD/deletion impact, deaneries, staff roles, primary-admin rules, and parish settings.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Hierarchy Administration and Dashboards"
-    },
-    {
-      "title": "System Administration",
-      "purpose": "System dashboard and overview plus system-managed provinces, dioceses, admins, settings, audit, events, email, and diocesan ordinary installation screens.",
-      "page_notes": [
-        {
-          "content": "List the 15 System* controller classes under app/Controllers and clarify that SystemAdminService.php is a trait. Useful files include app/Controllers/SystemDashboard.php, SystemOverview.php, SystemAdminUsers.php, SystemSettings.php, SystemAudit.php, SystemDiocesanOrdinaries.php, and app/Config/Routes.php:119-180."
-        }
-      ],
-      "parent": "Hierarchy Administration and Dashboards"
-    },
-    {
-      "title": "Clergy and Canonical Governance",
-      "purpose": "Clergy identity, ordination verification, canonical standing, ecclesiastical authority, offices/delegation, deanery scope, standing committees, and governance separation.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Clergy Accounts and Review Workflows",
-      "purpose": "Diocesan clergy roster, invitations, candidate/work queues, ordination verification, canonical-standing review, office approval, and clergy account lifecycle.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Clergy and Canonical Governance"
-    },
-    {
-      "title": "Ordinaries, Delegation and Clergy Authorization",
-      "purpose": "Ordinary installation/bootstrap, delegated review/signing, clergy authorization service, grant reconciliation, deanery authorization, and four-axis authority separation.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Clergy and Canonical Governance"
-    },
-    {
-      "title": "Leadership Positions and Vestry Governance",
-      "purpose": "Leadership-position eligibility and persistence, scoped office management, office evidence, vestry meetings/motions/votes, and member portal leadership UI.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Clergy and Canonical Governance"
-    },
-    {
-      "title": "People, Membership and Visitor Lifecycle",
-      "purpose": "Canonical people directory, membership status lifecycle, parish affiliation invariants, families, visitor intake/conversion, follow-up, sacraments, and member portal.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "People Directory and Member Management",
-      "purpose": "People directory/detail pages, member tags, portal access, non-portal people, exports, families, notes, merge entry points, and parish-scoped member management.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "People, Membership and Visitor Lifecycle"
-    },
-    {
-      "title": "Membership Status and Affiliation Invariants",
-      "purpose": "parish_affiliation.membership_status lifecycle, generated is_member semantics, pathway transitions, drift audits, write scoping, and person-count rules.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "People, Membership and Visitor Lifecycle"
-    },
-    {
-      "title": "Visitors, Conversion and Follow-up Workflow",
-      "purpose": "Visitor directory and lifecycle, digital-card/import intake, conversion/reversion, follow-up sequences/templates/dispatch, call tasks, and cron processing.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "People, Membership and Visitor Lifecycle"
-    },
-    {
-      "title": "Sacraments, Standing and Member Portal",
-      "purpose": "Sacramental records and derived flags, member standing summaries, personal dashboard, household/family data, pledges, profile, and member session-security endpoints.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "People, Membership and Visitor Lifecycle"
-    },
-    {
-      "title": "Worship, Events and Volunteers",
-      "purpose": "Worship planning, services and attendance, liturgical calendar, event calendars/registrations/visibility, small groups, and volunteer scheduling.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Services, Attendance and Worship Planning",
-      "purpose": "Worship service records, service-order planning, songs/repertoire, attendance check-in/metrics, Sunday attendance reporting, and liturgical calendar data.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Worship, Events and Volunteers"
-    },
-    {
-      "title": "Events and Calendars",
-      "purpose": "System/province/diocese/parish/member event visibility, event calendars, registrations, scheduling, publishing, covers/assets, and audience rules.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Worship, Events and Volunteers"
-    },
-    {
-      "title": "Volunteer Module",
-      "purpose": "Volunteer dashboard, opportunities, team assignments, schedules, confirmation lifecycle, and reminder command processing.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Worship, Events and Volunteers"
-    },
-    {
-      "title": "Inter-Diocese Clergy Transfer Workflow",
-      "purpose": "Letters Dimissory transfer workflow for priests/deacons across dioceses, including canonical authority, eligibility, state transitions, notices, documents, and expiry.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Transfer State Machine and Eligibility",
-      "purpose": "Canonical transfer statuses, transitions, eligibility gates, completion cascade, certificate issuance, vacant-see collegial authority, and expiry semantics.",
-      "page_notes": [
-        {
-          "content": "Verify every statement against Diocese/Config/Routes.php:30-67, app/Services/ClergyTransferService.php:20-23 and state-transition methods, app/Services/ClergyTransferNotificationService.php, app/Commands/ExpireClergyTransfers.php, and docs/CLERGY_TRANSFER_WORKFLOW.md.\n\nImportant fidelity correction: the persisted statuses are `requested`, `issued`, `on_hold`, `accepted`, `refused`, `declined`, `withdrawn`, and `void`; there is no literal `completed` or `expired` status. Explain the conceptual mapping instead: `accepted` is canonical completion, while `void` is the expiry outcome for unpresented letters. The open statuses are `requested`, `issued`, and `on_hold` per ClergyTransferModel/docs.\n\nInclude this exact state diagram:\n```mermaid\nstateDiagram-v2\n    state \"requested\" as requested\n    state \"issued\" as issued\n    state \"on_hold\" as on_hold\n    state \"accepted\" as accepted\n    state \"refused\" as refused\n    state \"declined\" as declined\n    state \"withdrawn\" as withdrawn\n    state \"void\" as void\n\n    [*] --> requested : \"initiated by cleric or diocesan intake\"\n    requested --> issued : \"ordinary signature or standing-committee issue majority\"\n    requested --> refused : \"sending authority refusal\"\n    requested --> withdrawn : \"cleric withdrawal\"\n    issued --> on_hold : \"canon III.9.4.d hold\"\n    on_hold --> issued : \"resume after exculpation\"\n    issued --> accepted : \"receiving authority acceptance and completion cascade\"\n    issued --> declined : \"receiving authority decline\"\n    on_hold --> declined : \"receiving authority decline\"\n    issued --> withdrawn : \"cleric withdrawal\"\n    on_hold --> withdrawn : \"cleric withdrawal\"\n    issued --> void : \"clergy:expire-transfers after unpresented valid_until\"\n    accepted --> [*] : \"canonical residence transferred; certificate may be issued afterward\"\n    refused --> [*]\n    declined --> [*]\n    withdrawn --> [*]\n    void --> [*]\n```\n\nDocument eligibility gates: verified priest/deacon order, single canonical residence or retired/licensed fallback, active linked portal account where applicable, no active suspension/inhibition, no episcopal order/office, no elevated admin group, no concurrent open transfer, sending/receiving authority separation, required pension/letters/good-standing evidence, receipt before valid_until, prior-refusal clearance, and Standing Committee majority rules in a vacant see. Clearly separate direct signature permission `clergy.transfer.sign`, processing permission `clergy.transfer.process`, and committee attestation."
-        }
-      ],
-      "parent": "Inter-Diocese Clergy Transfer Workflow"
-    },
-    {
-      "title": "Transfer UI, Documents and Notifications",
-      "purpose": "Member and diocesan transfer screens, route/filter segregation, printable letters/certificates, delivery/intake tracking, recipient resolution, confidential holds, and canonical notification emails.",
-      "page_notes": [
-        {
-          "content": "Use Diocese/Config/Routes.php:30-67, Diocese/Controllers/ClergyTransfers.php, MemberPortal/Controllers/ClergyTransfer.php, app/Services/ClergyTransferNotificationService.php, and docs/CLERGY_TRANSFER_WORKFLOW.md:80-95. Cover legacy `/diocese/clergy-review/transfers/*` aliases and the elevated-admin exclusion."
-        }
-      ],
-      "parent": "Inter-Diocese Clergy Transfer Workflow"
-    },
-    {
-      "title": "Security Hardening and Data Protection",
-      "purpose": "Defense-in-depth across encryption at rest, blind indexes, key rotation, CSP, secure headers, filters, rate limiting, session/device controls, monitoring, auditing, health checks, and deployment posture.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Encryption at Rest, Blind Indexes and Key Rotation",
-      "purpose": "Encrypted-field envelope format, key configuration, exact-match blind indexes, rotation/rehash tooling, failure alerts, release gates, and operational drill evidence.",
-      "page_notes": [
-        {
-          "content": "Verify against app/Libraries/DataEncryption.php:7-132, app/Config/Encryption.php:24-108, app/Commands/EncryptionAudit.php, EncryptionBenchmark.php, EncryptionFieldCheck.php, EncryptionRehashIndexes.php, EncryptionRotate.php, docs/ENCRYPTION_AT_REST_RELEASE_GATE.md, docs/ENCRYPTION_KEY_ROTATION_SOP.md, docs/ENCRYPTION_DECRYPT_FAILURE_ALERTING.md, docs/ENCRYPTION_PERF_REPORT.md, and docs/CONTENT_SECURITY_POLICY.md.\n\nInclude this exact encryption/blind-index/rotation diagram:\n```mermaid\nflowchart TD\n    PT[\"plaintext contact or secret value\"] --> ENC[\"DataEncryption::encrypt()\"]\n    ENC --> ENV1[\"encryption.key current key\"]\n    ENV1 --> AES[\"CI4 OpenSSL AES-256-CTR with SHA512 authentication\"]\n    AES --> DB1[\"database ciphertext enc:v1: plus base64 envelope\"]\n    PT --> NORM[\"normalize email lowercase or phone digits\"]\n    NORM --> HMAC[\"HMAC-SHA256 blind index\"]\n    ENV2[\"encryption.blindIndexKey\"] --> HMAC\n    HMAC --> DB2[\"phone_hash or email_hash exact-match column\"]\n    DB1 --> DEC[\"DataEncryption::decrypt()\"]\n    PREV[\"encryption.previousKeys fallback\"] --> DEC\n    DEC --> OUT[\"plaintext for authorized read paths or null on failure\"]\n    ROT[\"encryption:rotate --dry-run or apply\"] --> DB1\n    REHASH[\"encryption:rehash-indexes --dry-run or table list\"] --> DB2\n    DEC --> MON[\"encryption.decrypt_failure MONITOR event\"]\n    MON --> AUDIT[\"encryption:audit --email scheduled digest\"]\n```\n\nKey facts to preserve: ciphertexts use the `enc:v1:` prefix and base64 envelope; CI4 OpenSSL is configured as AES-256-CTR with SHA512 digest and rawData; decryption fails closed to null and emits `encryption.decrypt_failure`; `encryption.previousKeys` supports version-aware decryption during rotation; blind indexes are HMAC-SHA256 keyed by `encryption.blindIndexKey` with encryption.key fallback and support exact-match search only; rotating blindIndexKey requires rehashing because there is no previous-key fallback; `encryption:rotate`, `encryption:rehash-indexes`, `encryption:field-check`, `encryption:benchmark`, and `encryption:audit` are operator tooling. Distinguish canonical release-gate docs from dated drill/incident/performance reports."
-        }
-      ],
-      "parent": "Security Hardening and Data Protection"
-    },
-    {
-      "title": "Rate Limiting, Throttling and Edge Protection",
-      "purpose": "Login/API throttles, CSRF and token rotation, honeypot, secure headers, CSP nonce policy, force HTTPS, maintenance mode, and public endpoint protections.",
-      "page_notes": [
-        {
-          "content": "Use app/Config/Filters.php:41-70, 108-257, and 435-610; app/Filters/LoginRateLimitFilter.php; app/Filters/ApiRateLimitFilter.php; app/Config/ContentSecurityPolicy.php; docs/CONTENT_SECURITY_POLICY.md. Explicitly note commented-out `invalidchars` at app/Config/Filters.php:148 and disabled auth chain entries in app/Config/Auth.php as disabled/commented configuration, not active controls."
-        }
-      ],
-      "parent": "Security Hardening and Data Protection"
-    },
-    {
-      "title": "Monitoring, Observability and Health Checks",
-      "purpose": "Structured monitoring events, sensitive-data redaction, slow-query logging, request monitoring, encryption audit digest, public health endpoint, permission-gated readiness endpoint, and production posture warnings.",
-      "page_notes": [
-        {
-          "content": "Use app/Services/MonitoringService.php:8-164, app/Filters/RequestMonitoringFilter.php, app/Services/ProductionSecurityPosture.php, app/Config/Events.php, and app/Controllers/Health.php:13-127. State that `/health` is public and `/health/ready` is session + system.admin permission gated and additionally checks database, writable directories, and directory readiness."
-        }
-      ],
-      "parent": "Security Hardening and Data Protection"
-    },
-    {
-      "title": "Deployment, Operations and Release Gates",
-      "purpose": "HostGator split-layout deployment, synchronization pipeline, environment contracts, release gates, migrations/seeders, backup/restore, cron operations, and launch readiness.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "HostGator Hosting Layout and Sync Pipeline",
-      "purpose": "HostGator split private/public layout, deployment/sync scripts, Apache/PHP environment, backup/restore procedures, and parish hierarchy cutover readiness.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Deployment, Operations and Release Gates"
-    },
-    {
-      "title": "CI, Release Gates and Environment Contracts",
-      "purpose": "Continuous-integration expectations, launch-readiness evidence gates, deployment smoke checks, environment variable contracts, and release/rollback controls.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Deployment, Operations and Release Gates"
-    },
-    {
-      "title": "Database Schema, Migrations and Seeders",
-      "purpose": "Migration baseline, canonical schema contract, seeders, hierarchy relationships, schema drift caveats, and safe migration/data operations.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Deployment, Operations and Release Gates"
-    },
-    {
-      "title": "Scheduled Jobs and CLI Commands",
-      "purpose": "Complete catalog of all 32 app/Commands spark commands and their docs/CRON_SCHEDULE.md schedule status; parent index links four focused child inventory pages while retaining the production cron matrix and manual-only command caveats.",
-      "page_notes": [
-        {
-          "content": "This parent page must enumerate all 32 command names in a compact command/schedule table, then link the four child inventory pages for usage and responsibility details. Cross-reference `docs/CRON_SCHEDULE.md` exactly; do not invent hourly or weekly schedules. Explicitly flag `events:publish-due` as documented but schema-drifted because `event.publish_at` has no migration. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Deployment, Operations and Release Gates"
-    },
-    {
-      "title": "Security and performance commands",
-      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 7 commands in `.devin/wiki-sources/command-inventory-security-performance.md`.",
-      "page_notes": [
-        {
-          "content": "Read `.devin/wiki-sources/command-inventory-security-performance.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Scheduled Jobs and CLI Commands"
-    },
-    {
-      "title": "Identity, directory, clergy and governance commands",
-      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 10 commands in `.devin/wiki-sources/command-inventory-identity-directory-clergy.md`.",
-      "page_notes": [
-        {
-          "content": "Read `.devin/wiki-sources/command-inventory-identity-directory-clergy.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Scheduled Jobs and CLI Commands"
-    },
-    {
-      "title": "Finance, sacrament and standing commands",
-      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 6 commands in `.devin/wiki-sources/command-inventory-finance-sacrament-standing.md`.",
-      "page_notes": [
-        {
-          "content": "Read `.devin/wiki-sources/command-inventory-finance-sacrament-standing.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Scheduled Jobs and CLI Commands"
-    },
-    {
-      "title": "Attendance, events, follow-up and messaging commands",
-      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 9 commands in `.devin/wiki-sources/command-inventory-operations-communications.md`.",
-      "page_notes": [
-        {
-          "content": "Read `.devin/wiki-sources/command-inventory-operations-communications.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Scheduled Jobs and CLI Commands"
-    },
-    {
-      "title": "Communications: Email, Messaging and Notifications",
-      "purpose": "Scoped email identity/transport, deliverability, credential-bearing mail, Gmail OAuth, SMS queue, bulk messaging, registration/security/clergy/follow-up notifications, and audit-safe communication workflows.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Email Settings, Scoping and Deliverability",
-      "purpose": "System/organization/province/diocese/parish email settings, scoped sender resolution, SMTP/Gmail API OAuth, RFC-safe From identities, SPF/DKIM/DMARC, diagnostics, and credential mail transport.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Communications: Email, Messaging and Notifications"
-    },
-    {
-      "title": "Bulk Messaging and SMS Queue",
-      "purpose": "Parish-scoped bulk audience resolution, email/SMS campaign dispatch, queued SMS processing, provider configuration, follow-up text delivery, and sms:process operation.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Communications: Email, Messaging and Notifications"
-    },
-    {
-      "title": "Public Site, Legal Pages and Localization",
-      "purpose": "Public landing/connect/legal/security endpoints, locale resolution and translations, view/layout conventions, AJAX contracts, and public asset exposure boundaries.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Public Pages, Legal Documents and security.txt",
-      "purpose": "Public home/connect card pages, privacy/terms/legal documents, security.txt, unauthenticated asset/media rules, and public endpoint filtering.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Public Site, Legal Pages and Localization"
-    },
-    {
-      "title": "Localization and Language Files",
-      "purpose": "Supported locales, locale negotiation/cookie/session behavior, language-file ownership, translation synchronization, and localized email/UI conventions.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Public Site, Legal Pages and Localization"
-    },
-    {
-      "title": "View Layer, Layouts and AJAX Contracts",
-      "purpose": "Layout/view composition, Bootstrap/theme conventions, CSRF-aware native fetch, JSON error/success response shape, pagination/table/filter standards, and CSP nonce usage.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Public Site, Legal Pages and Localization"
-    },
-    {
-      "title": "Data Import, Export and Reporting Utilities",
-      "purpose": "Directory synchronization, UEID import/merge/readiness, people import/export, duplicate detection/merge, audit/remediation utilities, and operational reporting commands.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "UEID Directory Identity and Sync",
-      "purpose": "Unique Episcopal Identifier data model, UEID JSON/CSV datasets, diocesan aliases/mergers, directory synchronization, merge/remediation commands, and go-live readiness verification.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Data Import, Export and Reporting Utilities"
-    },
-    {
-      "title": "Person Merge and Duplicate Remediation",
-      "purpose": "Duplicate detection, merge preview, transactional person/member merge, relational reparenting, cleanup safeguards, diagnostics, and post-merge audit behavior.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ],
-      "parent": "Data Import, Export and Reporting Utilities"
-    },
-    {
-      "title": "Agent Rules, Skills and Contributor Conventions",
-      "purpose": "Repository contributor contract spanning AGENTS.md, .devin/.agents rules and skills, testing, documentation precedence, coding standards, terminology, and verification expectations.",
-      "page_notes": [
-        {
-          "content": ""
-        }
-      ]
-    },
-    {
-      "title": "Testing Strategy and Test Suite Layout",
-      "purpose": "Actual PHPUnit suite layout, canonical vendor/bin/phpunit --no-coverage invocation, support harness, test categories, and verified current result of 1,617 tests, 29,388 assertions, 20 skipped.",
-      "page_notes": [
-        {
-          "content": "Use `.devin/wiki-sources/testing-current-layout.md` as the authoritative measured reference. It must state 1,617 tests, 29,388 assertions, 20 skipped, exit 0; 225 test files; 24 root, 102 database, 85 unit, 13 app-layer, and 1 session test; and that `php spark test` does not exist. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Agent Rules, Skills and Contributor Conventions"
-    },
-    {
-      "title": "Domain Skill Playbooks",
-      "purpose": "Inventory and purpose of the 32 repository skill playbooks and 9 always-on/domain rule files, their .agents mirrors, and how contributors/agents should select them.",
-      "page_notes": [
-        {
-          "content": "Enumerate the repository agent contract exactly. At manifest generation there are 32 skill files (not 31) and 9 rule files; `.agents/` mirrors `.devin/` exactly by filename. Recount during generation.\n\nSkills:\n- `.devin/skills/add-member/SKILL.md` with mirror `.agents/skills/add-member/SKILL.md`\n- `.devin/skills/api-ajax-contract/SKILL.md` with mirror `.agents/skills/api-ajax-contract/SKILL.md`\n- `.devin/skills/audit-logging/SKILL.md` with mirror `.agents/skills/audit-logging/SKILL.md`\n- `.devin/skills/codeigniter-test/SKILL.md` with mirror `.agents/skills/codeigniter-test/SKILL.md`\n- `.devin/skills/dashboard-scope/SKILL.md` with mirror `.agents/skills/dashboard-scope/SKILL.md`\n- `.devin/skills/data-integrity/SKILL.md` with mirror `.agents/skills/data-integrity/SKILL.md`\n- `.devin/skills/debug-no-parish/SKILL.md` with mirror `.agents/skills/debug-no-parish/SKILL.md`\n- `.devin/skills/debug-person-not-found/SKILL.md` with mirror `.agents/skills/debug-person-not-found/SKILL.md`\n- `.devin/skills/deployment-release-gate/SKILL.md` with mirror `.agents/skills/deployment-release-gate/SKILL.md`\n- `.devin/skills/email-deliverability/SKILL.md` with mirror `.agents/skills/email-deliverability/SKILL.md`\n- `.devin/skills/episcopal-clergy-authz-planning/SKILL.md` with mirror `.agents/skills/episcopal-clergy-authz-planning/SKILL.md`\n- `.devin/skills/event-visibility/SKILL.md` with mirror `.agents/skills/event-visibility/SKILL.md`\n- `.devin/skills/explain/SKILL.md` with mirror `.agents/skills/explain/SKILL.md`\n- `.devin/skills/finance-parish/SKILL.md` with mirror `.agents/skills/finance-parish/SKILL.md`\n- `.devin/skills/liturgical-calendar/SKILL.md` with mirror `.agents/skills/liturgical-calendar/SKILL.md`\n- `.devin/skills/localization/SKILL.md` with mirror `.agents/skills/localization/SKILL.md`\n- `.devin/skills/member-portal-security/SKILL.md` with mirror `.agents/skills/member-portal-security/SKILL.md`\n- `.devin/skills/parish-permissions/SKILL.md` with mirror `.agents/skills/parish-permissions/SKILL.md`\n- `.devin/skills/parish-staff/SKILL.md` with mirror `.agents/skills/parish-staff/SKILL.md`\n- `.devin/skills/parochial-report-governance/SKILL.md` with mirror `.agents/skills/parochial-report-governance/SKILL.md`\n- `.devin/skills/permission-denied/SKILL.md` with mirror `.agents/skills/permission-denied/SKILL.md`\n- `.devin/skills/person-member-merge/SKILL.md` with mirror `.agents/skills/person-member-merge/SKILL.md`\n- `.devin/skills/project-architecture/SKILL.md` with mirror `.agents/skills/project-architecture/SKILL.md`\n- `.devin/skills/registration-flow/SKILL.md` with mirror `.agents/skills/registration-flow/SKILL.md`\n- `.devin/skills/sacrament-sync/SKILL.md` with mirror `.agents/skills/sacrament-sync/SKILL.md`\n- `.devin/skills/sunday-attendance-charts/SKILL.md` with mirror `.agents/skills/sunday-attendance-charts/SKILL.md`\n- `.devin/skills/ueid/SKILL.md` with mirror `.agents/skills/ueid/SKILL.md`\n- `.devin/skills/vestry-governance/SKILL.md` with mirror `.agents/skills/vestry-governance/SKILL.md`\n- `.devin/skills/visitor-followup/SKILL.md` with mirror `.agents/skills/visitor-followup/SKILL.md`\n- `.devin/skills/visitor-lifecycle/SKILL.md` with mirror `.agents/skills/visitor-lifecycle/SKILL.md`\n- `.devin/skills/volunteer-scheduling/SKILL.md` with mirror `.agents/skills/volunteer-scheduling/SKILL.md`\n- `.devin/skills/worship-planning/SKILL.md` with mirror `.agents/skills/worship-planning/SKILL.md`\n\nRules:\n- `.devin/rules/codeigniter-shield.md` with mirror `.agents/rules/codeigniter-shield.md`\n- `.devin/rules/codeigniter.md` with mirror `.agents/rules/codeigniter.md`\n- `.devin/rules/hierarchy-authz.md` with mirror `.agents/rules/hierarchy-authz.md`\n- `.devin/rules/membership-domain.md` with mirror `.agents/rules/membership-domain.md`\n- `.devin/rules/parish-finance.md` with mirror `.agents/rules/parish-finance.md`\n- `.devin/rules/sacraments.md` with mirror `.agents/rules/sacraments.md`\n- `.devin/rules/security.md` with mirror `.agents/rules/security.md`\n- `.devin/rules/ueid.md` with mirror `.agents/rules/ueid.md`\n- `.devin/rules/views.md` with mirror `.agents/rules/views.md`\n\nMatch these against AGENTS.md:42-54: view rules, CI4/Shield rules, membership, sacraments, hierarchy/authz, finance, security, diagnostic playbooks, visitor lifecycle/follow-up, permissions, audit/logging/localization, attendance charts, clergy authorization planning, and UEID. Explain that `.devin/rules` and `.agents/rules` are mirrors and should not diverge; likewise `.devin/skills` and `.agents/skills`. Link contributor workflow expectations in AGENTS.md:15-40 and the precedence guidance in `.devin/skills/project-architecture/SKILL.md`."
-        }
-      ],
-      "parent": "Agent Rules, Skills and Contributor Conventions"
-    },
-    {
-      "title": "Canonical Documentation Map",
-      "purpose": "Measured documentation map distinguishing 31 canonical entries (29 docs plus README/SECURITY) from 83 supplemental docs files, including the 46 date-named supplemental files, and mapping wiki sections to canonical docs.",
-      "page_notes": [
-        {
-          "content": "Use `.devin/wiki-sources/documentation-map.md` as the authoritative measured reference. Do not call all 83 supplemental files dated reports: only 46 noncanonical filenames carry ISO dates, and some supplemental docs are undated scaffolds or plans. End with a `Sources:` footer."
-        }
-      ],
-      "parent": "Agent Rules, Skills and Contributor Conventions"
     },
     {
       "title": "Model Layer and Tenant-Scoped Data Access",
       "purpose": "Tenant-aware models, BaseTenantModel scoping behavior, model relationships, casts, generated columns, and query-boundary conventions.",
       "page_notes": [
         {
-          "content": "Focus on `app/Models`, `app/Models/BaseTenantModel.php` if present in the current checkout, canonical schema relationships, and parish/diocese/province scoping. End with a `Sources:` footer."
+          "content": "Focus on `app/Models`, `app/Models/BaseTenantModel.php` if present in the current checkout, canonical schema relationships, and parish/diocese/province scoping. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
@@ -712,7 +165,7 @@
       "purpose": "Shared app/Helpers and app/Libraries utilities, encryption library, month/date guards, formatting helpers, and reuse boundaries.",
       "page_notes": [
         {
-          "content": "Inventory actual files under `app/Helpers` and `app/Libraries`; do not invent helpers. End with a `Sources:` footer."
+          "content": "Inventory actual files under `app/Helpers` and `app/Libraries`; do not invent helpers. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
@@ -722,40 +175,617 @@
       "purpose": "CodeIgniter application configuration, filters, routing, security, encryption, email, session, CSP, and module autoloading configuration.",
       "page_notes": [
         {
-          "content": "Focus on `app/Config` and composer autoload configuration. Flag commented-out or disabled settings. End with a `Sources:` footer."
+          "content": "Focus on `app/Config` and composer autoload configuration. Flag commented-out or disabled settings. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Overview"
+    },
+    {
+      "title": "Authorization, Scoping and Identity",
+      "purpose": "Shield authentication, hierarchical authorization, scoped data access, canonical person identity, and audit boundaries across system, province, diocese, parish, and personal tiers.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Dashboard Scope Resolution and Role Policy",
+      "purpose": "BaseController dashboard-scope resolution, operational versus home parish behavior, elevated-admin restrictions, sidebar visibility, and role-to-menu permission policy.",
+      "page_notes": [
+        {
+          "content": "Anchor in app/Controllers/BaseController.php:1026-1216, app/Config/AuthGroups.php, docs/ROLE_MENU_PERMISSION_POLICY.md, and .devin/rules/hierarchy-authz.md. Explain first-match-wins highest-tier landing and the special operational parish fallback without treating deanery as an administrative tier. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Authorization, Scoping and Identity"
+    },
+    {
+      "title": "Authentication, Registration and Session Security",
+      "purpose": "Exact Shield route-shadowing, scoped registration, activation, profile completion, pending-review approval, device verification, and resolveDashboardScope landing flow, including the required sequence diagram and public connect-card/health-route behavior.",
+      "page_notes": [
+        {
+          "content": "Use `.devin/wiki-sources/authentication-registration-and-session-security.md` as the authoritative checklist and reproduce its sequence diagram. Mandatory route facts: ScopedMagicLinkController shadows POST login/magic-link and GET login/verify-magic-link; Shield loads with except register; RegisterController owns GET /register, GET /register/parishes, POST /register; forgot-password and reset-password redirect to login/magic-link; churches, parishes, and parish redirect to parish_list; /health is public while /health/ready requires session plus permission:system.admin; GET/POST connect/:alphanum are public digital-card routes. Also cover activation, profile completion, pending_review, RegistrationApprovalService, email 2FA/device verification, and resolveDashboardScope(). End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Authorization, Scoping and Identity"
+    },
+    {
+      "title": "Canonical Identity Chain and Data Integrity",
+      "purpose": "Canonical users/person/user_person/profile/parish_affiliation relationships, synchronization and cleanup services, lifecycle invariants, and diagnostic/remediation commands.",
+      "page_notes": [
+        {
+          "content": "Verify table names and keys in app/Database/canonical_schema_tables.sql and current models. Cover PersonProfileSyncService, PersonProvisioningService, PersonCleanupService, MemberAffiliationService, person:diagnose, person:link-profiles, and people:audit-affiliation-drift. State that parish_affiliation.membership_status is canonical and is_member is generated. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Authorization, Scoping and Identity"
+    },
+    {
+      "title": "Audit Logging",
+      "purpose": "Audit event write/read paths, scope-aware audit queries, redaction rules, finance audit payload contracts, and administrative audit viewers.",
+      "page_notes": [
+        {
+          "content": "Use AuditService, AuditLogQueryService, app/Controllers/SystemAudit.php, MemberPortal/Controllers/AuditLogs.php, and .devin/skills/audit-logging/SKILL.md. Distinguish audit logs from MonitoringService structured operational logs. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Authorization, Scoping and Identity"
+    },
+    {
+      "title": "Finance and Accounting",
+      "purpose": "Parish-scoped finance subsystem covering funds, donations, pledges, expenses, budgets, banking, double-entry ledger synchronization, periods, reports, and statements.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Donations, Funds and Pledges",
+      "purpose": "Donation validation and writes, fund usability and lifecycle guards, finance readiness, annual pledges, pledge fulfillment, receipts, and giving statements.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Finance and Accounting"
+    },
+    {
+      "title": "Expenses, Budgets and Banking",
+      "purpose": "Expense entry and receipt uploads, parish budgets, bank accounts, statement parsing/import, reconciliation, and parish financial write boundaries.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Finance and Accounting"
+    },
+    {
+      "title": "General Ledger, Chart of Accounts and Accounting Periods",
+      "purpose": "Hierarchical chart of accounts, journal-entry synchronization, double-entry invariants, accounting period generation/closure/reopening, and audit commands.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Finance and Accounting"
+    },
+    {
+      "title": "Financial Reports and Parochial Report",
+      "purpose": "Finance report aggregation and exports plus Episcopal parochial-report data assembly, approval signatures, snapshots, and review workflow.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Finance and Accounting"
+    },
+    {
+      "title": "Hierarchy Administration and Dashboards",
+      "purpose": "System, province, diocese, parish, and personal administrative dashboards with scoped management, metrics, exports, and operational context switching.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Province and Diocese Dashboards",
+      "purpose": "Province/diocese dashboard data services, attendance and membership metrics, parish health summaries, staff directories, exports, and scoped rollup caveats.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
+    },
+    {
+      "title": "Parish Administration and Staff",
+      "purpose": "Parish dashboard and administration, parish list CRUD/deletion impact, deaneries, staff roles, primary-admin rules, and parish settings.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
+    },
+    {
+      "title": "System Administration",
+      "purpose": "System dashboard and overview plus system-managed provinces, dioceses, admins, settings, audit, events, email, and diocesan ordinary installation screens.",
+      "page_notes": [
+        {
+          "content": "List the 15 System* controller classes under app/Controllers and clarify that SystemAdminService.php is a trait. Useful files include app/Controllers/SystemDashboard.php, SystemOverview.php, SystemAdminUsers.php, SystemSettings.php, SystemAudit.php, SystemDiocesanOrdinaries.php, and app/Config/Routes.php:119-180. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
     },
     {
       "title": "Parish Role Dashboards",
       "purpose": "Parish-admin, staff, treasurer, ministry-coordinator, and member-adjacent parish dashboard behavior and scoped data dependencies.",
       "page_notes": [
         {
-          "content": "Trace actual Parish module controllers and services. End with a `Sources:` footer."
+          "content": "Trace actual Parish module controllers and services. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Hierarchy Administration and Dashboards"
+    },
+    {
+      "title": "Clergy and Canonical Governance",
+      "purpose": "Clergy identity, ordination verification, canonical standing, ecclesiastical authority, offices/delegation, deanery scope, standing committees, and governance separation.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Clergy Accounts and Review Workflows",
+      "purpose": "Diocesan clergy roster, invitations, candidate/work queues, ordination verification, canonical-standing review, office approval, and clergy account lifecycle.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Clergy and Canonical Governance"
+    },
+    {
+      "title": "Ordinaries, Delegation and Clergy Authorization",
+      "purpose": "Ordinary installation/bootstrap, delegated review/signing, clergy authorization service, grant reconciliation, deanery authorization, and four-axis authority separation.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Clergy and Canonical Governance"
+    },
+    {
+      "title": "Leadership Positions and Vestry Governance",
+      "purpose": "Leadership-position eligibility and persistence, scoped office management, office evidence, vestry meetings/motions/votes, and member portal leadership UI.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Clergy and Canonical Governance"
+    },
+    {
+      "title": "People, Membership and Visitor Lifecycle",
+      "purpose": "Canonical people directory, membership status lifecycle, parish affiliation invariants, families, visitor intake/conversion, follow-up, sacraments, and member portal.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "People Directory and Member Management",
+      "purpose": "People directory/detail pages, member tags, portal access, non-portal people, exports, families, notes, merge entry points, and parish-scoped member management.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
+    },
+    {
+      "title": "Membership Status and Affiliation Invariants",
+      "purpose": "parish_affiliation.membership_status lifecycle, generated is_member semantics, pathway transitions, drift audits, write scoping, and person-count rules.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
+    },
+    {
+      "title": "Visitors, Conversion and Follow-up Workflow",
+      "purpose": "Visitor directory and lifecycle, digital-card/import intake, conversion/reversion, follow-up sequences/templates/dispatch, call tasks, and cron processing.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
+    },
+    {
+      "title": "Sacraments, Standing and Member Portal",
+      "purpose": "Sacramental records and derived flags, member standing summaries, personal dashboard, household/family data, pledges, profile, and member session-security endpoints.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
     },
     {
       "title": "Follow-up and Visitor Reporting",
       "purpose": "Visitor follow-up reporting, sequence performance, call-task visibility, conversion metrics, and dashboard/report consumers.",
       "page_notes": [
         {
-          "content": "Use `docs/FOLLOWUP_WORKFLOW_SYSTEM.md`, `docs/VISITOR_LIFECYCLE.md`, relevant controllers, services, models, and cron commands. End with a `Sources:` footer."
+          "content": "Use `docs/FOLLOWUP_WORKFLOW_SYSTEM.md`, `docs/VISITOR_LIFECYCLE.md`, relevant controllers, services, models, and cron commands. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "People, Membership and Visitor Lifecycle"
+    },
+    {
+      "title": "Worship, Events and Volunteers",
+      "purpose": "Worship planning, services and attendance, liturgical calendar, event calendars/registrations/visibility, small groups, and volunteer scheduling.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Services, Attendance and Worship Planning",
+      "purpose": "Worship service records, service-order planning, songs/repertoire, attendance check-in/metrics, Sunday attendance reporting, and liturgical calendar data.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Worship, Events and Volunteers"
+    },
+    {
+      "title": "Events and Calendars",
+      "purpose": "System/province/diocese/parish/member event visibility, event calendars, registrations, scheduling, publishing, covers/assets, and audience rules.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Worship, Events and Volunteers"
+    },
+    {
+      "title": "Volunteer Module",
+      "purpose": "Volunteer dashboard, opportunities, team assignments, schedules, confirmation lifecycle, and reminder command processing.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Worship, Events and Volunteers"
     },
     {
       "title": "Small Groups and Group Membership",
       "purpose": "Small-group/group membership domain, parish scoping, leaders, members, and interactions with people/attendance modules.",
       "page_notes": [
         {
-          "content": "Inspect actual group-related controllers/models/services before writing; if no first-class small-group module exists, say so and document only actual group mechanisms. End with a `Sources:` footer."
+          "content": "Inspect actual group-related controllers/models/services before writing; if no first-class small-group module exists, say so and document only actual group mechanisms. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Worship, Events and Volunteers"
+    },
+    {
+      "title": "Inter-Diocese Clergy Transfer Workflow",
+      "purpose": "Letters Dimissory transfer workflow for priests/deacons across dioceses, including canonical authority, eligibility, state transitions, notices, documents, and expiry.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Transfer State Machine and Eligibility",
+      "purpose": "Canonical transfer statuses, transitions, eligibility gates, completion cascade, certificate issuance, vacant-see collegial authority, and expiry semantics.",
+      "page_notes": [
+        {
+          "content": "Verify every statement against Diocese/Config/Routes.php:30-67, app/Services/ClergyTransferService.php:20-23 and state-transition methods, app/Services/ClergyTransferNotificationService.php, app/Commands/ExpireClergyTransfers.php, and docs/CLERGY_TRANSFER_WORKFLOW.md.\n\nImportant fidelity correction: the persisted statuses are `requested`, `issued`, `on_hold`, `accepted`, `refused`, `declined`, `withdrawn`, and `void`; there is no literal `completed` or `expired` status. Explain the conceptual mapping instead: `accepted` is canonical completion, while `void` is the expiry outcome for unpresented letters. The open statuses are `requested`, `issued`, and `on_hold` per ClergyTransferModel/docs.\n\nInclude this exact state diagram:\n```mermaid\nstateDiagram-v2\n    state \"requested\" as requested\n    state \"issued\" as issued\n    state \"on_hold\" as on_hold\n    state \"accepted\" as accepted\n    state \"refused\" as refused\n    state \"declined\" as declined\n    state \"withdrawn\" as withdrawn\n    state \"void\" as void\n\n    [*] --> requested : \"initiated by cleric or diocesan intake\"\n    requested --> issued : \"ordinary signature or standing-committee issue majority\"\n    requested --> refused : \"sending authority refusal\"\n    requested --> withdrawn : \"cleric withdrawal\"\n    issued --> on_hold : \"canon III.9.4.d hold\"\n    on_hold --> issued : \"resume after exculpation\"\n    issued --> accepted : \"receiving authority acceptance and completion cascade\"\n    issued --> declined : \"receiving authority decline\"\n    on_hold --> declined : \"receiving authority decline\"\n    issued --> withdrawn : \"cleric withdrawal\"\n    on_hold --> withdrawn : \"cleric withdrawal\"\n    issued --> void : \"clergy:expire-transfers after unpresented valid_until\"\n    accepted --> [*] : \"canonical residence transferred; certificate may be issued afterward\"\n    refused --> [*]\n    declined --> [*]\n    withdrawn --> [*]\n    void --> [*]\n```\n\nDocument eligibility gates: verified priest/deacon order, single canonical residence or retired/licensed fallback, active linked portal account where applicable, no active suspension/inhibition, no episcopal order/office, no elevated admin group, no concurrent open transfer, sending/receiving authority separation, required pension/letters/good-standing evidence, receipt before valid_until, prior-refusal clearance, and Standing Committee majority rules in a vacant see. Clearly separate direct signature permission `clergy.transfer.sign`, processing permission `clergy.transfer.process`, and committee attestation. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Inter-Diocese Clergy Transfer Workflow"
+    },
+    {
+      "title": "Transfer UI, Documents and Notifications",
+      "purpose": "Member and diocesan transfer screens, route/filter segregation, printable letters/certificates, delivery/intake tracking, recipient resolution, confidential holds, and canonical notification emails.",
+      "page_notes": [
+        {
+          "content": "Use Diocese/Config/Routes.php:30-67, Diocese/Controllers/ClergyTransfers.php, MemberPortal/Controllers/ClergyTransfer.php, app/Services/ClergyTransferNotificationService.php, and docs/CLERGY_TRANSFER_WORKFLOW.md:80-95. Cover legacy `/diocese/clergy-review/transfers/*` aliases and the elevated-admin exclusion. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Inter-Diocese Clergy Transfer Workflow"
+    },
+    {
+      "title": "Security Hardening and Data Protection",
+      "purpose": "Defense-in-depth across encryption at rest, blind indexes, key rotation, CSP, secure headers, filters, rate limiting, session/device controls, monitoring, auditing, health checks, and deployment posture.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Encryption at Rest, Blind Indexes and Key Rotation",
+      "purpose": "Encrypted-field envelope format, key configuration, exact-match blind indexes, rotation/rehash tooling, failure alerts, release gates, and operational drill evidence.",
+      "page_notes": [
+        {
+          "content": "Verify against app/Libraries/DataEncryption.php:7-132, app/Config/Encryption.php:24-108, app/Commands/EncryptionAudit.php, EncryptionBenchmark.php, EncryptionFieldCheck.php, EncryptionRehashIndexes.php, EncryptionRotate.php, docs/ENCRYPTION_AT_REST_RELEASE_GATE.md, docs/ENCRYPTION_KEY_ROTATION_SOP.md, docs/ENCRYPTION_DECRYPT_FAILURE_ALERTING.md, docs/ENCRYPTION_PERF_REPORT.md, and docs/CONTENT_SECURITY_POLICY.md.\n\nInclude this exact encryption/blind-index/rotation diagram:\n```mermaid\nflowchart TD\n    PT[\"plaintext contact or secret value\"] --> ENC[\"DataEncryption::encrypt()\"]\n    ENC --> ENV1[\"encryption.key current key\"]\n    ENV1 --> AES[\"CI4 OpenSSL AES-256-CTR with SHA512 authentication\"]\n    AES --> DB1[\"database ciphertext enc:v1: plus base64 envelope\"]\n    PT --> NORM[\"normalize email lowercase or phone digits\"]\n    NORM --> HMAC[\"HMAC-SHA256 blind index\"]\n    ENV2[\"encryption.blindIndexKey\"] --> HMAC\n    HMAC --> DB2[\"phone_hash or email_hash exact-match column\"]\n    DB1 --> DEC[\"DataEncryption::decrypt()\"]\n    PREV[\"encryption.previousKeys fallback\"] --> DEC\n    DEC --> OUT[\"plaintext for authorized read paths or null on failure\"]\n    ROT[\"encryption:rotate --dry-run or apply\"] --> DB1\n    REHASH[\"encryption:rehash-indexes --dry-run or table list\"] --> DB2\n    DEC --> MON[\"encryption.decrypt_failure MONITOR event\"]\n    MON --> AUDIT[\"encryption:audit --email scheduled digest\"]\n```\n\nKey facts to preserve: ciphertexts use the `enc:v1:` prefix and base64 envelope; CI4 OpenSSL is configured as AES-256-CTR with SHA512 digest and rawData; decryption fails closed to null and emits `encryption.decrypt_failure`; `encryption.previousKeys` supports version-aware decryption during rotation; blind indexes are HMAC-SHA256 keyed by `encryption.blindIndexKey` with encryption.key fallback and support exact-match search only; rotating blindIndexKey requires rehashing because there is no previous-key fallback; `encryption:rotate`, `encryption:rehash-indexes`, `encryption:field-check`, `encryption:benchmark`, and `encryption:audit` are operator tooling. Distinguish canonical release-gate docs from dated drill/incident/performance reports. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Rate Limiting, Throttling and Edge Protection",
+      "purpose": "Login/API throttles, CSRF and token rotation, honeypot, secure headers, CSP nonce policy, force HTTPS, maintenance mode, and public endpoint protections.",
+      "page_notes": [
+        {
+          "content": "Use app/Config/Filters.php:41-70, 108-257, and 435-610; app/Filters/LoginRateLimitFilter.php; app/Filters/ApiRateLimitFilter.php; app/Config/ContentSecurityPolicy.php; docs/CONTENT_SECURITY_POLICY.md. Explicitly note commented-out `invalidchars` at app/Config/Filters.php:148 and disabled auth chain entries in app/Config/Auth.php as disabled/commented configuration, not active controls. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Monitoring, Observability and Health Checks",
+      "purpose": "Structured monitoring events, sensitive-data redaction, slow-query logging, request monitoring, encryption audit digest, public health endpoint, permission-gated readiness endpoint, and production posture warnings.",
+      "page_notes": [
+        {
+          "content": "Use app/Services/MonitoringService.php:8-164, app/Filters/RequestMonitoringFilter.php, app/Services/ProductionSecurityPosture.php, app/Config/Events.php, and app/Controllers/Health.php:13-127. State that `/health` is public and `/health/ready` is session + system.admin permission gated and additionally checks database, writable directories, and directory readiness. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Performance Benchmarking and Database Indexing",
+      "purpose": "Performance baseline scripts, encryption benchmark commands, query/index audits, slow-query measurement, database index migrations, and release-gate performance evidence.",
+      "parent": "Security Hardening and Data Protection",
+      "page_notes": [
+        {
+          "content": "Use `build/performance_baseline.sh`, relevant benchmark/index commands, migrations, tests, and docs. Distinguish encryption benchmarking from application query benchmarking. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Deployment, Operations and Release Gates",
+      "purpose": "HostGator split-layout deployment, synchronization pipeline, environment contracts, release gates, migrations/seeders, backup/restore, cron operations, and launch readiness.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "HostGator Hosting Layout and Sync Pipeline",
+      "purpose": "HostGator split private/public layout, deployment/sync scripts, Apache/PHP environment, backup/restore procedures, and parish hierarchy cutover readiness.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "CI, Release Gates and Environment Contracts",
+      "purpose": "Continuous-integration expectations, launch-readiness evidence gates, deployment smoke checks, environment variable contracts, and release/rollback controls.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Database Schema, Migrations and Seeders",
+      "purpose": "Migration baseline, canonical schema contract, seeders, hierarchy relationships, schema drift caveats, and safe migration/data operations.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Scheduled Jobs and CLI Commands",
+      "purpose": "Complete catalog of all 32 app/Commands spark commands and their docs/CRON_SCHEDULE.md schedule status; parent index links four focused child inventory pages while retaining the production cron matrix and manual-only command caveats.",
+      "page_notes": [
+        {
+          "content": "This parent page must enumerate all 32 command names in a compact command/schedule table, then link the four child inventory pages for usage and responsibility details. Cross-reference `docs/CRON_SCHEDULE.md` exactly; do not invent hourly or weekly schedules. Explicitly flag `events:publish-due` as documented but schema-drifted because `event.publish_at` has no migration. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Security and performance commands",
+      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 7 commands in `.devin/wiki-sources/command-inventory-security-performance.md`.",
+      "page_notes": [
+        {
+          "content": "Read `.devin/wiki-sources/command-inventory-security-performance.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Scheduled Jobs and CLI Commands"
+    },
+    {
+      "title": "Identity, directory, clergy and governance commands",
+      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 10 commands in `.devin/wiki-sources/command-inventory-identity-directory-clergy.md`.",
+      "page_notes": [
+        {
+          "content": "Read `.devin/wiki-sources/command-inventory-identity-directory-clergy.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Scheduled Jobs and CLI Commands"
+    },
+    {
+      "title": "Finance, sacrament and standing commands",
+      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 6 commands in `.devin/wiki-sources/command-inventory-finance-sacrament-standing.md`.",
+      "page_notes": [
+        {
+          "content": "Read `.devin/wiki-sources/command-inventory-finance-sacrament-standing.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Scheduled Jobs and CLI Commands"
+    },
+    {
+      "title": "Attendance, events, follow-up and messaging commands",
+      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 9 commands in `.devin/wiki-sources/command-inventory-operations-communications.md`.",
+      "page_notes": [
+        {
+          "content": "Read `.devin/wiki-sources/command-inventory-operations-communications.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Scheduled Jobs and CLI Commands"
+    },
+    {
+      "title": "Communications: Email, Messaging and Notifications",
+      "purpose": "Scoped email identity/transport, deliverability, credential-bearing mail, Gmail OAuth, SMS queue, bulk messaging, registration/security/clergy/follow-up notifications, and audit-safe communication workflows.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Email Settings, Scoping and Deliverability",
+      "purpose": "System/organization/province/diocese/parish email settings, scoped sender resolution, SMTP/Gmail API OAuth, RFC-safe From identities, SPF/DKIM/DMARC, diagnostics, and credential mail transport.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Communications: Email, Messaging and Notifications"
+    },
+    {
+      "title": "Bulk Messaging and SMS Queue",
+      "purpose": "Parish-scoped bulk audience resolution, email/SMS campaign dispatch, queued SMS processing, provider configuration, follow-up text delivery, and sms:process operation.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Communications: Email, Messaging and Notifications"
+    },
+    {
+      "title": "Public Site, Legal Pages and Localization",
+      "purpose": "Public landing/connect/legal/security endpoints, locale resolution and translations, view/layout conventions, AJAX contracts, and public asset exposure boundaries.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Public Pages, Legal Documents and security.txt",
+      "purpose": "Public home/connect card pages, privacy/terms/legal documents, security.txt, unauthenticated asset/media rules, and public endpoint filtering.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "Localization and Language Files",
+      "purpose": "Supported locales, locale negotiation/cookie/session behavior, language-file ownership, translation synchronization, and localized email/UI conventions.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "View Layer, Layouts and AJAX Contracts",
+      "purpose": "Layout/view composition, Bootstrap/theme conventions, CSRF-aware native fetch, JSON error/success response shape, pagination/table/filter standards, and CSP nonce usage.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "Data Import, Export and Reporting Utilities",
+      "purpose": "Directory synchronization, UEID import/merge/readiness, people import/export, duplicate detection/merge, audit/remediation utilities, and operational reporting commands.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "UEID Directory Identity and Sync",
+      "purpose": "Unique Episcopal Identifier data model, UEID JSON/CSV datasets, diocesan aliases/mergers, directory synchronization, merge/remediation commands, and go-live readiness verification.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Data Import, Export and Reporting Utilities"
+    },
+    {
+      "title": "Person Merge and Duplicate Remediation",
+      "purpose": "Duplicate detection, merge preview, transactional person/member merge, relational reparenting, cleanup safeguards, diagnostics, and post-merge audit behavior.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Data Import, Export and Reporting Utilities"
+    },
+    {
+      "title": "Agent Rules, Skills and Contributor Conventions",
+      "purpose": "Repository contributor contract spanning AGENTS.md, .devin/.agents rules and skills, testing, documentation precedence, coding standards, terminology, and verification expectations.",
+      "page_notes": [
+        {
+          "content": "Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
+    },
+    {
+      "title": "Testing Strategy and Test Suite Layout",
+      "purpose": "Actual PHPUnit suite layout, canonical vendor/bin/phpunit --no-coverage invocation, support harness, test categories, and verified current result of 1,617 tests, 29,388 assertions, 20 skipped.",
+      "page_notes": [
+        {
+          "content": "Use `.devin/wiki-sources/testing-strategy-and-test-suite-layout.md` as the authoritative measured reference. It must state 1,617 tests, 29,388 assertions, 20 skipped, exit 0; 225 test files; 24 root, 102 database, 85 unit, 13 app-layer, and 1 session test; and that `php spark test` does not exist. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
+    },
+    {
+      "title": "Domain Skill Playbooks",
+      "purpose": "Inventory and purpose of the 32 repository skill playbooks and 9 always-on/domain rule files, their .agents mirrors, and how contributors/agents should select them.",
+      "page_notes": [
+        {
+          "content": "Enumerate the repository agent contract exactly. At manifest generation there are 32 skill files (not 31) and 9 rule files; `.agents/` mirrors `.devin/` exactly by filename. Recount during generation.\n\nSkills:\n- `.devin/skills/add-member/SKILL.md` with mirror `.agents/skills/add-member/SKILL.md`\n- `.devin/skills/api-ajax-contract/SKILL.md` with mirror `.agents/skills/api-ajax-contract/SKILL.md`\n- `.devin/skills/audit-logging/SKILL.md` with mirror `.agents/skills/audit-logging/SKILL.md`\n- `.devin/skills/codeigniter-test/SKILL.md` with mirror `.agents/skills/codeigniter-test/SKILL.md`\n- `.devin/skills/dashboard-scope/SKILL.md` with mirror `.agents/skills/dashboard-scope/SKILL.md`\n- `.devin/skills/data-integrity/SKILL.md` with mirror `.agents/skills/data-integrity/SKILL.md`\n- `.devin/skills/debug-no-parish/SKILL.md` with mirror `.agents/skills/debug-no-parish/SKILL.md`\n- `.devin/skills/debug-person-not-found/SKILL.md` with mirror `.agents/skills/debug-person-not-found/SKILL.md`\n- `.devin/skills/deployment-release-gate/SKILL.md` with mirror `.agents/skills/deployment-release-gate/SKILL.md`\n- `.devin/skills/email-deliverability/SKILL.md` with mirror `.agents/skills/email-deliverability/SKILL.md`\n- `.devin/skills/episcopal-clergy-authz-planning/SKILL.md` with mirror `.agents/skills/episcopal-clergy-authz-planning/SKILL.md`\n- `.devin/skills/event-visibility/SKILL.md` with mirror `.agents/skills/event-visibility/SKILL.md`\n- `.devin/skills/explain/SKILL.md` with mirror `.agents/skills/explain/SKILL.md`\n- `.devin/skills/finance-parish/SKILL.md` with mirror `.agents/skills/finance-parish/SKILL.md`\n- `.devin/skills/liturgical-calendar/SKILL.md` with mirror `.agents/skills/liturgical-calendar/SKILL.md`\n- `.devin/skills/localization/SKILL.md` with mirror `.agents/skills/localization/SKILL.md`\n- `.devin/skills/member-portal-security/SKILL.md` with mirror `.agents/skills/member-portal-security/SKILL.md`\n- `.devin/skills/parish-permissions/SKILL.md` with mirror `.agents/skills/parish-permissions/SKILL.md`\n- `.devin/skills/parish-staff/SKILL.md` with mirror `.agents/skills/parish-staff/SKILL.md`\n- `.devin/skills/parochial-report-governance/SKILL.md` with mirror `.agents/skills/parochial-report-governance/SKILL.md`\n- `.devin/skills/permission-denied/SKILL.md` with mirror `.agents/skills/permission-denied/SKILL.md`\n- `.devin/skills/person-member-merge/SKILL.md` with mirror `.agents/skills/person-member-merge/SKILL.md`\n- `.devin/skills/project-architecture/SKILL.md` with mirror `.agents/skills/project-architecture/SKILL.md`\n- `.devin/skills/registration-flow/SKILL.md` with mirror `.agents/skills/registration-flow/SKILL.md`\n- `.devin/skills/sacrament-sync/SKILL.md` with mirror `.agents/skills/sacrament-sync/SKILL.md`\n- `.devin/skills/sunday-attendance-charts/SKILL.md` with mirror `.agents/skills/sunday-attendance-charts/SKILL.md`\n- `.devin/skills/ueid/SKILL.md` with mirror `.agents/skills/ueid/SKILL.md`\n- `.devin/skills/vestry-governance/SKILL.md` with mirror `.agents/skills/vestry-governance/SKILL.md`\n- `.devin/skills/visitor-followup/SKILL.md` with mirror `.agents/skills/visitor-followup/SKILL.md`\n- `.devin/skills/visitor-lifecycle/SKILL.md` with mirror `.agents/skills/visitor-lifecycle/SKILL.md`\n- `.devin/skills/volunteer-scheduling/SKILL.md` with mirror `.agents/skills/volunteer-scheduling/SKILL.md`\n- `.devin/skills/worship-planning/SKILL.md` with mirror `.agents/skills/worship-planning/SKILL.md`\n\nRules:\n- `.devin/rules/codeigniter-shield.md` with mirror `.agents/rules/codeigniter-shield.md`\n- `.devin/rules/codeigniter.md` with mirror `.agents/rules/codeigniter.md`\n- `.devin/rules/hierarchy-authz.md` with mirror `.agents/rules/hierarchy-authz.md`\n- `.devin/rules/membership-domain.md` with mirror `.agents/rules/membership-domain.md`\n- `.devin/rules/parish-finance.md` with mirror `.agents/rules/parish-finance.md`\n- `.devin/rules/sacraments.md` with mirror `.agents/rules/sacraments.md`\n- `.devin/rules/security.md` with mirror `.agents/rules/security.md`\n- `.devin/rules/ueid.md` with mirror `.agents/rules/ueid.md`\n- `.devin/rules/views.md` with mirror `.agents/rules/views.md`\n\nMatch these against AGENTS.md:42-54: view rules, CI4/Shield rules, membership, sacraments, hierarchy/authz, finance, security, diagnostic playbooks, visitor lifecycle/follow-up, permissions, audit/logging/localization, attendance charts, clergy authorization planning, and UEID. Explain that `.devin/rules` and `.agents/rules` are mirrors and should not diverge; likewise `.devin/skills` and `.agents/skills`. Link contributor workflow expectations in AGENTS.md:15-40 and the precedence guidance in `.devin/skills/project-architecture/SKILL.md`. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
+    },
+    {
+      "title": "Canonical Documentation Map",
+      "purpose": "Measured documentation map distinguishing 31 canonical entries (29 docs plus README/SECURITY) from 83 supplemental docs files, including the 46 date-named supplemental files, and mapping wiki sections to canonical docs.",
+      "page_notes": [
+        {
+          "content": "Use `.devin/wiki-sources/canonical-documentation-map.md` as the authoritative measured reference. Do not call all 83 supplemental files dated reports: only 46 noncanonical filenames carry ISO dates, and some supplemental docs are undated scaffolds or plans. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
+    },
+    {
+      "title": "Static Analysis and Code Quality Tooling",
+      "purpose": "PHPStan configuration, Composer scripts, CI static-analysis jobs, baselines/stubs, and code-quality verification workflow.",
+      "parent": "Agent Rules, Skills and Contributor Conventions",
+      "page_notes": [
+        {
+          "content": "Use composer.json, phpstan.neon, phpstan-baseline.php, phpstan-stubs.php, CI workflow files, and AGENTS.md. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+        }
+      ]
     }
   ]
 }
