@@ -36,6 +36,15 @@ final class ClergyReviewService
         'assisting_bishop' => [],
     ];
 
+    /**
+     * Title-only diocesan offices approved through approveDiocesanNoticeOffice()
+     * without clergy_access_grant provisioning. They still require approval —
+     * an unapproved notice office is pending, not appointed.
+     *
+     * @var list<string>
+     */
+    public const NOTICE_OFFICES = ['canon_to_ordinary', 'diocesan_secretary', 'archdeacon'];
+
     public function __construct(?BaseConnection $db = null, ?ClergyAuthorizationService $authorization = null,
         ?DiocesanOrdinaryReviewService $ordinaryReviews = null)
     {
@@ -1129,6 +1138,83 @@ final class ClergyReviewService
     }
 
     /**
+     * Whether the user holds a current clergy office: active, unrevoked,
+     * inside its term, and non-lay, and either approved or a title-only/custom
+     * office that never passes through an approval path (e.g. curate,
+     * associate_priest, parish_deacon). Permission-bearing offices
+     * (OFFICE_PERMISSIONS) and notice offices (NOTICE_OFFICES) only count
+     * once approved. Drives the portal "awaiting appointment" state —
+     * profile.parish_id is never written for clergy, so it cannot be the
+     * signal.
+     */
+    public function hasAppointedOffice(int $userId): bool
+    {
+        if ($userId <= 0 || ! $this->db->tableExists('leadership_position')) {
+            return false;
+        }
+
+        return $this->appointedOfficeQuery()
+            ->where('user_id', $userId)
+            ->countAllResults() > 0;
+    }
+
+    /**
+     * Batched hasAppointedOffice() for queue rendering: returns the subset
+     * of $userIds holding a current office under the same predicate.
+     *
+     * @param list<int> $userIds
+     * @return array<int, true>
+     */
+    public function appointedUserIds(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter(
+            array_map('intval', $userIds),
+            static fn (int $id): bool => $id > 0
+        )));
+        if ($userIds === [] || ! $this->db->tableExists('leadership_position')) {
+            return [];
+        }
+
+        $appointed = [];
+        foreach ($this->appointedOfficeQuery()
+            ->select('user_id')->distinct()
+            ->whereIn('user_id', $userIds)
+            ->get()->getResultArray() as $row) {
+            $appointed[(int) $row['user_id']] = true;
+        }
+
+        return $appointed;
+    }
+
+    /**
+     * Shared "current office" predicate used by hasAppointedOffice() and
+     * appointedUserIds() — keep the two in lockstep.
+     */
+    private function appointedOfficeQuery(): \CodeIgniter\Database\BaseBuilder
+    {
+        $today = date('Y-m-d');
+        $approvalManagedRoles = array_merge(
+            array_keys(self::OFFICE_PERMISSIONS),
+            self::NOTICE_OFFICES
+        );
+
+        return $this->db->table('leadership_position')
+            ->where('active', 1)
+            ->where('revoked_at', null)
+            ->groupStart()->where('started_at', null)->orWhere('started_at <=', $today)->groupEnd()
+            ->groupStart()->where('ended_at', null)->orWhere('ended_at >=', $today)->groupEnd()
+            ->groupStart()
+                ->where('role_category IS NULL', null, false)
+                ->orWhere('role_category !=', 'lay_staff')
+            ->groupEnd()
+            ->groupStart()
+                ->where('approved_at IS NOT NULL', null, false)
+                ->orWhere('role_code IS NULL', null, false)
+                ->orWhereNotIn('role_code', $approvalManagedRoles)
+            ->groupEnd();
+    }
+
+    /**
      * Review a parish-initiated appointment request.
      *
      * Rejection only flips the request's review_status. Approval runs
@@ -1242,8 +1328,13 @@ final class ClergyReviewService
     {
         $this->lastRevokedDelegationIds = [];
         $position = $this->positions->find($positionId);
-        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0
-            || ($position['role_category'] ?? '') !== 'clergy') {
+        if ($position === null || (int) ($position['person_id'] ?? 0) <= 0) {
+            return false;
+        }
+        // Notice offices may be lay_staff (e.g. a lay diocesan secretary);
+        // they remain revocable here alongside clergy offices.
+        if (($position['role_category'] ?? '') !== 'clergy'
+            && ! in_array((string) ($position['role_code'] ?? ''), self::NOTICE_OFFICES, true)) {
             return false;
         }
         $scope = (string) $position['scope_type'];
@@ -1392,7 +1483,7 @@ final class ClergyReviewService
             || ! empty($position['approved_at'])
             || ! empty($position['revoked_at'])
             || (string) ($position['scope_type'] ?? '') !== 'diocese'
-            || ! in_array((string) ($position['role_code'] ?? ''), ['canon_to_ordinary', 'diocesan_secretary', 'archdeacon'], true)
+            || ! in_array((string) ($position['role_code'] ?? ''), self::NOTICE_OFFICES, true)
             || ! $this->positions->validPositionPayload($position)
             || ! $this->positions->hasPortalAccess((int) ($position['user_id'] ?? 0))) {
             return false;

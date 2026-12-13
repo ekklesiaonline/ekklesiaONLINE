@@ -358,11 +358,21 @@ class ClergyReview extends BaseController
         if (! $this->validate(['evidence_reference' => 'required|max_length[255]'])) {
             return $this->jsonResponse($this->apiErrorPayload('Invalid approval evidence.', 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
         }
-        if (! (new ClergyReviewService())->approveOffice($positionId, (int) auth()->id(),
-            (string) $this->request->getPost('evidence_reference'))) {
+        // Notice offices (canon_to_ordinary, diocesan_secretary, archdeacon)
+        // approve without grant provisioning; permission-bearing offices go
+        // through approveOffice(). One endpoint keeps the queue UI uniform.
+        $position = model('LeadershipPositionModel')->find($positionId);
+        $noticeOffice = is_array($position)
+            && in_array((string) ($position['role_code'] ?? ''), ClergyReviewService::NOTICE_OFFICES, true);
+        $review = new ClergyReviewService();
+        $evidence = (string) $this->request->getPost('evidence_reference');
+        $approved = $noticeOffice
+            ? $review->approveDiocesanNoticeOffice($positionId, (int) auth()->id(), $evidence)
+            : $review->approveOffice($positionId, (int) auth()->id(), $evidence);
+        if (! $approved) {
             return $this->jsonResponse($this->apiErrorPayload('Appointment is out of scope, ineligible or conflicts with a current incumbent.', 409, 'OFFICE_CONFLICT'), 409);
         }
-        $this->audit()->log('clergy.appointment.approve', [
+        $this->audit()->log($noticeOffice ? 'clergy.notice_office.approve' : 'clergy.appointment.approve', [
             'entity_type' => 'leadership_position', 'entity_id' => $positionId,
         ]);
         return $this->jsonResponse(['success' => true, 'message' => 'Clergy office approved.']);

@@ -117,6 +117,8 @@ return [
     'queueWorkQueues' => 'Colas de Trabajo',
     'queueAppointmentRequests' => 'Solicitudes de Nombramiento',
     'queuePendingOffices' => 'Oficios Pendientes de Aprobación',
+    'queueAwaitingAppointment' => 'A la Espera de Nombramiento',
+    'awaitingAppointmentHelp' => 'Clero del padrón de esta diócesis sin oficio vigente ni gestiones pendientes. Su perfil muestra el aviso de nombramiento pendiente hasta que se apruebe un oficio.',
     'queueCandidates' => 'Candidatos de Revisión del Registro',
     'queueUnverifiedOrdinations' => 'Ordenaciones por Verificar',
     'queueDelegations' => 'Delegaciones Activas',

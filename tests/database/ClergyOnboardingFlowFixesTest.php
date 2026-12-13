@@ -106,6 +106,170 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
         $joinResp->assertSessionHas('error');
     }
 
+    public function testAppointedClergyProfileHidesAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('Badge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'Badge Diocese');
+        $parishId = $this->insertParish($dioceseId, 'Badge Parish');
+
+        // Approved parish office but profile.parish_id stays NULL — the
+        // canonical office state, not the member parish mirror, clears the badge.
+        $clericId = $this->insertAppointedCleric($dioceseId, $parishId, 'badge.appointed.cleric');
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertDontSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    public function testPendingOfficeClergyProfileStillShowsAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('PendingBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'PendingBadge Diocese');
+        $parishId = $this->insertParish($dioceseId, 'PendingBadge Parish');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'badge.pending.cleric');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+
+        // Staged but unapproved permission-bearing office: appointment is
+        // recorded yet not effective, so the cleric is still awaiting it.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Rector',
+            'role_code' => 'rector',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d'),
+        ]);
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    public function testDiocesanOfficeClergyProfileHidesAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('DioceseBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'DioceseBadge Diocese');
+
+        // Approved diocesan office (no parish at all) still counts as appointed.
+        $clericId = $this->insertOrdinary($dioceseId, 'badge.diocesan.cleric');
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertDontSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    public function testTitleOnlyOfficeClergyProfileHidesAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('TitleBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'TitleBadge Diocese');
+        $parishId = $this->insertParish($dioceseId, 'TitleBadge Parish');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'badge.curate.cleric');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+
+        // curate never passes through approveOffice(), so approved_at stays
+        // NULL forever — an active title-only office is still an appointment.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Curate',
+            'role_code' => 'curate',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+        ]);
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertDontSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    public function testLayOnlyOfficeClergyProfileStillShowsAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('LayBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'LayBadge Diocese');
+        $parishId = $this->insertParish($dioceseId, 'LayBadge Parish');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'badge.warden.cleric');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+
+        // A lay_staff office is not a clergy appointment.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Warden',
+            'role_code' => 'warden',
+            'role_category' => 'lay_staff',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'vestry-minutes-1',
+        ]);
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    public function testEndedOfficeClergyProfileShowsAwaitingBadgeAgain(): void
+    {
+        $provinceId = $this->insertProvince('EndedBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'EndedBadge Diocese');
+        $parishId = $this->insertParish($dioceseId, 'EndedBadge Parish');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'badge.ended.cleric');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+
+        // Approved office whose term already ended: the appointment is over.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Supply Priest',
+            'role_code' => 'priest_in_charge',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-2 years')),
+            'ended_at' => date('Y-m-d', strtotime('-1 day')),
+            'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s', strtotime('-2 years')),
+            'approval_evidence_reference' => 'old-appointment-letter',
+        ]);
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
     public function testMemberSearchWithDioceseScopeIncludesUnappointedDiocesanClergy(): void
     {
         $provinceId = $this->insertProvince('Search Province');
@@ -803,6 +967,203 @@ final class ClergyOnboardingFlowFixesTest extends CIUnitTestCase
             ->post('diocese/clergy/' . $clericId . '/resend-invitation');
         $disabled->assertRedirect();
         $disabled->assertSessionHas('error');
+    }
+
+    public function testAwaitingAppointmentQueueListsClergyWithoutOfficeOrPendingWork(): void
+    {
+        $provinceId = $this->insertProvince('AwaitQ Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'AwaitQ Diocese');
+        $parishId = $this->insertParish($dioceseId, 'AwaitQ Parish');
+        $ordinaryId = $this->insertOrdinaryWithGrant($dioceseId, 'awaitq.ordinary');
+
+        // No office at all → awaiting appointment.
+        $waitingId = $this->insertClergyAccount($dioceseId, 'awaitq.waiting');
+        $this->db->table('profile')->where('user_id', $waitingId)->update(['portal_access' => 'enabled']);
+
+        // Approved parish office → appointed, not awaiting.
+        $this->insertAppointedCleric($dioceseId, $parishId, 'awaitq.appointed');
+
+        // Pending hire request → listed in the requests queue, not awaiting.
+        $requestedId = $this->insertClergyAccount($dioceseId, 'awaitq.requested');
+        $this->db->table('profile')->where('user_id', $requestedId)->update(['portal_access' => 'enabled']);
+        $requestedPersonId = (int) $this->db->table('user_person')->where('user_id', $requestedId)->get()->getRow('person_id');
+        $this->db->table('clergy_appointment_request')->insert([
+            'person_id' => $requestedPersonId,
+            'parish_id' => $parishId,
+            'diocese_id' => $dioceseId,
+            'proposed_office' => 'rector',
+            'review_status' => 'pending',
+            'requested_by_user_id' => $ordinaryId,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->injectAuth($ordinaryId, ['clergy.manage', 'clergy.appointment.manage'], ['dioceseadmin', 'clergy']);
+
+        $resp = $this->get('diocese/clergy');
+        $resp->assertOK();
+        $html = (string) $resp->getBody();
+        $start = strpos($html, 'id="queue-awaiting-appointment"');
+        $end = strpos($html, 'id="queue-appointment-requests"');
+        self::assertNotFalse($start);
+        self::assertNotFalse($end);
+        $section = substr($html, $start, $end - $start);
+        self::assertStringContainsString('Awaitq.waiting', $section);
+        self::assertStringNotContainsString('Awaitq.appointed', $section);
+        self::assertStringNotContainsString('Awaitq.requested', $section);
+    }
+
+    public function testNoticeOfficeAppearsInPendingQueueAndApprovesViaEndpoint(): void
+    {
+        $provinceId = $this->insertProvince('NoticeQ Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'NoticeQ Diocese');
+        $ordinaryId = $this->insertOrdinaryWithGrant($dioceseId, 'noticeq.ordinary');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'noticeq.canon');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $personId,
+            'order_code' => 'priest',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'licensed',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Canon to the Ordinary',
+            'role_code' => 'canon_to_ordinary',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d'),
+        ]);
+        $canonPosId = (int) $this->db->insertID();
+
+        // Lay diocesan secretary notice office — revocable through the same queue.
+        $secId = $this->insertClergyAccount($dioceseId, 'noticeq.secretary');
+        $this->db->table('profile')->where('user_id', $secId)->update(['portal_access' => 'enabled']);
+        $secPersonId = (int) $this->db->table('user_person')->where('user_id', $secId)->get()->getRow('person_id');
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $secId,
+            'person_id' => $secPersonId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Diocesan Secretary',
+            'role_code' => 'diocesan_secretary',
+            'role_category' => 'lay_staff',
+            'active' => 1,
+            'started_at' => date('Y-m-d'),
+        ]);
+        $secPosId = (int) $this->db->insertID();
+
+        $this->injectAuth($ordinaryId, ['clergy.manage', 'clergy.appointment.manage'], ['dioceseadmin', 'clergy']);
+
+        $resp = $this->get('diocese/clergy');
+        $resp->assertOK();
+        $resp->assertSee('canon_to_ordinary');
+        $resp->assertSee('diocesan_secretary');
+
+        // Neither holder is "awaiting appointment" — both have a staged office.
+        $html = (string) $resp->getBody();
+        $awaitStart = strpos($html, 'id="queue-awaiting-appointment"');
+        $awaitEnd = strpos($html, 'id="queue-appointment-requests"');
+        self::assertNotFalse($awaitStart);
+        self::assertNotFalse($awaitEnd);
+        $awaitSection = substr($html, $awaitStart, $awaitEnd - $awaitStart);
+        self::assertStringNotContainsString('Noticeq.canon', $awaitSection);
+        self::assertStringNotContainsString('Noticeq.secretary', $awaitSection);
+
+        $approve = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('diocese/clergy-review/office/' . $canonPosId . '/approve', [
+                'evidence_reference' => 'diocesan-notice-2026-014',
+            ]);
+        $approve->assertOK();
+        $approveJson = json_decode((string) $approve->getJSON(), true);
+        self::assertTrue($approveJson['success'] ?? false);
+        self::assertNotNull($this->db->table('leadership_position')->where('id', $canonPosId)->get()->getRow('approved_at'));
+        // Notice offices never provision grants.
+        self::assertSame(0, $this->db->table('clergy_access_grant')->where('source_position_id', $canonPosId)->countAllResults());
+
+        $revoke = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('diocese/clergy-review/office/' . $secPosId . '/revoke', []);
+        $revoke->assertOK();
+        $revokeJson = json_decode((string) $revoke->getJSON(), true);
+        self::assertTrue($revokeJson['success'] ?? false);
+        $secRow = $this->db->table('leadership_position')->where('id', $secPosId)->get()->getRowArray();
+        self::assertSame(0, (int) $secRow['active']);
+        self::assertNotNull($secRow['revoked_at']);
+    }
+
+    public function testUnapprovedNoticeOfficeStillShowsAwaitingBadge(): void
+    {
+        $provinceId = $this->insertProvince('NoticeBadge Province');
+        $dioceseId = $this->insertDiocese($provinceId, 'NoticeBadge Diocese');
+
+        $clericId = $this->insertClergyAccount($dioceseId, 'noticebadge.canon');
+        $this->db->table('profile')->where('user_id', $clericId)->update(['portal_access' => 'enabled']);
+        $personId = (int) $this->db->table('user_person')->where('user_id', $clericId)->get()->getRow('person_id');
+
+        // A staged-but-unapproved notice office is pending, not appointed.
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $clericId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Canon to the Ordinary',
+            'role_code' => 'canon_to_ordinary',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'active' => 1,
+            'started_at' => date('Y-m-d'),
+        ]);
+        $posId = (int) $this->db->insertID();
+
+        $this->injectAuth($clericId, ['profile.edit', 'dashboard.view'], ['clergy']);
+
+        $resp = $this->get('profile');
+        $resp->assertOK();
+        $resp->assertSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+
+        $this->db->table('leadership_position')->where('id', $posId)->update([
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approved_by_user_id' => 999,
+            'approval_evidence_reference' => 'diocesan-notice-1',
+        ]);
+
+        $respApproved = $this->get('profile');
+        $respApproved->assertOK();
+        $respApproved->assertDontSee(lang('ClergyPortal.awaitingAppointmentTitle'));
+    }
+
+    private function insertOrdinaryWithGrant(int $dioceseId, string $username): int
+    {
+        $userId = $this->insertOrdinary($dioceseId, $username);
+        $posId = (int) $this->db->table('leadership_position')
+            ->where('user_id', $userId)->where('role_code', 'diocesan_bishop')->get()->getRow('id');
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $userId,
+            'permission' => 'clergy.appointment.manage',
+            'scope_type' => 'diocese',
+            'scope_id' => $dioceseId,
+            'source_position_id' => $posId,
+            'grant_type' => 'office',
+            'granted_by_user_id' => 999,
+            'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+
+        return $userId;
     }
 
     private function insertDioceseAdmin(int $dioceseId, string $username): int

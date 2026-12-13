@@ -7,7 +7,10 @@
 $locale = service('request')->getLocale() ?: config('App')->defaultLocale;
 $isElevatedAdmin = $isElevatedAdmin ?? false;
 $isClergy = $isClergy ?? false;
-$isClergyAwaitingAppointment = $isClergy && empty($profile['parish_id']);
+// Controller-computed: clergy hold no profile.parish_id by design, so the
+// awaiting state comes from canonical office data, not the parish mirror.
+$isClergyAwaitingAppointment = $isClergyAwaitingAppointment ?? ($isClergy && empty($profile['parish_id']));
+$isClergyWithoutParish = $isClergy && empty($profile['parish_id']);
 $adminScope = $adminScope ?? null;
 // Elevated admins (system/province/diocese) are not tied to a single parish by
 // design, so their real affiliation status should be shown as-is rather than
@@ -58,6 +61,20 @@ $memberStatusColor = match ($membershipStatus) {
     default => 'secondary'
 };
 
+// One badge rule for the header and both tab panes: awaiting clerics see the
+// appointment notice, appointed clerics without a parish mirror see a neutral
+// Clergy badge, and everyone else sees their membership status.
+if ($isClergyAwaitingAppointment) {
+    $statusBadgeColor = 'info';
+    $statusBadgeLabel = lang('ClergyPortal.awaitingAppointmentTitle');
+} elseif ($isClergyWithoutParish) {
+    $statusBadgeColor = 'secondary';
+    $statusBadgeLabel = lang('Leadership.roleCategoryClergy');
+} else {
+    $statusBadgeColor = $memberStatusColor;
+    $statusBadgeLabel = lang('Profile.status' . ucfirst($membershipStatus));
+}
+
 $completionColor = match (true) {
     $completionPct >= 80 => 'success',
     $completionPct >= 50 => 'warning',
@@ -99,15 +116,9 @@ $adminParishNames = $hasAdminScope
                 <div class="flex-grow-1 text-center text-md-start">
                     <h3 class="mb-1"><?= esc($displayName) ?></h3>
                     <p class="text-muted mb-2"><?= esc($user->email) ?></p>
-                    <?php if ($isClergyAwaitingAppointment): ?>
-                        <span class="badge border border-info text-info fw-normal">
-                            <?= esc(lang('ClergyPortal.awaitingAppointmentTitle')) ?>
-                        </span>
-                    <?php else: ?>
-                        <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal">
-                            <?= lang('Profile.status' . ucfirst($membershipStatus)) ?>
-                        </span>
-                    <?php endif; ?>
+                    <span class="badge border border-<?= $statusBadgeColor ?> text-<?= $statusBadgeColor ?> fw-normal">
+                        <?= esc($statusBadgeLabel) ?>
+                    </span>
                 </div>
                 <div class="flex-shrink-0 text-center" style="min-width: 160px;">
                     <div class="completion-pct text-<?= $completionColor ?>"><?= $completionPct ?>%</div>
@@ -362,8 +373,8 @@ $adminParishNames = $hasAdminScope
                         <li class="list-group-item px-0">
                             <div class="text-muted small"><?= lang('Profile.membershipStatus') ?></div>
                             <div>
-                                <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal">
-                                    <?= lang('Profile.status' . ucfirst($membershipStatus)) ?>
+                                <span class="badge border border-<?= $statusBadgeColor ?> text-<?= $statusBadgeColor ?> fw-normal">
+                                    <?= esc($statusBadgeLabel) ?>
                                 </span>
                             </div>
                         </li>
@@ -495,8 +506,8 @@ $adminParishNames = $hasAdminScope
                                 <li class="list-group-item px-0">
                                     <div class="text-muted small"><?= lang('Profile.membershipStatus') ?></div>
                                     <div>
-                                        <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal">
-                                            <?= lang('Profile.status' . ucfirst($membershipStatus)) ?>
+                                        <span class="badge border border-<?= $statusBadgeColor ?> text-<?= $statusBadgeColor ?> fw-normal">
+                                            <?= esc($statusBadgeLabel) ?>
                                         </span>
                                     </div>
                                 </li>

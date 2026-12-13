@@ -68,6 +68,43 @@ $queueName = static function (array $row): string {
 
 <?php if ($queues['can_appointments'] ?? false): ?>
     <div class="col-12">
+        <div class="card" id="queue-awaiting-appointment">
+            <div class="card-header"><?= lang('Clergy.queueAwaitingAppointment') ?> <span class="badge border border-primary text-primary fw-normal"><?= count($queues['awaiting_appointment'] ?? []) ?></span></div>
+            <div class="card-body">
+                <p class="text-muted small mb-3"><?= lang('Clergy.awaitingAppointmentHelp') ?></p>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead><tr><th scope="col"><?= lang('Clergy.colPerson') ?></th><th scope="col"><?= lang('Clergy.colEmail') ?></th><th scope="col"><?= lang('Clergy.colPortalAccess') ?></th><th scope="col"><?= lang('App.colActions') ?></th></tr></thead>
+                        <tbody>
+                        <?php foreach (($queues['awaiting_appointment'] ?? []) as $row): ?>
+                            <?php
+                            $portalAccess = (string) ($row['portal_access'] ?? 'none');
+                            $portalColor = ['enabled' => 'success', 'invited' => 'warning', 'none' => 'secondary'][$portalAccess] ?? 'secondary';
+                            $portalLabel = lang('Clergy.portalAccess.' . $portalAccess);
+                            if ($portalLabel === 'Clergy.portalAccess.' . $portalAccess) {
+                                $portalLabel = $portalAccess;
+                            }
+                            ?>
+                            <tr>
+                                <td><a href="<?= base_url('diocese/clergy/' . (int) $row['id']) ?>"><?= esc(trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''))) ?: '—' ?></a></td>
+                                <td><?= esc($row['email'] ?? '—') ?></td>
+                                <td><span class="badge border border-<?= $portalColor ?> text-<?= $portalColor ?> fw-normal"><?= esc($portalLabel) ?></span></td>
+                                <td class="text-nowrap">
+                                    <a class="btn btn-outline-primary btn-sm" href="<?= base_url('diocese/clergy/' . (int) $row['id']) ?>"><?= lang('Clergy.actionView') ?></a>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (empty($queues['awaiting_appointment'])): ?>
+                            <tr><td colspan="4" class="text-center text-muted py-3"><?= lang('Clergy.queueEmpty') ?></td></tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
         <div class="card" id="queue-appointment-requests">
             <div class="card-header"><?= lang('Clergy.queueAppointmentRequests') ?> <span class="badge border border-primary text-primary fw-normal"><?= count($queues['appointment_requests'] ?? []) ?></span></div>
             <div class="card-body">
