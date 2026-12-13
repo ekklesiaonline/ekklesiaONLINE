@@ -1,0 +1,14 @@
+# Service Inventory — Parish operations and configuration
+
+Generated reference for DeepWiki steering on 2026-12-13. This file is a static inventory generated from the PHP files in `app/Services/`; consumer paths come from a direct class-name scan of production PHP and must be re-verified before refactoring. This section contains 9 services. Wiki pages using this file must transcribe every service row and must not replace named services with “implied” placeholders.
+
+### Parish operations and configuration (9)
+- `ConfigurationService` — Hierarchical Configuration Service Manages settings across organisational scopes with fallback: Parish → Diocese → Province → Organisation → System → caller-supplied default. Primary consumers: `app/Services/EmailScopeService.php`, `app/Services/EmailSettingsService.php`, `app/Services/GmailOAuthService.php`.
+- `DirectoryReadinessService` — Evaluates whether province, diocese, and active parish hierarchy rows satisfy go-live readiness requirements. Primary consumers: `app/Commands/VerifyDirectoryReadiness.php`, `app/Controllers/Health.php`.
+- `ParishConfigService` — Manages parish-specific configuration, settings, integrations, and provider credentials with encryption support. Primary consumers: `app/Services/VisitorDirectoryService.php`.
+- `ParishDeletionService` — Domain logic for parish deletion: transactional delete with optional purge of nullable-reference rows, plus delete-impact counts for the confirmation UI. Primary consumers: `Diocese/Controllers/Parishes.php`.
+- `ParishReportApprovalService` — Each signature binds the frozen canonical report, not the financial-summary row. Primary consumers: `app/Controllers/Parish/ReportApprovals.php`, `app/Models/ParishReportModel.php`.
+- `ParishScopeValidator` — Centralized parish-scope authorization helper. Determines whether the currently authenticated actor may access or mutate data for a given parish, respecting system/province/diocese/parishadmin boundaries. Primary consumers: `app/Config/Services.php`.
+- `ParishStaffService` — Domain logic for parish staff management: email identity lookup, profile provisioning for staff, group membership operations, username generation, and role audit logging. Primary consumers: `Diocese/Controllers/ParishStaff.php`, `Diocese/Controllers/Parishes.php`.
+- `SystemSettingService` — Reads and writes system settings, grouped configuration, password/lockout policy, MFA scope, and maintenance-mode flags. Primary consumers: `app/Authentication/ScopedEmail2FA.php`, `app/Config/Services.php`, `app/Controllers/SystemAudit.php` (+2 more).
+- `UploadPathService` — Centralizes relative and absolute upload paths for avatars, parish branding, event media, and attachments. Primary consumers: `Clergy/Controllers/Events.php`, `Clergy/Controllers/Members.php`, `Diocese/Controllers/Parishes.php` (+3 more).
