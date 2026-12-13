@@ -1,42 +1,58 @@
 {
   "repo_notes": [
     {
-      "content": "**ekklesiaONLINE** is a multiparish management system built for Episcopal provinces, dioceses and parish networks. Designed to streamline administrative tasks, it covers member management, liturgical service tracking, guest follow-up automation, financial accounting, volunteer coordination, event management, and worship planning. Each parish has its own administrators (clergy, vestry members[Senior and Junior Wardens, clerk, treasurer, secretary], ministry leaders) who manage only their own parish data. Diocesan bishop and administrative staff have edits permission as set in the system Role policy for their diocese."
+      "content": "ekklesiaONLINE is a multiparish management system for Episcopal provinces, dioceses, parish networks, clergy, vestry officers, finance officers, ministry coordinators, and members. It combines membership and canonical identity, visitor follow-up, worship and attendance, finance, events, volunteers, governance, clergy review/transfers, scoped email, and operational auditing."
+    },
+    {
+      "content": "Generation requirements for every page: verify claims against the current checkout before writing; do not copy stale counts or filenames from memory; end each page with a \"Sources:\" footer citing real file:line references; use Mermaid only with double-quoted node/state/participant labels and no color directives; do not add emojis or icons; explicitly mark commented-out, disabled, schema-drifted, deprecated, or compatibility-only behavior."
+    },
+    {
+      "content": "Important version nuance as of this regeneration: composer.json constrains PHP ^8.5, codeigniter4/framework ^4.7, and codeigniter4/shield ^1.4 (composer.json:12-18); composer.lock currently installs framework v4.7.7 and Shield v1.5.0. AGENTS.md:5 still describes Shield 1.4+ as v1.4.1, so distinguish declared constraints, locked packages, and that historical note rather than repeating v1.4.1 as the current locked version."
     }
   ],
   "pages": [
     {
       "title": "Overview",
-      "purpose": "Introduce ekklesiaONLINE: a CodeIgniter 4 + Shield multitenant church management platform organized by ecclesiastical hierarchy (System → Province → Diocese → Parish → Personal). Summarize modules and link to child pages.",
+      "purpose": "Rapid system orientation: verified stack, ecclesiastical hierarchy, request lifecycle, canonical identity chain, module map, and pointers into every major subsystem.",
       "page_notes": [
         {
-          "content": "Add emojies and icons to improve the description"
+          "content": "Build this page as the rapid onboarding map, not as a feature brochure.\n\nRequired verified framing:\n- PHP requirement is `^8.5`; framework requirement is `^4.7`; Shield requirement is `^1.4` in composer.json:12-18. Also state locked versions from composer.lock when citing installed dependencies, currently framework v4.7.7 and Shield v1.5.0, and note that AGENTS.md:5 is a historical minimum/statement rather than the current lockfile version.\n- Hierarchy is System -> Province -> Diocese -> Parish -> Personal from AGENTS.md:7-13. Deanery is geographic beneath diocese, not an administrative tier.\n- `BaseController::resolveDashboardScope()` and `BaseController::isElevatedAdmin()` are canonical at app/Controllers/BaseController.php:1026-1127 and app/Controllers/BaseController.php:178-190.\n\nInclude this exact request-lifecycle diagram, then explain it in at most six bullets:\n```mermaid\nflowchart TD\n    A[\"HTTP request\"] --> B[\"app/Config/Routes.php\"]\n    B --> B1[\"Scoped Shield shadow routes and legacy redirects\"]\n    B --> C[\"Module Config/Routes.php files\"]\n    B1 --> D[\"Global and route filters\"]\n    C --> D\n    D --> D1[\"session and permission:* filters\"]\n    D --> D2[\"loginRateLimit and apiRateLimit filters\"]\n    D --> D3[\"RegistrationGateFilter\"]\n    D --> D4[\"ForcePasswordResetFilter\"]\n    D --> D5[\"DeviceVerificationFilter and scope filters\"]\n    D1 --> E[\"Controller\"]\n    D2 --> E\n    D3 --> E\n    D4 --> E\n    D5 --> E\n    E --> F[\"Domain service\"]\n    F --> G[\"Scoped model query\"]\n    G -->|\"parish_id unless BaseController::isElevatedAdmin()\"| H[\"Database\"]\n    F --> I[\"View, redirect, or JSON response\"]\n```\n\nInclude this exact identity-chain diagram. Verify table/field names against `app/Database/Migrations`, `app/Models`, and the baseline `app/Database/canonical_schema_tables.sql` (`users` around lines 2126-2140, `user_person` around lines 2029-2041, `person` around lines 1479-1493, `profile` around lines 1641-1685, `parish_affiliation` around lines 1244-1267) before rendering. Explain that early base tables are represented in the canonical schema baseline while later migrations alter them incrementally:\n```mermaid\nflowchart LR\n    U[\"users\nid, active\"] -->|\"users.id = user_person.user_id\"| UP[\"user_person\nuser_id, person_id, is_primary\"]\n    P[\"person\nid canonical pastoral identity\"] -->|\"person.id = user_person.person_id\"| UP\n    U -->|\"users.id = profile.user_id\"| PR[\"profile\nuser_id, person_id, parish_id, portal_access\"]\n    P -->|\"person.id = profile.person_id nullable\"| PR\n    P -->|\"person.id = parish_affiliation.person_id\"| PA[\"parish_affiliation\nparish_id, person_id, linked_user_id, membership_status\"]\n    U -->|\"users.id = parish_affiliation.linked_user_id nullable\"| PA\n    PC[\"parish\nid\"] -->|\"parish.id = parish_affiliation.parish_id\"| PA\n```\n\nInclude this exact module map. `composer.json:26-38` defines the eight PSR-4 module roots; `app/Config/Routes.php:87-115` loads each module route file. Outside the modules, list the 15 System* controller classes in `app/Controllers` and identify `app/Controllers/SystemAdminService.php` as a shared trait, not a controller:\n```mermaid\nflowchart TD\n    R[\"app/Config/Routes.php\"] --> P[\"Province\\\"]\n    R --> D[\"Diocese\\\"]\n    R --> C[\"Clergy\\\"]\n    R --> PA[\"Parish\\\"]\n    R --> W[\"Worship\\\"]\n    R --> F[\"Finance\\\"]\n    R --> V[\"Volunteer\\\"]\n    R --> M[\"MemberPortal\\\"]\n    R --> S[\"app/Controllers/System* outside modules\"]\n    S --> S1[\"SystemDashboard, SystemOverview, SystemMissionOutcomes\"]\n    S --> S2[\"SystemProvinces, SystemDioceses, SystemAdminUsers, SystemPrimary\"]\n    S --> S3[\"SystemSettings, SystemAudit, SystemEmailSettingsController\"]\n    S --> S4[\"SystemEvents, SystemEventCalendars, SystemFollowupWorkflow\"]\n    S --> S5[\"SystemChartOfAccounts, SystemDiocesanOrdinaries\"]\n    S --> S6[\"SystemAdminService trait shared by system controllers\"]\n```\n\nThe relevant-source-files heading must cite `composer.json`, `AGENTS.md`, `app/Config/Routes.php`, `app/Controllers/BaseController.php`, `app/Config/Filters.php`, and `app/Database/canonical_schema_tables.sql`; do not limit it to clergy-review files."
         }
       ]
     },
     {
       "title": "Getting Started and Development Workflow",
-      "purpose": "Composer setup, environment config, spark commands, PHPUnit testing, PHPStan, agent rules/skills (.devin, .agents) and repo conventions.",
-      "parent": "Overview",
+      "purpose": "Composer/PHP setup, environment configuration, spark usage, PHPUnit/PHPStan invocation, seeding/readiness checks, and repository workflow conventions for new contributors.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Ground setup instructions in composer.json:12-24, composer.json:58-72, AGENTS.md:15-31, README.md, docs/HOSTGATOR_DEPLOY.md, and docs/MIGRATIONS_AND_SEEDERS.md. State explicitly that tests run with `vendor/bin/phpunit --no-coverage`, not `php spark test`."
         }
-      ]
+      ],
+      "parent": "Overview"
     },
     {
       "title": "Module Layout and Routing",
-      "purpose": "PSR-4 module namespaces (Province, Diocese, Clergy, Parish, Worship, Finance, Volunteer, MemberPortal), per-module Routes/Config, layouts, and legacy route retirement.",
-      "parent": "Overview",
+      "purpose": "PSR-4 module namespaces, app-level compatibility routes, module route loading, controller ownership boundaries, layouts, and deprecated route shims.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Use composer.json:26-38, app/Config/Routes.php:87-115, each module `Config/Routes.php`, docs/MODULARIZATION_CUTOVER_EXECUTION_PLAN.md, docs/MEMBERPORTAL_CUTOVER_CHECKLIST.md, and docs/FINAL_REPOSITORY_CONTROLLER_OWNERSHIP_SCAN.md. Distinguish owning module routes from legacy redirects/shims."
         }
-      ]
+      ],
+      "parent": "Overview"
+    },
+    {
+      "title": "Service Layer Inventory",
+      "purpose": "Domain-grouped catalog of all services in app/Services, with each service responsibility and its primary controller, command, filter, model, or service consumers.",
+      "page_notes": [
+        {
+          "content": "Create the complete service-layer inventory requested for this page. The repository currently has exactly 97 PHP service files directly under `app/Services/`; count the files again during generation and update the count if the checkout changes. Group every service by domain and give exactly one line per service: name, responsibility, and primary consumers. Do not omit services without controllers; mark service-to-service, service-locator, command-only, or no-direct-production-reference consumers accurately.\n\nUse this statically generated inventory as the checklist and starting evidence, then inspect each file for missing responsibility detail:\n\nStatic inventory generated from the 97 PHP files in `app/Services/`; consumer paths come from a direct class-name scan of production PHP and should be re-verified before refactoring.\n\n### Identity, people, and membership (30)\n- `AccountCreationService` — Shared account-creation pipeline extracted from Clergy\\Members::store(): Shield user → group assignment → profile + canonical person link → PersonProfileSyncService, all inside one transaction. Primary consumers: `Clergy/Controllers/Members.php`, `Diocese/Controllers/ClergyAccounts.php`.\n- `AdminCreationService` — Creates system/province/diocese admin accounts, assigns the requested admin group, activates the Shield user, and dispatches invitation credentials. Primary consumers: `app/Controllers/DioceseAdminUsers.php`, `app/Controllers/SystemAdminService.php`, `app/Controllers/SystemAdminUsers.php`.\n- `AdminInvitationService` — Sends admin invitation email with credential/setup links through the scoped mailer. Primary consumers: `app/Controllers/DioceseParishAdmins.php`, `app/Controllers/ProvinceDioceseAdmins.php`, `app/Controllers/SystemAdminUsers.php` (+1 more).\n- `FamilyService` — Domain logic for family management: validation rules, parish-scoped lookups, membership checks, and the transactional create-family- with-head operation. Primary consumers: `Clergy/Controllers/PeopleFamilies.php`.\n- `MemberAccessService` — Creates non-portal user/profile shells, enables portal access, sends invites, and activates access after password setup. Primary consumers: `Clergy/Controllers/People.php`, `MemberPortal/Controllers/Families.php`, `app/Config/Services.php` (+3 more).\n- `MemberAffiliationService` — Owns parish_affiliation write paths for member parish attachment: attach/detach/home-parish transactions (each spanning the affiliation table plus the legacy profile mirror), affiliation deactivation on. Primary consumers: `Clergy/Controllers/Members.php`, `MemberPortal/Controllers/Profile.php`, `MemberPortal/Controllers/ProfileOnboarding.php` (+1 more).\n- `MemberMergeService` — Handles three operations: 1. findDuplicatesForParish() — detect probable duplicate pairs within a parish 2. Primary consumers: `Clergy/Controllers/MemberMerge.php`, `app/Libraries/SchemaResolver.php`.\n- `MembershipPathwayService` — Centralized membership-pathway transitions for parish_affiliation. The affiliation's membership_status is the canonical parish-relationship state. Primary consumers: `Clergy/Controllers/Members.php`, `Clergy/Controllers/VisitorLifecycle.php`, `app/Services/MemberAffiliationService.php` (+3 more).\n- `MembershipStatusService` — Defines and normalizes canonical parish-affiliation statuses, pathway ordering, labels, and register/good-standing semantics. Primary consumers: `Clergy/Controllers/Members.php`, `Clergy/Controllers/MembersAffiliation.php`, `MemberPortal/Controllers/Profile.php` (+3 more).\n- `NonPortalMemberProvisioningService` — Creates non-portal member records and revokes portal access when no active leadership positions block removal. Primary consumers: `Clergy/Controllers/Members.php`, `app/Controllers/BaseController.php`, `app/Libraries/SchemaResolver.php` (+1 more).\n- `PathwayStageService` — Maintains parish_affiliation.pathway_stage — the denormalized 1-3 stage of the membership pathway: 1 The Anglican Way — covenant member (affiliation membership_status = 'member'; inactive members keep their. Primary consumers: `Clergy/Controllers/Groups.php`, `Volunteer/Controllers/Volunteers.php`, `app/Services/MembershipPathwayService.php` (+1 more).\n- `PeopleDirectoryService` — Assembles parish-scoped people-directory lists, counts, status totals, and export rows. Primary consumers: `Clergy/Controllers/People.php`, `app/Libraries/SchemaResolver.php`.\n- `PeopleViewDataService` — M1/M3: Extracted from Clergy\\Controllers\\People to reduce fat-controller DB usage and improve testability via constructor injection. Primary consumers: `Clergy/Controllers/People.php`, `Clergy/Controllers/PeopleFamilies.php`, `Clergy/Controllers/PeopleFinance.php` (+2 more).\n- `PersonCleanupService` — Safely clean up canonical person rows and user/person links when a user or profile is removed. Primary consumers: `app/Services/MemberAffiliationService.php`, `app/Services/MemberMergeService.php`, `app/Services/PersonMergeService.php` (+1 more).\n- `PersonContactService` — Encrypts/decrypts contact fields and derives deterministic keyed phone/email blind indexes. Primary consumers: `Clergy/Controllers/People.php`, `app/Commands/EncryptionRehashIndexes.php`, `app/Models/PersonModel.php` (+3 more).\n- `PersonConversionService` — Promotes a visitor/regular-attender person into full member status through the canonical conversion workflow. Primary consumers: `Clergy/Controllers/VisitorLifecycle.php`, `app/Services/AccountCreationService.php`, `app/Services/MemberAccessService.php`.\n- `PersonMembershipDetailsService` — Reads and saves sacramental, demographic, age-band, and membership-detail data for canonical person records. Primary consumers: `Clergy/Controllers/People.php`, `app/Services/MemberDashboardDataService.php`, `app/Services/SacramentFlagSyncService.php`.\n- `PersonMergeService` — Merge two canonical person records into one. The source person is removed and all references to it are reassigned to the target person. Primary consumers: `Clergy/Controllers/PersonMerge.php`.\n- `PersonNoteService` — Two responsibilities: 1. addNote() — append a staff-authored note (person_note) to a person. Primary consumers: `Clergy/Controllers/Visitors.php`.\n- `PersonOnboardingService` — Starts and advances canonical person onboarding state for registration and parish-join workflows. Primary consumers: `Clergy/Controllers/People.php`, `MemberPortal/Controllers/ProfileOnboarding.php`, `app/Services/MemberDashboardDataService.php`.\n- `PersonProfileSyncService` — Keep the canonical `person` row in sync with a parish `profile` row. The `person` table is the parish-agnostic pastoral identity (name, contact, birthdate). Primary consumers: `Clergy/Controllers/Members.php`, `Clergy/Controllers/Profile.php`, `Diocese/Controllers/ClergyAccounts.php` (+3 more).\n- `PersonProvisioningService` — Provisions the user/profile/person/affiliation identity set transactionally for a new person. Primary consumers: `app/Services/NonPortalMemberProvisioningService.php`, `app/Services/VisitorIntakeService.php`.\n- `PersonStatusHistoryService` — Records and retrieves canonical person status transitions with actor and reason metadata. Primary consumers: `Clergy/Controllers/People.php`, `app/Models/MemberParishAffiliationModel.php`, `app/Services/MemberDashboardDataService.php` (+3 more).\n- `ProfileLookupService` — Profile lookup helpers that enforce parish scope at the query level. Primary consumers: `app/Config/Services.php`.\n- `RegistrationApprovalService` — Centralised, hierarchy-aware registration approval/dismiss/ban/delete actions. This service is used both by the diocesan/parish moderation UI and by the member-portal onboarding flow. Primary consumers: `Diocese/Controllers/RegistrationRequests.php`, `MemberPortal/Controllers/ProfileOnboarding.php`.\n- `RegistrationNotificationService` — Notifies parish/diocese/province admins when a registration request awaits review, and writes the accompanying parish role audit rows. Primary consumers: `MemberPortal/Controllers/Profile.php`.\n- `RegistrationParishLookupService` — Provides parish eligibility checks, public-safe formatting, and accent/punctuation/abbreviation-aware search for self-registration. Primary consumers: `app/Controllers/Auth/RegisterController.php`.\n- `SacramentFlagSyncService` — Keeps baptism/confirmation status consistent across the three places where it is stored: 1. Primary consumers: `Clergy/Controllers/People.php`, `app/Commands/SacramentsReconcile.php`, `app/Services/MemberDashboardDataService.php` (+1 more).\n- `SacramentalRecordService` — Domain logic for sacramental records and their participants: validation rules, parish-scoped lookups, duplicate-participant checks, persistence, and derived-flag synchronization. Primary consumers: `Clergy/Controllers/PeopleSacraments.php`.\n- `SystemAdminUserService` — Data-access layer for system/province/diocese admin user management: hierarchy lookups, group membership, primary-admin operations, cascade deletes, and directory queries. Primary consumers: `app/Controllers/SystemAdminUsers.php`.\n\n### Finance and accounting (13)\n- `AccountingJournalSyncService` — Provides atomic synchronization between operational cash/bank events (donations, expenses, bank transactions) and double-entry general ledger journal entries (journal_entry and journal_entry_line). Primary consumers: `Finance/Controllers/Donations.php`, `Finance/Controllers/Expenses.php`, `app/Commands/SyncJournalHistory.php`.\n- `AnnualPledgeService` — Domain logic for annual pledge CRUD: validation rules, parish-scoped lookups, and persistence. Primary consumers: `Clergy/Controllers/PeopleFinance.php`.\n- `BankReconciliationService` — Bank reconciliation domain logic. Parish isolation is enforced at the bank_account boundary: callers resolve the account through accountForParish() and downstream operations are keyed off bank_account_id /. Primary consumers: `Finance/Controllers/Banking.php`, `Finance/Controllers/BankingReconciliation.php`.\n- `BankStatementParserService` — Parses bank statement files (OFX, QFX, CSV) into standardized transaction rows. Output row format: [ 'transaction_date' => 'YYYY-MM-DD', 'amount' => float (positive for credits/deposits, negative for. Primary consumers: `Finance/Controllers/BankingImport.php`.\n- `ChartAccountCategoryService` — Defines, seeds, resolves, and labels hierarchical chart-of-account categories for system, diocese, and parish account pickers. Primary consumers: `Diocese/Controllers/ChartOfAccounts.php`, `Finance/Controllers/ChartOfAccounts.php`, `app/Controllers/SystemChartOfAccounts.php`.\n- `DonationService` — Shared domain logic for donation recording: fund/income-account validation, parish-scoped lookups, persistence, and receipt issuance. Primary consumers: `Clergy/Controllers/PeopleFinance.php`, `Finance/Controllers/Donations.php`.\n- `ExpenseReceiptUploadService` — Validates, stores, and removes expense receipt files in the protected upload tree. Primary consumers: `Finance/Controllers/ExpenseExports.php`, `Finance/Controllers/Expenses.php`.\n- `ExpenseService` — Validates parish expense writes, usable funds, expense accounts, parish scope, and persistence rules. Primary consumers: `Finance/Controllers/Expenses.php`.\n- `FinanceReadinessService` — Classifies parish finance readiness, audits unusable-fund states, and optionally provisions the first unrestricted operating fund. Primary consumers: `Finance/Controllers/Donations.php`, `Finance/Controllers/Expenses.php`, `Finance/Controllers/Funds.php` (+2 more).\n- `FinanceReportsDataService` — Read-side aggregation for financial reports: scope summaries, diocese breakdowns, province membership summary, and date validation. Primary consumers: `Finance/Config/Aliases.php`, `Finance/Controllers/Reports.php`, `app/Services/ParochialReportDataService.php`.\n- `GivingStatementService` — Domain service for annual and batch member contribution statements (IRS / donor tax letters). Primary consumers: `Finance/Controllers/Donations.php`.\n- `ParochialReportDataService` — Read-side metric/query assembly for the Episcopal parochial report: parish data, attendance, sacramental, membership, clergy, and financial metrics plus the report view-data builder. Primary consumers: `Worship/Controllers/ParochialReport.php`, `app/Commands/EncryptionRotate.php`.\n- `PledgeFulfillmentService` — Handles automated calculation, synchronization, and state management for annual pledge fulfillment based on member donations categorized as tithe or pledge. Primary consumers: `app/Commands/SyncPledgeFulfillment.php`, `app/Config/Services.php`.\n\n### Clergy and governance (11)\n- `ClergyAuthorizationService` — Ecclesial authority is never inferred from Shield group or numeric rank. Primary consumers: `Diocese/Controllers/ClergyAccounts.php`, `Diocese/Controllers/Dashboard.php`, `MemberPortal/Controllers/LeadershipPositions.php` (+3 more).\n- `ClergyGrantReconciliationService` — Only direct permissions created by a known office/delegation source are mutable. Primary consumers: `app/Commands/ReconcileClergyGrants.php`.\n- `ClergyInvitationService` — Sends a diocesan clergy invitation: a one-click magic-link token email. The invitee lands on the set-password flow (force_reset=1 identity) and MemberAccessService flips profile.portal_access invited → enabled. Primary consumers: `Diocese/Controllers/ClergyAccounts.php`.\n- `ClergyReviewService` — Review is restricted to the ordinary or an explicitly delegated reviewer. Primary consumers: `Diocese/Controllers/ClergyAccounts.php`, `app/Controllers/Diocese/ClergyReview.php`, `app/Controllers/Parish/ReportApprovals.php` (+3 more).\n- `ClergyTransferNotificationService` — Canonical prompt-notice emails for Inter-Diocese Clergy Transfers (Canons III.9.4.b / III.9.4.d / III.7.6.b.2). Primary consumers: `app/Services/ClergyTransferService.php`.\n- `ClergyTransferService` — Inter-Diocese Clergy Transfer Workflow (Letters Dimissory). Canonical alignment (2024 Episcopal Church Constitution & Canons): - Priests: Canon III.9.4 (a)–(f) - Deacons: Canon III.7.6.b (1)–(4) - Vacant see /. Primary consumers: `Diocese/Controllers/ClergyAccounts.php`, `Diocese/Controllers/ClergyTransfers.php`, `MemberPortal/Controllers/ClergyTransfer.php` (+3 more).\n- `DeaneryService` — Deaneries are optional diocesan subdivisions, never admin-rank groups. Primary consumers: `app/Controllers/Diocese/Deaneries.php`.\n- `DiocesanOrdinaryReviewService` — Two-person diocesan record review required before a diocese's first ordinary is installed. Primary consumers: `app/Controllers/SystemDiocesanOrdinaries.php`, `app/Services/ClergyReviewService.php`.\n- `EcclesiasticalAuthorityService` — Resolves the active Ecclesiastical Authority of a diocese under Constitution Art. Primary consumers: `Diocese/Controllers/ClergyTransfers.php`, `app/Controllers/BaseController.php`, `app/Controllers/Diocese/StandingCommittee.php` (+2 more).\n- `LeadershipPositionService` — Domain logic for leadership position CRUD: scope resolution, scope-based manage checks, appointee eligibility, and persistence. Primary consumers: `Clergy/Controllers/PeopleLeadership.php`, `MemberPortal/Controllers/LeadershipPositions.php`, `app/Commands/AuditLeadershipEligibility.php` (+3 more).\n- `StandingCommitteeService` — Diocesan Standing Committee roster management (Constitution Art. IV, Canon I.12). Primary consumers: `Diocese/Controllers/ClergyTransfers.php`, `app/Controllers/Diocese/StandingCommittee.php`, `app/Services/ClergyTransferService.php` (+1 more).\n\n### Follow-up and visitors (8)\n- `CallTaskSyncService` — Keeps call_task rows (the human work queue for the 'call' and 'manual' follow-up channels) in step with their canonical followup_log entries. Primary consumers: `Clergy/Controllers/FollowupTasks.php`, `Clergy/Controllers/VisitorFollowup.php`, `app/Models/FollowupLogModel.php` (+3 more).\n- `FollowupCloneService` — Clones upstream global or diocesan follow-up sequences, actions, and templates into downstream parish or diocese scopes. Primary consumers: `Clergy/Controllers/FollowupSequences.php`, `Clergy/Controllers/VisitorFollowup.php`, `Diocese/Controllers/Parishes.php` (+3 more).\n- `FollowupDispatchService` — Handles channel-specific dispatch for a single followup log entry. Usage (from the spark command or a controller): Primary consumers: `Clergy/Controllers/FollowupTasks.php`, `Clergy/Controllers/VisitorFollowup.php`, `app/Commands/SendFollowups.php` (+1 more).\n- `FollowupPropagationService` — Pushes edits made to upstream follow-up records (global or diocesan sequences/templates/actions) into the downstream clones created from them via FollowupCloneService — and recursively into their clones, so a. Primary consumers: `Diocese/Controllers/FollowupWorkflow.php`, `app/Controllers/SystemFollowupWorkflow.php`, `app/Controllers/UpstreamFollowupWorkflow.php`.\n- `FollowupSequenceService` — Resolves and manages default follow-up sequences across global, diocesan, and parish scopes. Primary consumers: `Clergy/Controllers/FollowupSequences.php`, `Clergy/Controllers/Visitors.php`, `app/Commands/ApplyDefaultFollowupSequence.php` (+3 more).\n- `VisitorDirectoryService` — — canonical read/write facade for the visitor directory (T4.5). A \"visitor\" is a canonical person with a parish_affiliation whose membership_status is 'visitor' (or which carries conversion markers left by a. Primary consumers: `Clergy/Controllers/FollowupTasks.php`, `Clergy/Controllers/FollowupTemplates.php`, `Clergy/Controllers/Import.php` (+3 more).\n- `VisitorFollowupService` — Read-side queries for visitor follow-up workflows: per-person progress badges, next pending action, status counts, single log rows, the manual timeline, and the visitor-hub dashboard aggregates. Primary consumers: `Clergy/Controllers/VisitorFollowup.php`, `Clergy/Controllers/Visitors.php`, `MemberPortal/Controllers/Dashboard.php` (+2 more).\n- `VisitorIntakeService` — Records digital-card/import visitor intake, resolves duplicates through contact indexes, and triggers onboarding/follow-up writes. Primary consumers: `Clergy/Controllers/Import.php`, `app/Services/VisitorDirectoryService.php`.\n\n### Email and messaging (6)\n- `BulkMessageService` — Resolves a parish-scoped audience (membership statuses, small groups, ministry teams, legacy visitors) into canonical recipients, then drafts and dispatches a message_campaign. Primary consumers: `Clergy/Controllers/Messages.php`.\n- `EmailScopeService` — Resolves the effective From identity and SMTP transport for an outbound email based on the hierarchy tier that owns the send. Primary consumers: `Worship/Controllers/ParochialReport.php`, `app/Authentication/ScopedEmail2FA.php`, `app/Authentication/ScopedEmailActivator.php` (+3 more).\n- `EmailSettingsService` — Read/save/test scoped email sender configuration for system, organisation, province, diocese and parish tiers. Primary consumers: `app/Controllers/EmailSettingsTrait.php`.\n- `GmailOAuthService` — OAuth2 lifecycle for the Gmail API outbound transport: - builds the Google consent URL with a signed, single-use state payload - exchanges the auth code, discovers the authorized mailbox address, and persists. Primary consumers: `app/Controllers/EmailOAuthController.php`, `app/Controllers/EmailSettingsTrait.php`, `app/Libraries/Email/GmailApiEmail.php` (+2 more).\n- `MessagingService` — Unified façade for outbound SMS, email, and queued SMS dispatch. Primary consumers: `app/Models/SmsQueueModel.php`, `app/Services/BulkMessageService.php`.\n- `SmsService` — — thin wrapper for outbound SMS dispatch. Integrate a real provider (e.g., Twilio) by: 1. Primary consumers: `app/Commands/ProcessSmsQueue.php`, `app/Services/FollowupDispatchService.php`, `app/Services/MessagingService.php`.\n\n### Dashboards and hierarchy reads (6)\n- `DioceseDashboardDataService` — Read-side query assembly for the diocesan dashboard: membership overview, parish summary rows, attendance aggregates/trends, and the localized recent-network-activity feed. Primary consumers: `Diocese/Controllers/Dashboard.php`.\n- `HierarchyService` — Read-side lookups for the province → diocese → parish hierarchy: option lists for forms, parent-child validity checks, and name resolution. Primary consumers: `Clergy/Controllers/Members.php`, `MemberPortal/Controllers/LeadershipPositions.php`, `MemberPortal/Controllers/Profile.php` (+3 more).\n- `MemberDashboardDataService` — Assembles all personal-data sections for the /me dashboard. Wraps the existing per-person model/service methods so the controller stays thin. Primary consumers: `MemberPortal/Controllers/MyDashboard.php`.\n- `ParishDashboardDataService` — Assembles parish-level KPI data for the parish admin dashboard. Extracts the inline query-builder logic that was previously in MemberPortal\\Controllers\\Dashboard::index() into a testable service. Primary consumers: `Parish/Controllers/Dashboard.php`.\n- `ProvinceDashboardDataService` — Read-side query assembly for the provincial dashboard: date ranges, attendance aggregates, membership/status overviews, diocese summary and health rows, province totals, and recent-services feeds. Primary consumers: `Province/Controllers/Dashboard.php`.\n- `ProvinceStaffDirectoryService` — Read-side staff directory for the province-admin members index: province-level staff (provinceadmin group) and the read-only diocesan staff section (diocesanadmin/parishadmin/clergy within the province. Primary consumers: `Clergy/Controllers/Members.php`.\n\n### Security, audit, and observability (8)\n- `AuditLogQueryService` — Scope-aware read access to the audit_log table: scoped parish resolution, role-dependent action filtering, statistics, filter option lists, and actor autocomplete. Primary consumers: `MemberPortal/Controllers/AuditLogs.php`.\n- `AuditService` — Writes authorization, security, lifecycle, and domain audit events with actor/scope context and redaction-aware payloads. Primary consumers: `MemberPortal/Controllers/ProfileOnboarding.php`, `app/Commands/SendFollowups.php`, `app/Config/Events.php` (+3 more).\n- `DeviceVerificationPolicy` — Single source of truth for the development/testing bypass of the new-device verification challenge. Primary consumers: `app/Filters/DeviceVerificationFilter.php`, `app/Filters/SessionTrackingFilter.php`, `app/Services/ProductionSecurityPosture.php`.\n- `DeviceVerificationService` — Owns the new-device verification challenge lifecycle: - startChallenge(): generates the 6-digit code, stores its SHA-256 hash in the PHP session, and sends the localized email via System transport. Primary consumers: `MemberPortal/Controllers/SessionSecurity.php`, `app/Filters/SessionTrackingFilter.php`.\n- `MonitoringService` — Structured MONITOR logging with sensitive-field/IP redaction, exception capture, slow-query events, and optional daily JSONL files. Primary consumers: `app/Commands/EncryptionAudit.php`, `app/Config/Services.php`, `app/Services/AuditService.php`.\n- `ProductionSecurityPosture` — Boot-time guard that warns when the application is running in production with development-only or insecure configuration. Primary consumers: `app/Config/Events.php`.\n- `SecurityNotificationService` — Sends security-event notification mail (e.g. \"your password was changed\") through the credential mailer: System transport with a System-aligned From mailbox, plus the recipient's tenant display name and. Primary consumers: `app/Controllers/Auth/SetPasswordController.php`, `app/Controllers/DioceseAdminUsers.php`, `app/Controllers/DioceseParishAdmins.php` (+2 more).\n- `TrustedDeviceService` — Implements durable \"remember this device\" trust, decoupled from the short-lived user_session rows. Primary consumers: `MemberPortal/Controllers/SessionSecurity.php`, `app/Controllers/Auth/SetPasswordController.php`, `app/Controllers/DioceseAdminUsers.php` (+3 more).\n\n### Worship, events, and groups (6)\n- `EventCoverUploadService` — Validates, stores, and removes event cover image uploads in the protected upload tree. Primary consumers: `Clergy/Controllers/Events.php`, `Province/Controllers/Events.php`, `Province/Controllers/ProvinceEventsManage.php` (+1 more).\n- `EventPublishService` — Publishes due draft events when the publish_at column exists, failing closed when schema drift leaves it unavailable. Primary consumers: `Clergy/Controllers/Events.php`, `app/Commands/PublishDueEvents.php`, `app/Controllers/SystemEvents.php`.\n- `EventScheduleService` — Normalizes event schedule payloads, combines date/time values, and encodes recurrence days. Primary consumers: `Clergy/Controllers/Events.php`, `Province/Controllers/Events.php`, `Province/Controllers/ProvinceEventsManage.php` (+1 more).\n- `EventVisibilityService` — Enforces event audience visibility and management rights across public, member, parish, diocese, province, and system scopes. Primary consumers: `MemberPortal/Controllers/PublicAssets.php`, `app/Config/Routes.php`, `app/Config/Services.php`.\n- `SmallGroupService` — Small-group membership lifecycle. Membership is keyed by the canonical person_id. Primary consumers: `Clergy/Controllers/Groups.php`.\n- `WorshipServiceDataService` — Data/persistence helpers for worship service records: validation rules, business-rule checks, POST payload assembly, related-data upserts, JSON field decoders, and defensive liturgical/metric lookups. Primary consumers: `Worship/Controllers/Services.php`.\n\n### Parish operations and configuration (9)\n- `ConfigurationService` — Hierarchical Configuration Service Manages settings across organisational scopes with fallback: Parish → Diocese → Province → Organisation → System → caller-supplied default. Primary consumers: `app/Services/EmailScopeService.php`, `app/Services/EmailSettingsService.php`, `app/Services/GmailOAuthService.php`.\n- `DirectoryReadinessService` — Evaluates whether province, diocese, and active parish hierarchy rows satisfy go-live readiness requirements. Primary consumers: `app/Commands/VerifyDirectoryReadiness.php`, `app/Controllers/Health.php`.\n- `ParishConfigService` — Manages parish-specific configuration, settings, integrations, and provider credentials with encryption support. Primary consumers: `app/Services/VisitorDirectoryService.php`.\n- `ParishDeletionService` — Domain logic for parish deletion: transactional delete with optional purge of nullable-reference rows, plus delete-impact counts for the confirmation UI. Primary consumers: `Diocese/Controllers/Parishes.php`.\n- `ParishReportApprovalService` — Each signature binds the frozen canonical report, not the financial-summary row. Primary consumers: `app/Controllers/Parish/ReportApprovals.php`, `app/Models/ParishReportModel.php`.\n- `ParishScopeValidator` — Centralized parish-scope authorization helper. Determines whether the currently authenticated actor may access or mutate data for a given parish, respecting system/province/diocese/parishadmin boundaries. Primary consumers: `app/Config/Services.php`.\n- `ParishStaffService` — Domain logic for parish staff management: email identity lookup, profile provisioning for staff, group membership operations, username generation, and role audit logging. Primary consumers: `Diocese/Controllers/ParishStaff.php`, `Diocese/Controllers/Parishes.php`.\n- `SystemSettingService` — Reads and writes system settings, grouped configuration, password/lockout policy, MFA scope, and maintenance-mode flags. Primary consumers: `app/Authentication/ScopedEmail2FA.php`, `app/Config/Services.php`, `app/Controllers/SystemAudit.php` (+2 more).\n- `UploadPathService` — Centralizes relative and absolute upload paths for avatars, parish branding, event media, and attachments. Primary consumers: `Clergy/Controllers/Events.php`, `Clergy/Controllers/Members.php`, `Diocese/Controllers/Parishes.php` (+3 more).\n"
+        }
+      ],
+      "parent": "Overview"
     },
     {
       "title": "Authorization, Scoping and Identity",
-      "purpose": "Overview of Shield-based auth, hierarchical tenant scoping, and canonical identity; links to child pages.",
+      "purpose": "Shield authentication, hierarchical authorization, scoped data access, canonical person identity, and audit boundaries across system, province, diocese, parish, and personal tiers.",
       "page_notes": [
         {
           "content": ""
@@ -45,47 +61,47 @@
     },
     {
       "title": "Dashboard Scope Resolution and Role Policy",
-      "purpose": "BaseController::resolveDashboardScope, operational vs home parish, elevated admins, sidebar role visibility, role/menu permission policy.",
-      "parent": "Authorization, Scoping and Identity",
+      "purpose": "BaseController dashboard-scope resolution, operational versus home parish behavior, elevated-admin restrictions, sidebar visibility, and role-to-menu permission policy.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Anchor in app/Controllers/BaseController.php:1026-1216, app/Config/AuthGroups.php, docs/ROLE_MENU_PERMISSION_POLICY.md, and .devin/rules/hierarchy-authz.md. Explain first-match-wins highest-tier landing and the special operational parish fallback without treating deanery as an administrative tier."
         }
-      ]
+      ],
+      "parent": "Authorization, Scoping and Identity"
     },
     {
       "title": "Authentication, Registration and Session Security",
-      "purpose": "Shield login, magic links, device verification, registration gate filter, approval services, filters pipeline.",
-      "parent": "Authorization, Scoping and Identity",
+      "purpose": "Shield login and magic-link shadow routes, scoped registration, activation, onboarding review, email 2FA, device verification, force-reset flow, redirects, public connect cards, and auth filters.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Document route shadowing and onboarding precisely from app/Config/Routes.php:9-52 and app/Config/Routes.php:229-230:\n- `POST login/magic-link` is registered before Shield routes, so `App\\Controllers\\Auth\\ScopedMagicLinkController::loginAction` shadows Shield's handler; `GET login/verify-magic-link` is also shadowed while preserving the `verify-magic-link` route name (app/Config/Routes.php:11-20).\n- Shield routes are loaded with `except => ['register']` (app/Config/Routes.php:22-23), and registration is redefined by `RegisterController` at GET `/register`, GET `/register/parishes`, and POST `/register` (app/Config/Routes.php:49-52).\n- `forgot-password` and `reset-password` are aliases redirecting to `login/magic-link` (app/Config/Routes.php:25-27).\n- `churches`, `parishes`, and `parish` legacy URLs redirect to `parish_list` (app/Config/Routes.php:28-36).\n- `GET /health` is public while `GET /health/ready` requires session plus `permission:system.admin` (app/Config/Routes.php:38-40).\n- Public digital connection cards are `GET/POST connect/:alphanum` handled by `Clergy\\Controllers\\Import` (app/Config/Routes.php:229-230), with rate-limit exclusions/registrations in app/Config/Filters.php:435-455.\n\nDocument the global filter chain and exclusions from app/Config/Filters.php:129-257 and route filter registrations from app/Config/Filters.php:435-455, including `session`, `permission:*`, `loginRateLimit`, `registrationGate`, `forcePasswordReset`, `sessionTracking`, `deviceVerification`, and the testing-environment alteration at app/Config/Filters.php:73-93.\n\nInclude this exact registration-through-landing sequence diagram and then annotate where `RegistrationApprovalService` and `resolveDashboardScope()` participate:\n```mermaid\nsequenceDiagram\n    participant U as \"User\"\n    participant R as \"RegisterController\"\n    participant A as \"ScopedEmailActivator\"\n    participant P as \"ProfileOnboarding\"\n    participant M as \"RegistrationApprovalService\"\n    participant S as \"Session/device security\"\n    participant B as \"BaseController\"\n\n    U->>R: \"POST /register with parish_id\"\n    R->>R: \"validate parish hierarchy and Shield registration rules\"\n    R->>A: \"start register action\"\n    A->>U: \"send activation email through scoped credential mailer\"\n    U->>A: \"open activation link and submit token\"\n    A->>P: \"activated session reaches /profile/complete\"\n    U->>P: \"submit profile, province, diocese, and parish\"\n    P->>P: \"sync person, ensure primary parish_affiliation, start person_onboarding\"\n    P->>P: \"mark user_registration_requests pending_review\"\n    P->>M: \"elevated admins may self-auto-approve; otherwise parish/diocese review\"\n    M->>P: \"approval assigns allowed role and writes approved status\"\n    U->>S: \"subsequent login or new device\"\n    S->>U: \"email 2FA and/or device verification challenge when in scope\"\n    S->>B: \"authenticated request passes session filters\"\n    B->>U: \"resolveDashboardScope() landing route\"\n```\n\nUse app/Controllers/Auth/RegisterController.php:18-65 and 121-159, app/Config/Auth.php:107-115, MemberPortal/Controllers/ProfileOnboarding.php:220-331, app/Services/RegistrationApprovalService.php:64-105, app/Controllers/BaseController.php:1026-1177, app/Controllers/Auth/ScopedMagicLinkController.php, and MemberPortal/Controllers/SessionSecurity.php as source evidence."
         }
-      ]
+      ],
+      "parent": "Authorization, Scoping and Identity"
     },
     {
       "title": "Canonical Identity Chain and Data Integrity",
-      "purpose": "users → person → user_person → profile → parish_affiliation chain, merge/cleanup/provisioning services, audit diagnostics commands.",
-      "parent": "Authorization, Scoping and Identity",
+      "purpose": "Canonical users/person/user_person/profile/parish_affiliation relationships, synchronization and cleanup services, lifecycle invariants, and diagnostic/remediation commands.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Verify table names and keys in app/Database/canonical_schema_tables.sql and current models. Cover PersonProfileSyncService, PersonProvisioningService, PersonCleanupService, MemberAffiliationService, person:diagnose, person:link-profiles, and people:audit-affiliation-drift. State that parish_affiliation.membership_status is canonical and is_member is generated."
         }
-      ]
+      ],
+      "parent": "Authorization, Scoping and Identity"
     },
     {
       "title": "Audit Logging",
-      "purpose": "Audit log models, AuditLogQueryService, admin audit viewers and finance audit payload contracts.",
-      "parent": "Authorization, Scoping and Identity",
+      "purpose": "Audit event write/read paths, scope-aware audit queries, redaction rules, finance audit payload contracts, and administrative audit viewers.",
       "page_notes": [
         {
-          "content": ""
+          "content": "Use AuditService, AuditLogQueryService, app/Controllers/SystemAudit.php, MemberPortal/Controllers/AuditLogs.php, and .devin/skills/audit-logging/SKILL.md. Distinguish audit logs from MonitoringService structured operational logs."
         }
-      ]
+      ],
+      "parent": "Authorization, Scoping and Identity"
     },
     {
       "title": "Finance and Accounting",
-      "purpose": "Overview of the parish finance subsystem: donations, funds, ledger, reports. Links to child pages.",
+      "purpose": "Parish-scoped finance subsystem covering funds, donations, pledges, expenses, budgets, banking, double-entry ledger synchronization, periods, reports, and statements.",
       "page_notes": [
         {
           "content": ""
@@ -94,47 +110,47 @@
     },
     {
       "title": "Donations, Funds and Pledges",
-      "purpose": "Donations controller/service, fund types and flags, finance readiness, giving statements, annual pledges.",
-      "parent": "Finance and Accounting",
+      "purpose": "Donation validation and writes, fund usability and lifecycle guards, finance readiness, annual pledges, pledge fulfillment, receipts, and giving statements.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Finance and Accounting"
     },
     {
       "title": "Expenses, Budgets and Banking",
-      "purpose": "Expense entry and receipt uploads, parish budgets, bank accounts, statement import and reconciliation.",
-      "parent": "Finance and Accounting",
+      "purpose": "Expense entry and receipt uploads, parish budgets, bank accounts, statement parsing/import, reconciliation, and parish financial write boundaries.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Finance and Accounting"
     },
     {
       "title": "General Ledger, Chart of Accounts and Accounting Periods",
-      "purpose": "Double-entry journal sync, chart of accounts across system/diocese/parish tiers, accounting period locking.",
-      "parent": "Finance and Accounting",
+      "purpose": "Hierarchical chart of accounts, journal-entry synchronization, double-entry invariants, accounting period generation/closure/reopening, and audit commands.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Finance and Accounting"
     },
     {
       "title": "Financial Reports and Parochial Report",
-      "purpose": "Trial balance, balance sheet, statement of activities, exports, and parochial report compilation.",
-      "parent": "Finance and Accounting",
+      "purpose": "Finance report aggregation and exports plus Episcopal parochial-report data assembly, approval signatures, snapshots, and review workflow.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Finance and Accounting"
     },
     {
       "title": "Hierarchy Administration and Dashboards",
-      "purpose": "Overview of System/Province/Diocese/Parish administrative dashboards and scoped management; links to children.",
+      "purpose": "System, province, diocese, parish, and personal administrative dashboards with scoped management, metrics, exports, and operational context switching.",
       "page_notes": [
         {
           "content": ""
@@ -143,37 +159,37 @@
     },
     {
       "title": "Province and Diocese Dashboards",
-      "purpose": "Dashboard controllers and data services, ASA/AWA metrics, diocese health, exports, parish/diocese scoping.",
-      "parent": "Hierarchy Administration and Dashboards",
+      "purpose": "Province/diocese dashboard data services, attendance and membership metrics, parish health summaries, staff directories, exports, and scoped rollup caveats.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
     },
     {
       "title": "Parish Administration and Staff",
-      "purpose": "Parish dashboard, parish list CRUD, deaneries, staff roles, parish deletion impact, settings models.",
-      "parent": "Hierarchy Administration and Dashboards",
+      "purpose": "Parish dashboard and administration, parish list CRUD/deletion impact, deaneries, staff roles, primary-admin rules, and parish settings.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
     },
     {
       "title": "System Administration",
-      "purpose": "System admin users, settings, overview, audit, events, email and diocesan ordinaries screens.",
-      "parent": "Hierarchy Administration and Dashboards",
+      "purpose": "System dashboard and overview plus system-managed provinces, dioceses, admins, settings, audit, events, email, and diocesan ordinary installation screens.",
       "page_notes": [
         {
-          "content": ""
+          "content": "List the 15 System* controller classes under app/Controllers and clarify that SystemAdminService.php is a trait. Useful files include app/Controllers/SystemDashboard.php, SystemOverview.php, SystemAdminUsers.php, SystemSettings.php, SystemAudit.php, SystemDiocesanOrdinaries.php, and app/Config/Routes.php:119-180."
         }
-      ]
+      ],
+      "parent": "Hierarchy Administration and Dashboards"
     },
     {
       "title": "Clergy and Canonical Governance",
-      "purpose": "Overview of clergy accounts, ordinations, canonical standing and delegated authorization; links to children.",
+      "purpose": "Clergy identity, ordination verification, canonical standing, ecclesiastical authority, offices/delegation, deanery scope, standing committees, and governance separation.",
       "page_notes": [
         {
           "content": ""
@@ -182,37 +198,37 @@
     },
     {
       "title": "Clergy Accounts and Review Workflows",
-      "purpose": "Diocesan clergy roster, invitations, work queues, candidate review, ordination verification, standing lift.",
-      "parent": "Clergy and Canonical Governance",
+      "purpose": "Diocesan clergy roster, invitations, candidate/work queues, ordination verification, canonical-standing review, office approval, and clergy account lifecycle.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Clergy and Canonical Governance"
     },
     {
       "title": "Ordinaries, Delegation and Clergy Authorization",
-      "purpose": "ClergyReviewService/ClergyAuthorizationService, diocesan ordinary bootstrap, grants, ClergyScopeFilter, deanery authorization.",
-      "parent": "Clergy and Canonical Governance",
+      "purpose": "Ordinary installation/bootstrap, delegated review/signing, clergy authorization service, grant reconciliation, deanery authorization, and four-axis authority separation.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Clergy and Canonical Governance"
     },
     {
       "title": "Leadership Positions and Vestry Governance",
-      "purpose": "LeadershipPositionService eligibility rules, office evidence, vestry votes, member portal leadership UI.",
-      "parent": "Clergy and Canonical Governance",
+      "purpose": "Leadership-position eligibility and persistence, scoped office management, office evidence, vestry meetings/motions/votes, and member portal leadership UI.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Clergy and Canonical Governance"
     },
     {
       "title": "People, Membership and Visitor Lifecycle",
-      "purpose": "Overview of person directory, membership statuses, visitor follow-up pipelines; links to children.",
+      "purpose": "Canonical people directory, membership status lifecycle, parish affiliation invariants, families, visitor intake/conversion, follow-up, sacraments, and member portal.",
       "page_notes": [
         {
           "content": ""
@@ -221,47 +237,47 @@
     },
     {
       "title": "People Directory and Member Management",
-      "purpose": "People controller, directory/view data services, member tags, portal access provisioning, exports, families.",
-      "parent": "People, Membership and Visitor Lifecycle",
+      "purpose": "People directory/detail pages, member tags, portal access, non-portal people, exports, families, notes, merge entry points, and parish-scoped member management.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
     },
     {
       "title": "Membership Status and Affiliation Invariants",
-      "purpose": "parish_affiliation.membership_status pathway, MembershipStatusService, affiliation drift audit, write scoping.",
-      "parent": "People, Membership and Visitor Lifecycle",
+      "purpose": "parish_affiliation.membership_status lifecycle, generated is_member semantics, pathway transitions, drift audits, write scoping, and person-count rules.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
     },
     {
       "title": "Visitors, Conversion and Follow-up Workflow",
-      "purpose": "Visitor directory/lifecycle, conversion prefill, follow-up sequences, templates and call tasks.",
-      "parent": "People, Membership and Visitor Lifecycle",
+      "purpose": "Visitor directory and lifecycle, digital-card/import intake, conversion/reversion, follow-up sequences/templates/dispatch, call tasks, and cron processing.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
     },
     {
       "title": "Sacraments, Standing and Member Portal",
-      "purpose": "Sacramental records, member standing summary, MemberPortal profile/pledges/session security endpoints.",
-      "parent": "People, Membership and Visitor Lifecycle",
+      "purpose": "Sacramental records and derived flags, member standing summaries, personal dashboard, household/family data, pledges, profile, and member session-security endpoints.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "People, Membership and Visitor Lifecycle"
     },
     {
       "title": "Worship, Events and Volunteers",
-      "purpose": "Overview of worship planning, services/attendance, events and volunteer scheduling modules; links to children.",
+      "purpose": "Worship planning, services and attendance, liturgical calendar, event calendars/registrations/visibility, small groups, and volunteer scheduling.",
       "page_notes": [
         {
           "content": ""
@@ -270,18 +286,37 @@
     },
     {
       "title": "Services, Attendance and Worship Planning",
-      "purpose": "Worship module controllers, attendance check-in routes, Sunday attendance metrics, liturgical calendar.",
-      "parent": "Worship, Events and Volunteers",
+      "purpose": "Worship service records, service-order planning, songs/repertoire, attendance check-in/metrics, Sunday attendance reporting, and liturgical calendar data.",
       "page_notes": [
         {
           "content": ""
         }
-      ]
+      ],
+      "parent": "Worship, Events and Volunteers"
     },
     {
       "title": "Events and Calendars",
-      "purpose": "EventModel, event visibility/audience rules, system and province event calendars, registrations.",
-      "parent": "Worship, Events and Volunteers",
+      "purpose": "System/province/diocese/parish/member event visibility, event calendars, registrations, scheduling, publishing, covers/assets, and audience rules.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Worship, Events and Volunteers"
+    },
+    {
+      "title": "Volunteer Module",
+      "purpose": "Volunteer dashboard, opportunities, team assignments, schedules, confirmation lifecycle, and reminder command processing.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Worship, Events and Volunteers"
+    },
+    {
+      "title": "Inter-Diocese Clergy Transfer Workflow",
+      "purpose": "Letters Dimissory transfer workflow for priests/deacons across dioceses, including canonical authority, eligibility, state transitions, notices, documents, and expiry.",
       "page_notes": [
         {
           "content": ""
@@ -289,14 +324,248 @@
       ]
     },
     {
-      "title": "Volunteer Module",
-      "purpose": "Volunteer dashboard, volunteers, schedules and reminder commands.",
-      "parent": "Worship, Events and Volunteers",
+      "title": "Transfer State Machine and Eligibility",
+      "purpose": "Canonical transfer statuses, transitions, eligibility gates, completion cascade, certificate issuance, vacant-see collegial authority, and expiry semantics.",
+      "page_notes": [
+        {
+          "content": "Verify every statement against Diocese/Config/Routes.php:30-67, app/Services/ClergyTransferService.php:20-23 and state-transition methods, app/Services/ClergyTransferNotificationService.php, app/Commands/ExpireClergyTransfers.php, and docs/CLERGY_TRANSFER_WORKFLOW.md.\n\nImportant fidelity correction: the persisted statuses are `requested`, `issued`, `on_hold`, `accepted`, `refused`, `declined`, `withdrawn`, and `void`; there is no literal `completed` or `expired` status. Explain the conceptual mapping instead: `accepted` is canonical completion, while `void` is the expiry outcome for unpresented letters. The open statuses are `requested`, `issued`, and `on_hold` per ClergyTransferModel/docs.\n\nInclude this exact state diagram:\n```mermaid\nstateDiagram-v2\n    state \"requested\" as requested\n    state \"issued\" as issued\n    state \"on_hold\" as on_hold\n    state \"accepted\" as accepted\n    state \"refused\" as refused\n    state \"declined\" as declined\n    state \"withdrawn\" as withdrawn\n    state \"void\" as void\n\n    [*] --> requested : \"initiated by cleric or diocesan intake\"\n    requested --> issued : \"ordinary signature or standing-committee issue majority\"\n    requested --> refused : \"sending authority refusal\"\n    requested --> withdrawn : \"cleric withdrawal\"\n    issued --> on_hold : \"canon III.9.4.d hold\"\n    on_hold --> issued : \"resume after exculpation\"\n    issued --> accepted : \"receiving authority acceptance and completion cascade\"\n    issued --> declined : \"receiving authority decline\"\n    on_hold --> declined : \"receiving authority decline\"\n    issued --> withdrawn : \"cleric withdrawal\"\n    on_hold --> withdrawn : \"cleric withdrawal\"\n    issued --> void : \"clergy:expire-transfers after unpresented valid_until\"\n    accepted --> [*] : \"canonical residence transferred; certificate may be issued afterward\"\n    refused --> [*]\n    declined --> [*]\n    withdrawn --> [*]\n    void --> [*]\n```\n\nDocument eligibility gates: verified priest/deacon order, single canonical residence or retired/licensed fallback, active linked portal account where applicable, no active suspension/inhibition, no episcopal order/office, no elevated admin group, no concurrent open transfer, sending/receiving authority separation, required pension/letters/good-standing evidence, receipt before valid_until, prior-refusal clearance, and Standing Committee majority rules in a vacant see. Clearly separate direct signature permission `clergy.transfer.sign`, processing permission `clergy.transfer.process`, and committee attestation."
+        }
+      ],
+      "parent": "Inter-Diocese Clergy Transfer Workflow"
+    },
+    {
+      "title": "Transfer UI, Documents and Notifications",
+      "purpose": "Member and diocesan transfer screens, route/filter segregation, printable letters/certificates, delivery/intake tracking, recipient resolution, confidential holds, and canonical notification emails.",
+      "page_notes": [
+        {
+          "content": "Use Diocese/Config/Routes.php:30-67, Diocese/Controllers/ClergyTransfers.php, MemberPortal/Controllers/ClergyTransfer.php, app/Services/ClergyTransferNotificationService.php, and docs/CLERGY_TRANSFER_WORKFLOW.md:80-95. Cover legacy `/diocese/clergy-review/transfers/*` aliases and the elevated-admin exclusion."
+        }
+      ],
+      "parent": "Inter-Diocese Clergy Transfer Workflow"
+    },
+    {
+      "title": "Security Hardening and Data Protection",
+      "purpose": "Defense-in-depth across encryption at rest, blind indexes, key rotation, CSP, secure headers, filters, rate limiting, session/device controls, monitoring, auditing, health checks, and deployment posture.",
       "page_notes": [
         {
           "content": ""
         }
       ]
+    },
+    {
+      "title": "Encryption at Rest, Blind Indexes and Key Rotation",
+      "purpose": "Encrypted-field envelope format, key configuration, exact-match blind indexes, rotation/rehash tooling, failure alerts, release gates, and operational drill evidence.",
+      "page_notes": [
+        {
+          "content": "Verify against app/Libraries/DataEncryption.php:7-132, app/Config/Encryption.php:24-108, app/Commands/EncryptionAudit.php, EncryptionBenchmark.php, EncryptionFieldCheck.php, EncryptionRehashIndexes.php, EncryptionRotate.php, docs/ENCRYPTION_AT_REST_RELEASE_GATE.md, docs/ENCRYPTION_KEY_ROTATION_SOP.md, docs/ENCRYPTION_DECRYPT_FAILURE_ALERTING.md, docs/ENCRYPTION_PERF_REPORT.md, and docs/CONTENT_SECURITY_POLICY.md.\n\nInclude this exact encryption/blind-index/rotation diagram:\n```mermaid\nflowchart TD\n    PT[\"plaintext contact or secret value\"] --> ENC[\"DataEncryption::encrypt()\"]\n    ENC --> ENV1[\"encryption.key current key\"]\n    ENV1 --> AES[\"CI4 OpenSSL AES-256-CTR with SHA512 authentication\"]\n    AES --> DB1[\"database ciphertext enc:v1: plus base64 envelope\"]\n    PT --> NORM[\"normalize email lowercase or phone digits\"]\n    NORM --> HMAC[\"HMAC-SHA256 blind index\"]\n    ENV2[\"encryption.blindIndexKey\"] --> HMAC\n    HMAC --> DB2[\"phone_hash or email_hash exact-match column\"]\n    DB1 --> DEC[\"DataEncryption::decrypt()\"]\n    PREV[\"encryption.previousKeys fallback\"] --> DEC\n    DEC --> OUT[\"plaintext for authorized read paths or null on failure\"]\n    ROT[\"encryption:rotate --dry-run or apply\"] --> DB1\n    REHASH[\"encryption:rehash-indexes --dry-run or table list\"] --> DB2\n    DEC --> MON[\"encryption.decrypt_failure MONITOR event\"]\n    MON --> AUDIT[\"encryption:audit --email scheduled digest\"]\n```\n\nKey facts to preserve: ciphertexts use the `enc:v1:` prefix and base64 envelope; CI4 OpenSSL is configured as AES-256-CTR with SHA512 digest and rawData; decryption fails closed to null and emits `encryption.decrypt_failure`; `encryption.previousKeys` supports version-aware decryption during rotation; blind indexes are HMAC-SHA256 keyed by `encryption.blindIndexKey` with encryption.key fallback and support exact-match search only; rotating blindIndexKey requires rehashing because there is no previous-key fallback; `encryption:rotate`, `encryption:rehash-indexes`, `encryption:field-check`, `encryption:benchmark`, and `encryption:audit` are operator tooling. Distinguish canonical release-gate docs from dated drill/incident/performance reports."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Rate Limiting, Throttling and Edge Protection",
+      "purpose": "Login/API throttles, CSRF and token rotation, honeypot, secure headers, CSP nonce policy, force HTTPS, maintenance mode, and public endpoint protections.",
+      "page_notes": [
+        {
+          "content": "Use app/Config/Filters.php:41-70, 108-257, and 435-610; app/Filters/LoginRateLimitFilter.php; app/Filters/ApiRateLimitFilter.php; app/Config/ContentSecurityPolicy.php; docs/CONTENT_SECURITY_POLICY.md. Explicitly note commented-out `invalidchars` at app/Config/Filters.php:148 and disabled auth chain entries in app/Config/Auth.php as disabled/commented configuration, not active controls."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Monitoring, Observability and Health Checks",
+      "purpose": "Structured monitoring events, sensitive-data redaction, slow-query logging, request monitoring, encryption audit digest, public health endpoint, permission-gated readiness endpoint, and production posture warnings.",
+      "page_notes": [
+        {
+          "content": "Use app/Services/MonitoringService.php:8-164, app/Filters/RequestMonitoringFilter.php, app/Services/ProductionSecurityPosture.php, app/Config/Events.php, and app/Controllers/Health.php:13-127. State that `/health` is public and `/health/ready` is session + system.admin permission gated and additionally checks database, writable directories, and directory readiness."
+        }
+      ],
+      "parent": "Security Hardening and Data Protection"
+    },
+    {
+      "title": "Deployment, Operations and Release Gates",
+      "purpose": "HostGator split-layout deployment, synchronization pipeline, environment contracts, release gates, migrations/seeders, backup/restore, cron operations, and launch readiness.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "HostGator Hosting Layout and Sync Pipeline",
+      "purpose": "HostGator split private/public layout, deployment/sync scripts, Apache/PHP environment, backup/restore procedures, and parish hierarchy cutover readiness.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "CI, Release Gates and Environment Contracts",
+      "purpose": "Continuous-integration expectations, launch-readiness evidence gates, deployment smoke checks, environment variable contracts, and release/rollback controls.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Database Schema, Migrations and Seeders",
+      "purpose": "Migration baseline, canonical schema contract, seeders, hierarchy relationships, schema drift caveats, and safe migration/data operations.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Scheduled Jobs and CLI Commands",
+      "purpose": "Complete inventory of app/Commands spark commands with usages, responsibilities, cron schedule mapping, wrappers, manual-only audit/repair commands, and documented schema/rollup caveats.",
+      "page_notes": [
+        {
+          "content": "Enumerate all 32 command classes in `app/Commands/`. These CI4 commands use `$name`, `$usage`, and `$description` properties (there is no `$signature` property in this codebase); verify each property at the cited file line before publishing. Cross-reference the approved schedule and caveats in docs/CRON_SCHEDULE.md:30-71, the no-reader Sunday-rollup caveat at docs/CRON_SCHEDULE.md:88-106, the `events:publish-due` schema-drift caveat at docs/CRON_SCHEDULE.md:108-117, and the manual-only command list at docs/CRON_SCHEDULE.md:119-130.\n\nUse this generated inventory as the required checklist and update it only if the files changed:\n\n| Command | Usage | Responsibility | Schedule | Source |\n|---|---|---|---|---|\n| `followup:apply-default` | `followup:apply-default [options]` | Clone the best upstream default follow-up sequence (diocesan → global) into parishes that do not have a default sequence. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/ApplyDefaultFollowupSequence.php:13` |\n| `people:audit-affiliation-drift` | `people:audit-affiliation-drift` | Audit parish_affiliation/profile status columns for drift between redundant fields. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/AuditAffiliationDrift.php:25` |\n| `finance:audit-coa-categories` | `finance:audit-coa-categories` | Reports chart accounts and transactions without a valid hierarchical category. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/AuditChartAccountCategories.php:11` |\n| `finance:audit-readiness` | `finance:audit-readiness [--parish <id>] [--provision] [--created-by <user-id>]` | Audits parish fund readiness and optionally provisions a default fund for parishes with no funds. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/AuditFinanceReadiness.php:12` |\n| `leadership:audit-eligibility` | `leadership:audit-eligibility [--parish <id>] [--all]` | Audits leadership positions against appointee eligibility requirements. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/AuditLeadershipEligibility.php:17` |\n| `followup:backfill` | `followup:backfill [--parish <id>] [--dry-run]` | Schedule follow-up sequences for visitors that have no log entries yet. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/BackfillFollowups.php:27` |\n| `user:check` | `user:check <user_id>` | Check profile and groups for a user by ID. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/CheckUserProfile.php:12` |\n| `encryption:audit` | `encryption:audit [--days=N] [--email] [--to=addr]` | Audit logs for decryption failures; optionally email ops digest. | Daily 06:15 with `--email` | `app/Commands/EncryptionAudit.php:30` |\n| `encryption:benchmark` | `encryption:benchmark [iterations]` | Microbenchmark enc:v1 encrypt/decrypt and blind-index ops. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/EncryptionBenchmark.php:12` |\n| `encryption:field-check` | `encryption:field-check <table> <id> <col1,col2,...>` | Verify enc:v1: fields decrypt and *_hash blind indexes match the plaintext. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/EncryptionFieldCheck.php:12` |\n| `encryption:rehash-indexes` | `encryption:rehash-indexes [--dry-run] [table ...]` | Recompute phone_hash/email_hash blind indexes under the current blindIndexKey. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/EncryptionRehashIndexes.php:26` |\n| `encryption:rotate` | `encryption:rotate [--dry-run] [surface ...]` | Re-encrypt all encrypted fields under the current encryption.key. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/EncryptionRotate.php:33` |\n| `clergy:expire-transfers` | `clergy:expire-transfers [--apply]` | Dry-run or void unpresented Letters Dimissory past their six-month validity window. | Daily 03:20 via `build/clergy_expire_transfers_cron.sh` | `app/Commands/ExpireClergyTransfers.php:21` |\n| `person:link-profiles` | `person:link-profiles [--parish 9] [--dry-run]` | Find profiles with missing person_id and link them to canonical person rows. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/LinkPersonProfiles.php:12` |\n| `parish:merge-ueid` | `parish:merge-ueid [--source <path>] [--apply]` | Parses docs/UEID.md and merges parishes into parishes using diocesan alias matching. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/MergeUeidParishes.php:11` |\n| `optimize:benchmark` | `optimize:benchmark [--parish 1] [--start-date 2026-01-01] [--end-date 2026-12-31] [--enable-slow-log] [--slow-log-threshold-ms 200]` | Runs Phase 5 performance baselines for representative DB and cache reads. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/PerformanceBenchmark.php:17` |\n| `person:diagnose` | `person:diagnose` | Diagnose canonical person identity schema and data health. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/PersonDiagnose.php:11` |\n| `sms:process` | `sms:process [--limit <n>] [--parish <id>] [--dry-run]` | Process pending queued SMS messages from the sms_queue table. | Every 30 minutes | `app/Commands/ProcessSmsQueue.php:29` |\n| `events:publish-due` | `events:publish-due` | Publishes draft events whose scheduled publish_at time has passed. | Every 15 minutes (documented schema caveat: `event.publish_at` has no migration) | `app/Commands/PublishDueEvents.php:20` |\n| `optimize:query-audit` | `optimize:query-audit [--strict]` | Checks optimization indexes and runs EXPLAIN plans for critical queries. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/QueryOptimizationAudit.php:11` |\n| `clergy:reconcile-grants` | `clergy:reconcile-grants [--apply]` | Dry-run or prune only provenance-tracked expired or revoked clergy office/delegation grants. | Hourly at :15 via `build/clergy_reconcile_grants_cron.sh` | `app/Commands/ReconcileClergyGrants.php:14` |\n| `standing:refresh` | `standing:refresh [--year 2026]` | Refreshes member_standing_summary snapshots for a year. | Weekly Sunday 23:00 | `app/Commands/RefreshGoodStanding.php:11` |\n| `service-metrics:refresh` | `service-metrics:refresh [--from 2026-01-01] [--to 2026-12-31] [--rolling-days 35] [--diocese 2] [--parish 9] [--rebuild-period-buckets]` | Refreshes service-metrics-based Sunday aggregate tables without using member attendance write paths. | Daily 01:30 via `build/service_metrics_refresh_cron.sh` | `app/Commands/RefreshServiceMetrics.php:11` |\n| `sacraments:reconcile` | `sacraments:reconcile [options]` | Reconcile baptism/confirmation flags + profile dates from sacramental_record (canonical). | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/SacramentsReconcile.php:21` |\n| `followup:send` | `followup:send [--parish <id>] [--dry-run]` | Dispatch all pending due followup log entries (email, text, call, mail, gift). | Daily 08:00 | `app/Commands/SendFollowups.php:27` |\n| `attendance:sync-diocesan-aggregates` | `attendance:sync-diocesan-aggregates [--from 2026-01-01] [--to 2026-12-31] [--rolling-days 35] [--diocese 2] [--parish 9]` | Builds diocesan monthly Sunday and weekday attendance aggregates for dashboard reads. | Daily 01:45 | `app/Commands/SyncDiocesanAttendanceAggregates.php:11` |\n| `attendance:sync-sunday-service-metrics` | `attendance:sync-sunday-service-metrics [--from 2026-01-01] [--to 2026-12-31] [--rolling-days 35] [--diocese 2] [--parish 9] [--rebuild-period-buckets] [--verify-rollups]` | Builds Sunday service-level attendance metrics (present/communion) from service_metric for dASA calculations. | Weekly Sunday 21:30 via `build/cron_sync_sunday_service_metrics.sh` | `app/Commands/SyncDiocesanSundayServiceMetrics.php:13` |\n| `finance:sync-journal-history` | `finance:sync-journal-history [--parish <parish_id>] [--year <year>] [--dry-run]` | Synchronizes historical donations and expenses into general ledger double-entry journal entries. | Daily 03:00 | `app/Commands/SyncJournalHistory.php:12` |\n| `pledge:sync-fulfillment` | `pledge:sync-fulfillment [--parish <parish_id>] [--year <year>] [--dry-run]` | Synchronizes annual pledge fulfilled_amount and status from member tithe donations. | Daily 03:10 | `app/Commands/SyncPledgeFulfillment.php:12` |\n| `directory:sync-ueid` | `directory:sync-ueid [--source <path>] [--format json|csv] [--apply] [--default-province-id <id>] [--deactivate-missing] [--preserve-inactive]` | Sync dioceses and parishes from UEID JSON/CSV using ParishUEID as the stable key. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/SyncUeidDirectory.php:11` |\n| `directory:verify-readiness` | `directory:verify-readiness [--strict]` | Verify that province, diocese, and active parish tables are populated with valid parent links before go-live. | Manual/not scheduled in `docs/CRON_SCHEDULE.md` | `app/Commands/VerifyDirectoryReadiness.php:12` |\n| `volunteers:remind` | `volunteers:remind [--days <n>] [--parish <id>] [--dry-run]` | Email reminder to volunteers whose shift is N days away (default: 2). | Daily 07:30 | `app/Commands/VolunteerRemind.php:29` |\n\n"
+        }
+      ],
+      "parent": "Deployment, Operations and Release Gates"
+    },
+    {
+      "title": "Communications: Email, Messaging and Notifications",
+      "purpose": "Scoped email identity/transport, deliverability, credential-bearing mail, Gmail OAuth, SMS queue, bulk messaging, registration/security/clergy/follow-up notifications, and audit-safe communication workflows.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Email Settings, Scoping and Deliverability",
+      "purpose": "System/organization/province/diocese/parish email settings, scoped sender resolution, SMTP/Gmail API OAuth, RFC-safe From identities, SPF/DKIM/DMARC, diagnostics, and credential mail transport.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Communications: Email, Messaging and Notifications"
+    },
+    {
+      "title": "Bulk Messaging and SMS Queue",
+      "purpose": "Parish-scoped bulk audience resolution, email/SMS campaign dispatch, queued SMS processing, provider configuration, follow-up text delivery, and sms:process operation.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Communications: Email, Messaging and Notifications"
+    },
+    {
+      "title": "Public Site, Legal Pages and Localization",
+      "purpose": "Public landing/connect/legal/security endpoints, locale resolution and translations, view/layout conventions, AJAX contracts, and public asset exposure boundaries.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Public Pages, Legal Documents and security.txt",
+      "purpose": "Public home/connect card pages, privacy/terms/legal documents, security.txt, unauthenticated asset/media rules, and public endpoint filtering.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "Localization and Language Files",
+      "purpose": "Supported locales, locale negotiation/cookie/session behavior, language-file ownership, translation synchronization, and localized email/UI conventions.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "View Layer, Layouts and AJAX Contracts",
+      "purpose": "Layout/view composition, Bootstrap/theme conventions, CSRF-aware native fetch, JSON error/success response shape, pagination/table/filter standards, and CSP nonce usage.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Public Site, Legal Pages and Localization"
+    },
+    {
+      "title": "Data Import, Export and Reporting Utilities",
+      "purpose": "Directory synchronization, UEID import/merge/readiness, people import/export, duplicate detection/merge, audit/remediation utilities, and operational reporting commands.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "UEID Directory Identity and Sync",
+      "purpose": "Unique Episcopal Identifier data model, UEID JSON/CSV datasets, diocesan aliases/mergers, directory synchronization, merge/remediation commands, and go-live readiness verification.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Data Import, Export and Reporting Utilities"
+    },
+    {
+      "title": "Person Merge and Duplicate Remediation",
+      "purpose": "Duplicate detection, merge preview, transactional person/member merge, relational reparenting, cleanup safeguards, diagnostics, and post-merge audit behavior.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ],
+      "parent": "Data Import, Export and Reporting Utilities"
+    },
+    {
+      "title": "Agent Rules, Skills and Contributor Conventions",
+      "purpose": "Repository contributor contract spanning AGENTS.md, .devin/.agents rules and skills, testing, documentation precedence, coding standards, terminology, and verification expectations.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Testing Strategy and Test Suite Layout",
+      "purpose": "Actual PHPUnit suite organization, support harness, canonical invocation, feature/database/unit/session coverage, current test counts, and focused regression-test conventions.",
+      "page_notes": [
+        {
+          "content": "Document the actual test layout and invocation from the checkout, not stale summaries:\n- Root `tests/` contains feature/security/policy tests directly (24 `*Test.php` files at the time of this manifest).\n- `tests/database/` contains database/integration tests (102 files), `tests/unit/` unit tests (85 files), `tests/app/Controllers` (3), `tests/app/Filters` (3), `tests/app/Models` (1), `tests/app/Services` (6), and `tests/session/` (1), for 225 test files total; recount during generation.\n- `tests/_support/` holds the canonical schema extension, database helpers/fixtures, JavaScript support, libraries, and models; composer autoload-dev maps `Tests\\Support\\` to `tests/_support` in composer.json:43-46.\n- `phpunit.xml.dist` uses `tests/bootstrap.php`, the `App` suite over all `./tests`, canonical schema bootstrap extension, and test encryption keys; do not describe a nonexistent per-suite split.\n- Canonical invocation is `vendor/bin/phpunit --no-coverage`; this project does not provide `php spark test` (AGENTS.md:23-24). Do not use the deprecated `--do-not-cache-result` flag in the main instructions.\n\nReplace the stale 640-test figure with the freshly measured full-suite result from this regeneration: 1,617 tests, 29,388 assertions, 20 skipped. State the exact command and date/environment of the run. If the generation-time rerun differs, use the newer count and mention that counts are point-in-time."
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
+    },
+    {
+      "title": "Domain Skill Playbooks",
+      "purpose": "Inventory and purpose of the 32 repository skill playbooks and 9 always-on/domain rule files, their .agents mirrors, and how contributors/agents should select them.",
+      "page_notes": [
+        {
+          "content": "Enumerate the repository agent contract exactly. At manifest generation there are 32 skill files (not 31) and 9 rule files; `.agents/` mirrors `.devin/` exactly by filename. Recount during generation.\n\nSkills:\n- `.devin/skills/add-member/SKILL.md` with mirror `.agents/skills/add-member/SKILL.md`\n- `.devin/skills/api-ajax-contract/SKILL.md` with mirror `.agents/skills/api-ajax-contract/SKILL.md`\n- `.devin/skills/audit-logging/SKILL.md` with mirror `.agents/skills/audit-logging/SKILL.md`\n- `.devin/skills/codeigniter-test/SKILL.md` with mirror `.agents/skills/codeigniter-test/SKILL.md`\n- `.devin/skills/dashboard-scope/SKILL.md` with mirror `.agents/skills/dashboard-scope/SKILL.md`\n- `.devin/skills/data-integrity/SKILL.md` with mirror `.agents/skills/data-integrity/SKILL.md`\n- `.devin/skills/debug-no-parish/SKILL.md` with mirror `.agents/skills/debug-no-parish/SKILL.md`\n- `.devin/skills/debug-person-not-found/SKILL.md` with mirror `.agents/skills/debug-person-not-found/SKILL.md`\n- `.devin/skills/deployment-release-gate/SKILL.md` with mirror `.agents/skills/deployment-release-gate/SKILL.md`\n- `.devin/skills/email-deliverability/SKILL.md` with mirror `.agents/skills/email-deliverability/SKILL.md`\n- `.devin/skills/episcopal-clergy-authz-planning/SKILL.md` with mirror `.agents/skills/episcopal-clergy-authz-planning/SKILL.md`\n- `.devin/skills/event-visibility/SKILL.md` with mirror `.agents/skills/event-visibility/SKILL.md`\n- `.devin/skills/explain/SKILL.md` with mirror `.agents/skills/explain/SKILL.md`\n- `.devin/skills/finance-parish/SKILL.md` with mirror `.agents/skills/finance-parish/SKILL.md`\n- `.devin/skills/liturgical-calendar/SKILL.md` with mirror `.agents/skills/liturgical-calendar/SKILL.md`\n- `.devin/skills/localization/SKILL.md` with mirror `.agents/skills/localization/SKILL.md`\n- `.devin/skills/member-portal-security/SKILL.md` with mirror `.agents/skills/member-portal-security/SKILL.md`\n- `.devin/skills/parish-permissions/SKILL.md` with mirror `.agents/skills/parish-permissions/SKILL.md`\n- `.devin/skills/parish-staff/SKILL.md` with mirror `.agents/skills/parish-staff/SKILL.md`\n- `.devin/skills/parochial-report-governance/SKILL.md` with mirror `.agents/skills/parochial-report-governance/SKILL.md`\n- `.devin/skills/permission-denied/SKILL.md` with mirror `.agents/skills/permission-denied/SKILL.md`\n- `.devin/skills/person-member-merge/SKILL.md` with mirror `.agents/skills/person-member-merge/SKILL.md`\n- `.devin/skills/project-architecture/SKILL.md` with mirror `.agents/skills/project-architecture/SKILL.md`\n- `.devin/skills/registration-flow/SKILL.md` with mirror `.agents/skills/registration-flow/SKILL.md`\n- `.devin/skills/sacrament-sync/SKILL.md` with mirror `.agents/skills/sacrament-sync/SKILL.md`\n- `.devin/skills/sunday-attendance-charts/SKILL.md` with mirror `.agents/skills/sunday-attendance-charts/SKILL.md`\n- `.devin/skills/ueid/SKILL.md` with mirror `.agents/skills/ueid/SKILL.md`\n- `.devin/skills/vestry-governance/SKILL.md` with mirror `.agents/skills/vestry-governance/SKILL.md`\n- `.devin/skills/visitor-followup/SKILL.md` with mirror `.agents/skills/visitor-followup/SKILL.md`\n- `.devin/skills/visitor-lifecycle/SKILL.md` with mirror `.agents/skills/visitor-lifecycle/SKILL.md`\n- `.devin/skills/volunteer-scheduling/SKILL.md` with mirror `.agents/skills/volunteer-scheduling/SKILL.md`\n- `.devin/skills/worship-planning/SKILL.md` with mirror `.agents/skills/worship-planning/SKILL.md`\n\nRules:\n- `.devin/rules/codeigniter-shield.md` with mirror `.agents/rules/codeigniter-shield.md`\n- `.devin/rules/codeigniter.md` with mirror `.agents/rules/codeigniter.md`\n- `.devin/rules/hierarchy-authz.md` with mirror `.agents/rules/hierarchy-authz.md`\n- `.devin/rules/membership-domain.md` with mirror `.agents/rules/membership-domain.md`\n- `.devin/rules/parish-finance.md` with mirror `.agents/rules/parish-finance.md`\n- `.devin/rules/sacraments.md` with mirror `.agents/rules/sacraments.md`\n- `.devin/rules/security.md` with mirror `.agents/rules/security.md`\n- `.devin/rules/ueid.md` with mirror `.agents/rules/ueid.md`\n- `.devin/rules/views.md` with mirror `.agents/rules/views.md`\n\nMatch these against AGENTS.md:42-54: view rules, CI4/Shield rules, membership, sacraments, hierarchy/authz, finance, security, diagnostic playbooks, visitor lifecycle/follow-up, permissions, audit/logging/localization, attendance charts, clergy authorization planning, and UEID. Explain that `.devin/rules` and `.agents/rules` are mirrors and should not diverge; likewise `.devin/skills` and `.agents/skills`. Link contributor workflow expectations in AGENTS.md:15-40 and the precedence guidance in `.devin/skills/project-architecture/SKILL.md`."
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
+    },
+    {
+      "title": "Canonical Documentation Map",
+      "purpose": "Documentation precedence map distinguishing canonical retained docs from dated point-in-time reports and linking every wiki section to its authoritative documentation.",
+      "page_notes": [
+        {
+          "content": "Create the documentation map requested by the user.\n\nUse `docs/DOCUMENTATION_CANONICAL.md:1-73` as the authority for canonical retained documentation. At this regeneration it lists 29 existing canonical docs under `docs/` plus root `README.md` and `SECURITY.md`. The repository currently has 112 Markdown files under `docs/`; subtracting the canonical index and the 29 canonical docs leaves 82 noncanonical point-in-time or supplemental documents, of which 47 have dates in their filenames. Recount during generation and do not repeat the approximate \"30 canonical / 80 dated\" split as exact fact.\n\nExplain the rule in docs/DOCUMENTATION_CANONICAL.md:98-102: keep canonical references and active operational runbooks, avoid iterative pass reports once a final canonical document exists, and update canonical docs instead of adding snapshots. Dated reports may be evidence, drill records, incident records, or implementation snapshots, but they do not outrank canonical docs or current code.\n\nRender this section-to-canonical-doc map and keep links accurate:\n| Wiki section | Canonical documentation |\n|---|---|\n| Overview and development workflow | `README.md`, `docs/DOCUMENTATION_CANONICAL.md`, `AGENTS.md` |\n| Module layout and routing | `docs/MODULARIZATION_CUTOVER_EXECUTION_PLAN.md`, `docs/MEMBERPORTAL_CUTOVER_CHECKLIST.md`, `docs/FINAL_REPOSITORY_CONTROLLER_OWNERSHIP_SCAN.md` |\n| Authorization, scoping, identity, and audit | `docs/ROLE_MENU_PERMISSION_POLICY.md`, `docs/CHURCH_MANAGEMENT_PERMISSIONS_2026-04-23.md`, `.devin/rules/hierarchy-authz.md`, `.devin/rules/membership-domain.md` |\n| Finance and accounting | `docs/CHART_OF_ACCOUNTS_GUIDELINES.md`, `.devin/rules/parish-finance.md` |\n| Hierarchy administration | `docs/CHURCH_MANAGEMENT_PERMISSIONS_2026-04-23.md`, `docs/ROLE_MENU_PERMISSION_POLICY.md` |\n| Clergy and canonical governance | `docs/ORDINARY_AUTHORIZATION.md`, `docs/DEANERY_AUTHORIZATION.md`, `docs/TUTORIAL_INSTALL_FIRST_ORDINARY.md`, `docs/TUTORIAL_INVITE_AND_APPOINT_CLERGY.md` |\n| People, membership, visitors, and sacraments | `docs/VISITOR_LIFECYCLE.md`, `docs/FOLLOWUP_WORKFLOW_SYSTEM.md`, `.devin/rules/membership-domain.md`, `.devin/rules/sacraments.md` |\n| Worship, events, and volunteers | `docs/EVENT_VISIBILITY_SERVICE_USAGE_SCAFFOLD.md`, `docs/EPISCOPAL_PAROCHIAL_REPORT_FOR_REFERENCE.md` |\n| Inter-diocese clergy transfers | `docs/CLERGY_TRANSFER_WORKFLOW.md` |\n| Security hardening and data protection | `SECURITY.md`, `docs/CONTENT_SECURITY_POLICY.md`, `docs/PROFILE_PICTURE_SECURITY_AND_DELIVERY.md`, `docs/AUTHENTICATION_LOGIN_VIEW.md` |\n| Deployment, operations, migrations, and cron | `docs/DEPLOYMENT_RUNBOOK.md`, `docs/HOSTGATOR_DEPLOY.md`, `docs/MIGRATIONS_AND_SEEDERS.md`, `docs/SEEDERS.md`, `docs/CRON_SCHEDULE.md`, `docs/LAUNCH_READINESS.md` |\n| Communications | `docs/EMAIL_DELIVERABILITY.md`, `docs/FOLLOWUP_WORKFLOW_SYSTEM.md` |\n| Public site, localization, views, and AJAX | `docs/API_AJAX_ERROR_CONTRACT.md`, `.devin/rules/views.md` |\n| Imports, exports, and remediation | `docs/UEID_REFERENCE.md`, `docs/SERVICE_MIGRATIONS.md` |\n| Testing and agent conventions | `AGENTS.md`, `.devin/skills/codeigniter-test/SKILL.md`, `.devin/skills/project-architecture/SKILL.md` |\n\n"
+        }
+      ],
+      "parent": "Agent Rules, Skills and Contributor Conventions"
     }
   ]
 }
