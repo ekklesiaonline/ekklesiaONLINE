@@ -148,6 +148,189 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $response->assertDontSee('parish_id=' . $workingParish . '&amp;scope=parish');
     }
 
+    public function testParishScopeEmptyStateNamesSelectedParishAndEscapesMarkup(): void
+    {
+        $dioceseId = $this->insertDiocese('Empty State Diocese');
+        $emptyParish = $this->insertParish($dioceseId, 'Empty Parish <script>alert(1)</script>');
+        $adminId = $this->insertUser('leadership.empty.state.admin');
+        $this->upsertProfile($adminId, $emptyParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+
+        $response = $this->withSession(['selected_parish_id' => $emptyParish])
+            ->get('leadership?scope=parish&parish_id=' . $emptyParish);
+
+        $response->assertOK();
+        $body = $response->getBody();
+        self::assertStringContainsString('No leadership positions found for parish', $body);
+        self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $body);
+        self::assertStringNotContainsString('<script>alert(1)</script>', $body);
+    }
+
+    public function testClergyParishOfficeAppearsUnderExplicitParishFilter(): void
+    {
+        // Mirrors the production report: a diocesan admin whose working
+        // parish differs from the target parish must still see that
+        // parish's clergy office (e.g. a Vicar) via the page-local filter.
+        $dioceseId = $this->insertDiocese('Vicar Filter Diocese');
+        $workingParish = $this->insertParish($dioceseId, 'Vicar Working Parish');
+        $targetParish = $this->insertParish($dioceseId, 'Vicar Target Parish');
+        $adminId = $this->insertUser('leadership.vicar.admin');
+        $this->upsertProfile($adminId, $workingParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+
+        $subject = $this->insertUser('leadership.vicar.subject');
+        $this->upsertProfile($subject, $targetParish, $dioceseId);
+        $this->db->table('profile')->where('user_id', $subject)
+            ->update(['first_name' => 'Juan', 'last_name' => 'Rosario']);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'parish',
+            'parish_id' => $targetParish, 'title' => 'Vicar',
+            'role_code' => 'vicar', 'role_category' => 'clergy',
+            'clergy_order' => 'priest', 'active' => 1,
+            'approved_by_user_id' => $adminId,
+            'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'diocesan-appointment-register',
+        ]);
+
+        session()->start();
+        $response = $this->withSession(['selected_parish_id' => $workingParish])
+            ->get('leadership?scope=parish&parish_id=' . $targetParish);
+
+        $response->assertOK();
+        $response->assertSee('Vicar');
+        $response->assertSee('Juan Rosario');
+        $response->assertSee('Parish: Vicar Target Parish');
+        $response->assertSessionHas('selected_parish_id', $workingParish);
+    }
+
+    public function testDeaneryScopeListsOnlyOwnDioceseDeaneryOffices(): void
+    {
+        $dioceseId = $this->insertDiocese('Deanery Scope Diocese');
+        $otherDioceseId = $this->insertDiocese('Deanery Foreign Diocese');
+        $ownParish = $this->insertParish($dioceseId, 'Deanery Scope Parish');
+        $ownDeanery = $this->insertDeanery($dioceseId, 'Own Deanery');
+        $foreignDeanery = $this->insertDeanery($otherDioceseId, 'Foreign Deanery');
+        $adminId = $this->insertUser('leadership.deanery.admin');
+        $this->upsertProfile($adminId, $ownParish, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+
+        $positions = [
+            ['scope_type' => 'deanery', 'deanery_id' => $ownDeanery, 'title' => 'Own Deanery Office'],
+            ['scope_type' => 'deanery', 'deanery_id' => $foreignDeanery, 'title' => 'Foreign Deanery Office'],
+            ['scope_type' => 'parish', 'parish_id' => $ownParish, 'title' => 'Parish Office Not Deanery'],
+            ['scope_type' => 'diocese', 'diocese_id' => $dioceseId, 'title' => 'Diocesan Office Not Deanery'],
+        ];
+        foreach ($positions as $index => $position) {
+            $subject = $this->insertUser('leadership.deanery.subject.' . $index);
+            $this->upsertProfile($subject, $ownParish, $dioceseId);
+            $this->db->table('leadership_position')->insert($position + [
+                'user_id' => $subject, 'active' => 1,
+            ]);
+        }
+
+        $response = $this->get('leadership?scope=deanery');
+        $response->assertOK();
+        $response->assertSee('Own Deanery Office');
+        $response->assertDontSee('Foreign Deanery Office');
+        $response->assertDontSee('Parish Office Not Deanery');
+        $response->assertDontSee('Diocesan Office Not Deanery');
+
+        // Deanery scope is a diocesan-admin view; parish operators are denied.
+        $parishAdminId = $this->insertUser('leadership.deanery.parishadmin');
+        $this->upsertProfile($parishAdminId, $ownParish, $dioceseId);
+        $this->injectLeadershipAuth($parishAdminId, 'parishadmin');
+        $this->get('leadership?scope=deanery')->assertStatus(403);
+    }
+
+    public function testUnrecognizedScopeParamFallsBackToParishScope(): void
+    {
+        $dioceseId = $this->insertDiocese('Scope Fallback Diocese');
+        $parishId = $this->insertParish($dioceseId, 'Scope Fallback Parish');
+        $adminId = $this->insertUser('leadership.scope.fallback.admin');
+        $this->upsertProfile($adminId, $parishId, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.scope.fallback.subject');
+        $this->upsertProfile($subject, $parishId, $dioceseId);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'parish',
+            'parish_id' => $parishId, 'title' => 'Fallback Parish Office', 'active' => 1,
+        ]);
+        session()->start();
+
+        // Province is a valid stored scope_type but has no listing scope on
+        // this page; unknown/case-mismatched values normalize to parish.
+        foreach (['scope=bogus', 'scope=province', 'scope=DEANERY', 'scope='] as $query) {
+            $response = $this->withSession(['selected_parish_id' => $parishId])
+                ->get('leadership?' . $query);
+            $response->assertOK();
+            $response->assertSee('Fallback Parish Office');
+        }
+    }
+
+    public function testParishIdParamIsIgnoredOutsideParishScope(): void
+    {
+        $ownDiocese = $this->insertDiocese('Ignored Filter Own Diocese');
+        $otherDiocese = $this->insertDiocese('Ignored Filter Foreign Diocese');
+        $foreignParish = $this->insertParish($otherDiocese, 'Ignored Filter Foreign Parish');
+        $adminId = $this->insertUser('leadership.ignored.filter.admin');
+        $this->upsertProfile($adminId, 0, $ownDiocese);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.ignored.filter.subject');
+        $this->upsertProfile($subject, 0, $ownDiocese);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $subject, 'scope_type' => 'diocese',
+            'diocese_id' => $ownDiocese, 'title' => 'Diocesan Scope Office', 'active' => 1,
+        ]);
+
+        // parish_id only applies to scope=parish; on other scopes it is
+        // ignored rather than applied as a cross-scope filter.
+        $response = $this->get('leadership?scope=diocese&parish_id=' . $foreignParish);
+        $response->assertOK();
+        $response->assertSee('Diocesan Scope Office');
+    }
+
+    public function testPerPageWhitelistFallsBackAndPageClamps(): void
+    {
+        $dioceseId = $this->insertDiocese('PerPage Diocese');
+        $parishId = $this->insertParish($dioceseId, 'PerPage Parish');
+        $adminId = $this->insertUser('leadership.perpage.admin');
+        $this->upsertProfile($adminId, $parishId, $dioceseId);
+        $this->injectLeadershipAuth($adminId, 'dioceseadmin');
+        $subject = $this->insertUser('leadership.perpage.subject');
+        $this->upsertProfile($subject, $parishId, $dioceseId);
+
+        for ($i = 0; $i < 11; $i++) {
+            $this->db->table('leadership_position')->insert([
+                'user_id' => $subject, 'scope_type' => 'parish',
+                'parish_id' => $parishId, 'title' => sprintf('Office %02d', $i), 'active' => 1,
+            ]);
+        }
+        session()->start();
+
+        // Non-whitelisted sizes fall back to the 10-row default.
+        foreach (['per_page=999', 'per_page=abc', 'per_page=0'] as $query) {
+            $response = $this->withSession(['selected_parish_id' => $parishId])
+                ->get('leadership?scope=parish&' . $query);
+            $response->assertOK();
+            $response->assertSee('Page 1 / 2');
+            $response->assertDontSee('Office 10');
+        }
+
+        // A whitelisted size shows every row on one page (footer hidden).
+        $response = $this->withSession(['selected_parish_id' => $parishId])
+            ->get('leadership?scope=parish&per_page=25');
+        $response->assertOK();
+        $response->assertSee('Office 10');
+        $response->assertSee('name="per_page" value="25"');
+
+        // Out-of-range pages clamp to the last page instead of erroring.
+        $response = $this->withSession(['selected_parish_id' => $parishId])
+            ->get('leadership?scope=parish&per_page=10&page=99');
+        $response->assertOK();
+        $response->assertSee('Page 2 / 2');
+        $response->assertSee('Office 10');
+    }
+
     public function testFreshDioceseAdminSessionDefaultsToAnActiveParish(): void
     {
         $dioceseId = $this->insertDiocese('Default Parish Diocese');
@@ -343,7 +526,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
 
         foreach (['parish_id=0', 'parish_id=-1', 'parish_id=', 'parish_id=abc', 'parish_id=1.5',
             'parish_id[]=1', 'parish_id=999999999', 'parish_id=' . $foreignParish,
-            'parish_id=' . $deletedParish] as $query) {
+            'parish_id=' . $deletedParish, 'parish_id=%205', 'parish_id=5%20'] as $query) {
             $this->withSession(['selected_parish_id' => $ownParish])
                 ->get('leadership?scope=parish&' . $query)->assertStatus(403);
         }
@@ -732,6 +915,20 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $this->db->table('parish')->insert([
             'diocese_id' => $dioceseId,
             'name' => $name,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertDeanery(int $dioceseId, string $name): int
+    {
+        $this->db->table('deanery')->insert([
+            'diocese_id' => $dioceseId,
+            'code' => 'D' . $dioceseId,
+            'name' => $name,
+            'active' => 1,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);

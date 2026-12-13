@@ -215,7 +215,7 @@ $clearUrl = base_url('leadership') . ($perPage !== 10 ? '?per_page=' . $perPage 
         <?php if (empty($positions)): ?>
             <p class="text-muted text-center py-4 mb-0">
                 <?= $selectedScope === 'parish' && !empty($selected_parish_name)
-                    ? lang('Leadership.noPositionsForParish', [$selected_parish_name])
+                    ? lang('Leadership.noPositionsForParish', [esc($selected_parish_name)])
                     : lang('Leadership.noPositionsForScope') ?>
             </p>
         <?php else: ?>
