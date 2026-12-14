@@ -155,6 +155,8 @@ class AuthGroups extends ShieldAuthGroups
         'member.edit'          => 'Edit member details',
         'member.delete'        => 'Delete members',
         'member.export'        => 'Export member data',
+        'member.import'        => 'Import member records in bulk',
+        'member.tag.update'    => 'Update member register tags',
         'profile.edit'         => 'Edit member profile',
 
         // Family Management
@@ -201,12 +203,15 @@ class AuthGroups extends ShieldAuthGroups
         'expense.edit'         => 'Edit expenses',
         'expense.delete'       => 'Delete expenses',
         'expense.approve'      => 'Approve expenses',
+        'budget.view'          => 'View parish budgets',
+        'budget.manage'        => 'Create and manage parish budgets',
 
         // Volunteers
         'volunteer.view'       => 'View volunteer teams',
         'volunteer.manage'     => 'Manage volunteer teams',
         'volunteer.assign'     => 'Assign volunteers to teams',
         'volunteer.schedule'   => 'Manage volunteer schedules',
+        'volunteer.remind'     => 'Send volunteer schedule reminders',
 
         // Events
         'event.view'           => 'View parish events',
