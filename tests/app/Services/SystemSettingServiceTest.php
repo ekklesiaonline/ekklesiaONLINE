@@ -84,6 +84,28 @@ final class SystemSettingServiceTest extends CIUnitTestCase
         $this->assertFalse($service->isMfaRequiredForAdminOps());
     }
 
+    public function testBooleanSettingsPersistCanonicalZeroAndOne(): void
+    {
+        $service = service('systemSettings');
+        $service->set('maintenance.enabled', true, 'boolean', 'system');
+
+        $row = $this->db->table('system_settings')
+            ->where('setting_key', 'maintenance.enabled')
+            ->get()
+            ->getRowArray();
+        $this->assertSame('1', $row['setting_value']);
+        $this->assertTrue($service->isMaintenanceMode());
+
+        $service->set('maintenance.enabled', false, 'boolean', 'system');
+
+        $row = $this->db->table('system_settings')
+            ->where('setting_key', 'maintenance.enabled')
+            ->get()
+            ->getRowArray();
+        $this->assertSame('0', $row['setting_value']);
+        $this->assertFalse($service->isMaintenanceMode());
+    }
+
     public function testGetMaintenanceMessageFallsBackToDefault(): void
     {
         $service = service('systemSettings');

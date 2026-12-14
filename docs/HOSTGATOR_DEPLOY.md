@@ -141,15 +141,21 @@ For routine deploys against a live site, enable maintenance mode before syncing
 code and migrating, and disable it only after post-deploy checks pass:
 
 - **Application maintenance mode (preferred for DB migrations & smoke checks):**
-  - Via UI: sign in as `systemadmin` → **System → Settings** → set
-    `maintenance.enabled = 1` (or toggle via DB + `spark cache:clear` below).
-  - Via SSH before/after migrations:
+  - Canonical CLI path:
     ```bash
     PHP_BIN='/opt/cpanel/ea-php85/root/usr/bin/php'
     cd ~/ekklesia
-    # Enable / disable maintenance.enabled in system_settings, then flush cache:
-    "$PHP_BIN" spark cache:clear
+    "$PHP_BIN" spark system:maintenance on --message "Scheduled maintenance. Please check back soon."
+    "$PHP_BIN" spark system:maintenance status
+    # After post-deploy checks pass:
+    "$PHP_BIN" spark system:maintenance off
     ```
+  - UI alternative: sign in as `systemadmin` → **System → Settings** → set
+    `maintenance.enabled`.
+  - Do not update `system_settings` directly. `system:maintenance` writes the
+    typed settings atomically and records a redacted audit event. The setting
+    is read from the database on each request, so no separate cache flush is
+    required for the maintenance toggle itself.
   - `App\Filters\MaintenanceMode` exempts `GET /health` (stays HTTP 200),
     `login`, `logout`, `auth/a/*`, `auth/set-password`, `assets/*`, and
     `system/settings`, and allows signed-in `system.admin` users through while
@@ -163,8 +169,9 @@ code and migrating, and disable it only after post-deploy checks pass:
   (`rm -f ~/public_html/.maintenance.flag`) **only after** `hostgator_sync.sh`,
   the guarded database release (§2.4), and post-deploy readiness checks succeed.
   On a first deploy from an older `.htaccess` that does not yet contain the
-  sentinel rule, rely on application maintenance mode (`maintenance.enabled = 1`)
-  as the primary gate.
+  sentinel rule, rely on application maintenance mode (`system:maintenance on`)
+  as the primary gate. If the currently deployed code predates that command,
+  use the System Settings UI until the release containing it is in place.
 
 ### 2.4 Environment setup and guarded database release
 

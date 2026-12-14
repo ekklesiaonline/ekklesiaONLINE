@@ -212,7 +212,7 @@ Verified via GitHub public API 2026-11-21 (repo is public; secrets/workflow logs
 
 - [x] Green CI on `main`: `composer validate --strict`, `composer audit --locked`, production `--no-dev` dry-run, PHPStan, PHPUnit (only classified skips), MySQL 8 migration job artifacts reviewed. **Verified 2026-12-05 on `main @ 37b4ee4`:** CI run `47568504520` (`Composer & PHPStan`, `PHPUnit (PHP 8.5, SQLite)`, `Migrations on empty MySQL 8`) + CodeQL all `success`.
 - [x] Composer ≥ 2.10.3 confirmed (local: 2.10.3 ✓; CI: `setup-php` Composer v2 ✓).
-- [x] TestDox/JUnit & skip review: 1,505 tests / 27,787 assertions / 0 failures / 0 warnings / 0 risky / 17 skips verified via `--display-skipped` against `docs/DEPLOYMENT_RUNBOOK.md` §3 (0 unclassified skips).
+- [x] TestDox/JUnit & skip review: 1,505 tests / 27,787 assertions / 0 failures / 0 warnings / 0 risky / 17 skips in the 2026-12-05 suite verified via `--display-skipped` against the 2026-12-05 version of `docs/DEPLOYMENT_RUNBOOK.md` §3 (0 unclassified skips at that time).
 
 #### E3 — Final review + launch-day execution (Session 8 + go-live Phase 7) — JOINT
 

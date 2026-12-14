@@ -593,17 +593,17 @@
     },
     {
       "title": "Scheduled Jobs and CLI Commands",
-      "purpose": "Complete catalog of all 32 app/Commands spark commands and their docs/CRON_SCHEDULE.md schedule status; parent index links four focused child inventory pages while retaining the production cron matrix and manual-only command caveats.",
+      "purpose": "Complete catalog of all 33 app/Commands spark commands and their docs/CRON_SCHEDULE.md schedule status; parent index links four focused child inventory pages while retaining the production cron matrix and manual-only command caveats.",
       "page_notes": [
         {
-          "content": "This parent page must enumerate all 32 command names in a compact command/schedule table, then link the four child inventory pages for usage and responsibility details. Cross-reference `docs/CRON_SCHEDULE.md` exactly; do not invent hourly or weekly schedules. Explicitly flag `events:publish-due` as documented but schema-drifted because `event.publish_at` has no migration. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+          "content": "This parent page must enumerate all 33 command names in a compact command/schedule table, then link the four child inventory pages for usage and responsibility details. Cross-reference `docs/CRON_SCHEDULE.md` exactly; do not invent hourly or weekly schedules. Explicitly flag `events:publish-due` as documented but schema-drifted because `event.publish_at` has no migration. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Deployment, Operations and Release Gates"
     },
     {
       "title": "Security and performance commands",
-      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 7 commands in `.devin/wiki-sources/command-inventory-security-performance.md`.",
+      "purpose": "Detailed usage, responsibility, schedule status, and source citation for the 8 commands in `.devin/wiki-sources/command-inventory-security-performance.md`.",
       "page_notes": [
         {
           "content": "Read `.devin/wiki-sources/command-inventory-security-performance.md` first and transcribe every command row before adding explanatory prose. Cross-check cron claims only against `docs/CRON_SCHEDULE.md`; mark everything not listed there as manual/not scheduled. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
@@ -749,10 +749,10 @@
     },
     {
       "title": "Testing Strategy and Test Suite Layout",
-      "purpose": "Actual PHPUnit suite layout, canonical vendor/bin/phpunit --no-coverage invocation, support harness, test categories, and verified current result of 1,617 tests, 29,388 assertions, 20 skipped.",
+      "purpose": "Actual PHPUnit suite layout, canonical vendor/bin/phpunit --no-coverage invocation, support harness, test categories, and verified current result of 1,637 tests, 29,515 assertions, 18 skipped.",
       "page_notes": [
         {
-          "content": "Use `.devin/wiki-sources/testing-strategy-and-test-suite-layout.md` as the authoritative measured reference. It must state 1,617 tests, 29,388 assertions, 20 skipped, exit 0; 225 test files; 24 root, 102 database, 85 unit, 13 app-layer, and 1 session test; and that `php spark test` does not exist. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
+          "content": "Use `.devin/wiki-sources/testing-strategy-and-test-suite-layout.md` as the authoritative measured reference. It must state 1,637 tests, 29,515 assertions, 18 skipped, exit 0; 226 test files; 24 root, 103 database, 85 unit, 13 app-layer, and 1 session test; and that `php spark test` does not exist. End with a `Sources:` footer. Mermaid constraint: double-quote every label; never use `classDef`, `style`, `fill`, `stroke`, or hexadecimal colors. End the page with a `Sources:` footer."
         }
       ],
       "parent": "Agent Rules, Skills and Contributor Conventions"

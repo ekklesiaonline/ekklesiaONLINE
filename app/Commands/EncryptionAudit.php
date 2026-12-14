@@ -2,6 +2,7 @@
 
 namespace App\Commands;
 
+use App\Commands\Concerns\ResolvesCliOptions;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 
@@ -26,6 +27,8 @@ use CodeIgniter\CLI\CLI;
  */
 class EncryptionAudit extends BaseCommand
 {
+    use ResolvesCliOptions;
+
     protected $group       = 'Maintenance';
     protected $name        = 'encryption:audit';
     protected $description = 'Audit logs for decryption failures; optionally email ops digest.';
@@ -74,39 +77,6 @@ class EncryptionAudit extends BaseCommand
         }
 
         return $total > 0 ? EXIT_ERROR : EXIT_SUCCESS;
-    }
-
-    /**
-     * Resolve an option from both invocation styles. CI4's parser (shared
-     * by spark and the command() test helper) never splits on '=' —
-     * '--days=7' lands under the literal key 'days=7' — so the equals form
-     * is normalized here. Checking $params first keeps the command
-     * testable via command(); CLI::getOption covers direct spark argv.
-     */
-    private function resolveOption(array $params, string $name): string|bool|null
-    {
-        if (array_key_exists($name, $params)) {
-            // null value means the flag was passed bare (--email) — same
-            // "present" semantics CLI::getOption() gives via ?? true.
-            return $params[$name] ?? true;
-        }
-        foreach ($params as $k => $v) {
-            if (is_string($k) && str_starts_with($k, $name . '=')) {
-                return substr($k, strlen($name) + 1);
-            }
-        }
-
-        $opt = CLI::getOption($name);
-        if ($opt !== null) {
-            return $opt;
-        }
-        foreach (array_keys(CLI::getOptions()) as $k) {
-            if (is_string($k) && str_starts_with($k, $name . '=')) {
-                return substr($k, strlen($name) + 1);
-            }
-        }
-
-        return null;
     }
 
     private function stateFile(): string
