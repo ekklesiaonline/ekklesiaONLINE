@@ -29,6 +29,8 @@ final class PermissionMatrixNamesTest extends CIUnitTestCase
             'annual_pledge.manage',
             'attendance.mark',
             'attendance.view',
+            'budget.manage',
+            'budget.view',
             'dashboard.view',
             'diocese.admin',
             'diocese.primary',
@@ -49,6 +51,8 @@ final class PermissionMatrixNamesTest extends CIUnitTestCase
             'visitor.view',
             'member.delete',
             'member.edit',
+            'member.import',
+            'member.tag.update',
             'member.view',
             'national.calendar.manage',
             'national.event.manage',
@@ -73,6 +77,7 @@ final class PermissionMatrixNamesTest extends CIUnitTestCase
             'system.province.create',
             'vestry.motion.vote',
             'volunteer.manage',
+            'volunteer.remind',
             'volunteer.schedule',
             'volunteer.view',
             'worship.view',
@@ -165,5 +170,73 @@ final class PermissionMatrixNamesTest extends CIUnitTestCase
                 "Duplicate permission entries in {$group} matrix: " . implode(', ', array_keys($duplicates))
             );
         }
+    }
+
+    /**
+     * Every non-wildcard permission in $matrix must be declared in $permissions,
+     * and every wildcard pattern (prefix.*) must match at least one declared permission.
+     */
+    public function testAllMatrixPermissionsAreDeclaredInPermissions(): void
+    {
+        $authGroups = config('AuthGroups');
+        $defined = array_keys($authGroups->permissions);
+
+        $missing = [];
+        $deadWildcards = [];
+
+        foreach ($authGroups->matrix as $group => $permissions) {
+            foreach ($permissions as $permission) {
+                if (str_ends_with($permission, '.*')) {
+                    $prefix = substr($permission, 0, -1);
+                    $matched = false;
+                    foreach ($defined as $def) {
+                        if (str_starts_with($def, $prefix)) {
+                            $matched = true;
+                            break;
+                        }
+                    }
+                    if (! $matched) {
+                        $deadWildcards[] = "{$group}: {$permission}";
+                    }
+                    continue;
+                }
+
+                if (! in_array($permission, $defined, true)) {
+                    $missing[] = "{$group}: {$permission}";
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $missing,
+            'Matrix permissions missing from Config\\AuthGroups::$permissions: ' . implode(', ', $missing)
+        );
+        $this->assertSame(
+            [],
+            $deadWildcards,
+            'Wildcard matrix permissions matching no declared permission: ' . implode(', ', $deadWildcards)
+        );
+    }
+
+    /**
+     * Every group in $groups must have an entry in $matrix and vice versa.
+     */
+    public function testGroupsAndMatrixKeysStayInSync(): void
+    {
+        $authGroups = config('AuthGroups');
+        $groupKeys = array_keys($authGroups->groups);
+        $matrixKeys = array_keys($authGroups->matrix);
+
+        $this->assertSame(
+            [],
+            array_values(array_diff($groupKeys, $matrixKeys)),
+            'Groups missing from Config\\AuthGroups::$matrix'
+        );
+        $this->assertSame(
+            [],
+            array_values(array_diff($matrixKeys, $groupKeys)),
+            'Matrix keys missing from Config\\AuthGroups::$groups'
+        );
     }
 }
