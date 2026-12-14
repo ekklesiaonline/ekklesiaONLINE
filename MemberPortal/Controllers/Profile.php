@@ -66,6 +66,7 @@ class Profile extends BaseController
         $data['profile'] = $profile;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
+        $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);
         $data['adminScope'] = $isElevatedAdmin ? $this->resolveElevatedAdminScopeLabel($user) : null;
         $data['parishAffiliation'] = $this->resolveParishAffiliation($profile);
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));
@@ -111,6 +112,7 @@ class Profile extends BaseController
         $data['profile'] = $profile;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
+        $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);
         $data['adminScope'] = $isElevatedAdmin ? $this->resolveElevatedAdminScopeLabel($user) : null;
         $data['parishAffiliation'] = $this->resolveParishAffiliation($profile);
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));
@@ -541,6 +543,19 @@ class Profile extends BaseController
         }
 
         return null;
+    }
+
+    /**
+     * A cleric is "awaiting parish appointment" only while they hold no
+     * current office. profile.parish_id is never populated by the clergy
+     * appointment flow, so the canonical leadership_position state —
+     * not the member-registration parish mirror — decides the badge.
+     */
+    private function isClergyAwaitingAppointment(object $user, ?array $profile): bool
+    {
+        return $user->inGroup('clergy')
+            && empty($profile['parish_id'])
+            && ! (new \App\Services\ClergyReviewService())->hasAppointedOffice((int) $user->id);
     }
 
     /**

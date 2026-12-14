@@ -97,6 +97,7 @@ class AddDiocesanIntakeAndDeliveryToClergyTransfer extends Migration
 
         if ($toAdd !== []) {
             $this->forge->addColumn('clergy_transfer', $toAdd);
+            $this->db->resetDataCache();
         }
 
         // Backfill clergy.transfer.process for active, approved, unrevoked Diocesan Bishops.
@@ -232,6 +233,7 @@ class AddDiocesanIntakeAndDeliveryToClergyTransfer extends Migration
             foreach ($present as $column) {
                 $this->forge->dropColumn('clergy_transfer', $column);
             }
+            $this->db->resetDataCache();
         }
     }
 }

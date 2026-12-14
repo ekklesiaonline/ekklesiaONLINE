@@ -82,7 +82,7 @@ A release is **no-go** if any item fails:
 
 ### Approved skip classifications
 
-The current SQLite suite has seventeen classified skips:
+The current SQLite suite has eighteen classified skips:
 
 - Four `ModuleCrudControllerPathsTest` cases target legacy plural-table fixtures (`parishes`) that are not part of the canonical singular-table SQLite schema. Production behavior is covered by canonical model/integration tests and the MySQL migration job.
 - `ModuleDemoDataSeederTest` targets an optional development fixture that is not shipped.
@@ -91,6 +91,7 @@ The current SQLite suite has seventeen classified skips:
 - Two `HierarchyAlignmentMySqlUpgradeTest` cases require `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); they verify `AlignHierarchySchemaAndRelationships` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and pre-DDL image-conflict aborts on MySQL 8 and are executed by the CI MySQL job with `--fail-on-skipped`.
 - One `SusquehannaReunionMySqlUpgradeTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies `AlignSusquehannaDioceseReunion` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and bundled 117-parish `directory:sync-ueid --apply --preserve-inactive` execution on MySQL 8 and is executed by the CI MySQL job with `--fail-on-skipped`.
 - Six `PrimaryAdminReassignmentConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB row-lock serialization and lock-wait behavior with separate connections across three province-scoped and three diocese-scoped variants; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
+- One `ClergyMigrationRehearsalTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies that clergy-transfer rollback protects populated intake/delivery data and restores the required portal-user constraint on MySQL 8. The CI MySQL job executes that filtered case with `--fail-on-skipped`.
 
 Any additional skip is unclassified and blocks release. Schema/order failures and caught controller exceptions must not be converted into skips.
 
@@ -124,7 +125,13 @@ export DIOCESAN_ADMIN_PASSWORD='...'
 
 ## 5. Deployment
 
-1. Enable maintenance mode at the load balancer or web server edge.
+1. Enable maintenance mode at the load balancer or web server edge. When application maintenance mode is also required for migrations or smoke checks, use the canonical command rather than direct database writes:
+
+   ```bash
+   php spark system:maintenance on --message "Scheduled maintenance. Please check back soon."
+   php spark system:maintenance status
+   ```
+
 2. Confirm unauthenticated liveness remains available:
 
    ```bash
@@ -171,7 +178,7 @@ export DIOCESAN_ADMIN_PASSWORD='...'
    ```
 
 9. Sign in as a system administrator and request `GET /health/ready`. It must return HTTP 200 with `database`, `writable`, and `directory` marked `ready`.
-10. Disable edge maintenance mode.
+10. Disable application maintenance mode if it was enabled (`php spark system:maintenance off`), then disable edge maintenance mode.
 
 ## 6. Health Endpoints
 
@@ -318,13 +325,13 @@ sh build/restore_database.sh /path/to/backup.sql.gz
 
 ## 9. Rollback
 
-1. Enable edge maintenance mode.
+1. Enable edge maintenance mode. If application maintenance mode is required for migration or smoke validation during rollback, enable it first with `php spark system:maintenance on`.
 2. Determine whether rollback is code-only or requires data/schema restoration.
 3. For code-only rollback, check out the previous known-good immutable release, reinstall production dependencies, clear caches, and compile routes.
 4. Do not run down-migrations or restore a database automatically. A restore can discard writes accepted after deployment and requires explicit operator approval.
 5. If approved, restore the selected verified backup into the confirmed target.
 6. Re-run liveness, protected readiness, migration status, login, and admin-level smoke checks. If the rollback touched `encryption.key`, `encryption.previousKeys`, or `encryption.blindIndexKey`, also confirm that every blind index matches the restored key (rebuilt with it, or restored from backup) and that email and phone lookups pass from an operator-only path.
-7. Disable maintenance mode only after all checks pass.
+7. Disable application maintenance mode if it was enabled (`php spark system:maintenance off`), then disable edge maintenance mode only after all checks pass.
 8. Record the incident, selected backup, data-loss window assessment, and operator approvals.
 
 ## 10. Staging Rate-Limit Smoke Check
@@ -379,7 +386,7 @@ Do not run `php spark config:check Email`; it prints resolved secrets.
 - [x] Review health routes and filters: `/health` bypasses maintenance/authentication while secure headers and request monitoring remain; `/health/ready` retains session and permission filters.
 - [x] Review the PHP 8.5 CI job, Composer pin, audit, production-install dry-run, MySQL migration job, and test artifacts.
 - [x] Review backup, restore, role smoke, and rate-limit scripts; database passwords are not command arguments and smoke credentials come from the environment.
-- [x] Review the seventeen classified skips and confirm broad exceptions are not converted into skips.
+- [x] Review the then-current seventeen classified skips (as of 2026-12-05) and confirm broad exceptions are not converted into skips.
 - [x] Review `.env.example`, this runbook, and README credential removal.
 - [x] Confirm no secrets or reusable passwords are present in tracked files.
 - [x] Record reviewer approval that no unintended business-flow changes were found and the health, operations, and CI designs are accepted. *(Approved 2026-12-05 — Guelmy.)*
@@ -423,13 +430,13 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 - [x] Local dependency install and production `--no-dev` dry-run pass.
 - [x] Local `composer audit --locked --no-interaction` reports no advisories.
 - [x] Local PHPStan reports no errors.
-- [x] Local PHPUnit passes with zero failures and exactly seventeen classified skips *(verified 2026-12-05: 1,505 tests, 27,787 assertions, 0 failures/warnings/risky, 17/17 skips via `--display-skipped`)*.
+- [x] Local PHPUnit passes with zero failures and exactly seventeen classified skips in the 2026-12-05 suite *(verified 2026-12-05: 1,505 tests, 27,787 assertions, 0 failures/warnings/risky, 17/17 skips via `--display-skipped`)*.
 - [x] Upgrade/confirm Composer 2.10.3 or newer *(confirmed `2.10.3` locally and in CI on 2026-12-05)*.
 - [x] Confirm the CI PHP 8.5 job passes without failures, warnings, or risky tests *(CI run `47568504520` on `main @ 37b4ee4`, 2026-12-05: `Composer & PHPStan (PHP 8.5)` `145825698548` & `PHPUnit (PHP 8.5, SQLite)` `145825698772` both `success`)*.
-- [x] Download and review TestDox and JUnit artifacts; block on any skip beyond the seventeen classified skips in §3 (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and six MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps). *(Local `--display-skipped` verified 17/17 match on 2026-12-05; reviewed and approved 2026-12-05 — Guelmy.)*
+- [x] Download and review TestDox and JUnit artifacts; block on any skip beyond the seventeen classified skips documented for the 2026-12-05 suite (four legacy plural-table, one optional development-seeder, one liturgical-calendar fixture, two MySQL-only volunteer schema, two MySQL-only hierarchy alignment upgrade, one MySQL-only Susquehanna reunion upgrade, and six MySQL-only primary-admin concurrency skips executed by the MySQL job's PHPUnit steps). *(Local `--display-skipped` verified 17/17 match on 2026-12-05; reviewed and approved 2026-12-05 — Guelmy.)*
 - [x] Confirm the MySQL 8 service is healthy, migrations apply to an empty database, route compilation succeeds, and MySQL-fixture PHPUnit steps pass *(CI run `47568504520`, job `Migrations on empty MySQL 8` `145825698816` `success` 2026-12-05)*.
 
-**Completion:** [x] Quality job passes; [x] PHP job passes; [x] MySQL job passes (incl. PHPUnit fixture steps); [x] exactly seventeen skips; [x] all CI artifacts reviewed (Guelmy, 2026-12-05).
+**Completion:** [x] Quality job passes; [x] PHP job passes; [x] MySQL job passes (incl. PHPUnit fixture steps); [x] exactly seventeen skips at the 2026-12-05 review; [x] all CI artifacts reviewed (Guelmy, 2026-12-05).
 
 ### Session 6 — Validate production application flows
 
@@ -467,7 +474,7 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 - [x] Run `git status`, review every modified/new file, run `git diff --check`, and search tracked changes for credentials. *(Verified 2026-12-05 on `37b4ee4`)*
 - [x] Confirm `.env`, runtime files, backup artifacts, vendor-generated cache files, and unrelated changes are not tracked. *(Verified 2026-12-05)*
 - [x] Resolve the dirty dompdf generated font-cache files by using a clean lockfile-based Composer install for release evidence. *(Verified 2026-12-05: no dompdf font-cache files tracked)*
-- [x] Re-run Composer validation/audit, PHPStan, PHPUnit without coverage, route compilation, shell syntax checks, and workflow YAML validation. *(Verified 2026-12-05: PHPStan 0 errors, PHPUnit 1,505/27,787/17 skips, `spark routes` OK, `sh -n build/*.sh` OK, `ci.yml` valid)*
+- [x] Re-run Composer validation/audit, PHPStan, PHPUnit without coverage, route compilation, shell syntax checks, and workflow YAML validation. *(Verified 2026-12-05: PHPStan 0 errors, PHPUnit 1,505/27,787/17 skips at that time, `spark routes` OK, `sh -n build/*.sh` OK, `ci.yml` valid)*
 - [x] Confirm CI and code-quality checks remain green. *(CI run `47568504520` + CodeQL `success` on `37b4ee4`)*
 - [x] Confirm `php spark migrate:status --all` / `php spark migrate --all` parity on production after a verified backup in the approved release window (`CodeIgniter\Settings\ConvertSqlsrvValueColumn` already applied locally at batch 80; 0 pending migrations locally). *(Verified 2026-12-06T01:57Z on `sh00162.hostgator.com`: `Pending migrations: ZERO`, with verified nightly `backup-cron.log` backups.)*
 - [x] Confirm rollback owner and maintenance window. *(Rollback owner: Guelmy; maintenance window: `2026-12-06 02:00–04:00 UTC`; release `v1.0.0-launch`.)*

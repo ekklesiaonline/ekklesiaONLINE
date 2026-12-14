@@ -117,6 +117,8 @@ return [
     'queueWorkQueues' => 'Files de Travail',
     'queueAppointmentRequests' => 'Demandes de Nomination',
     'queuePendingOffices' => 'Fonctions en Attente d\'Approbation',
+    'queueAwaitingAppointment' => 'En Attente de Nomination',
+    'awaitingAppointmentHelp' => 'Clergé du registre de ce diocèse sans fonction actuelle ni dossier en attente. Son profil affiche la mention de nomination en attente jusqu\'à approbation d\'une fonction.',
     'queueCandidates' => 'Candidats à Vérifier au Registre',
     'queueUnverifiedOrdinations' => 'Ordinations à Vérifier',
     'queueDelegations' => 'Délégations Actives',

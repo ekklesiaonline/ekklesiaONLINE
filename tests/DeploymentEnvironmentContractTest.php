@@ -347,6 +347,37 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         }
     }
 
+    public function testClergyMySqlRollbackSkipIsClassifiedAndExecutedInCi(): void
+    {
+        $runbook = (string) file_get_contents(ROOTPATH . 'docs/DEPLOYMENT_RUNBOOK.md');
+        $this->assertStringContainsString('The current SQLite suite has eighteen classified skips:', $runbook);
+        $this->assertStringContainsString('One `ClergyMigrationRehearsalTest` case requires `DBDriver=MySQLi`', $runbook);
+        $this->assertStringContainsString('clergy-transfer rollback protects populated intake/delivery data', $runbook);
+
+        $workflow = (string) file_get_contents(ROOTPATH . '.github/workflows/ci.yml');
+        $this->assertStringContainsString("database.tests.database = 'ekklesia_hierarchy_upgrade_test'", $workflow);
+        $testPosition = strpos($workflow, 'tests/ClergyMigrationRehearsalTest.php');
+        $this->assertNotFalse($testPosition);
+        $commandStart = strrpos(substr($workflow, 0, $testPosition), 'vendor/bin/phpunit');
+        $this->assertNotFalse($commandStart);
+        $command = substr($workflow, $commandStart, $testPosition - $commandStart);
+        $this->assertStringContainsString('--fail-on-skipped', $command);
+        $this->assertStringContainsString('--filter testTransferIntakeMySqlRollbackRestoresRequiredPortalUser', $command);
+        $this->assertStringContainsString('clergy-migration-rehearsal-junit.xml', $command);
+        $this->assertStringContainsString('clergy-migration-rehearsal-testdox.txt', $command);
+        $this->assertStringContainsString('clergy-migration-rehearsal-testdox.html', $command);
+        $this->assertGreaterThan(
+            strpos($workflow, "database.tests.database = 'ekklesia_hierarchy_upgrade_test'"),
+            $testPosition
+        );
+
+        $releaseGate = (string) file_get_contents(ROOTPATH . '.devin/skills/deployment-release-gate/SKILL.md');
+        $agentsReleaseGate = (string) file_get_contents(ROOTPATH . '.agents/skills/deployment-release-gate/SKILL.md');
+        $this->assertSame($releaseGate, $agentsReleaseGate);
+        $this->assertStringContainsString('The eighteen documented SQLite skips', $releaseGate);
+        $this->assertStringNotContainsString('thirteen documented SQLite skips', $releaseGate);
+    }
+
     private function removeDirectory(string $path): void
     {
         if (! is_dir($path)) {

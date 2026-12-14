@@ -301,7 +301,7 @@ class ClergyAccounts extends BaseController
 
         if ($queues['can_appointments'] && $db->tableExists('clergy_appointment_request')) {
             $queues['appointment_requests'] = $db->table('clergy_appointment_request r')
-                ->select('r.id, r.proposed_office, r.created_at, p.first_name, p.last_name, pa.name AS parish_name')
+                ->select('r.id, r.person_id, r.proposed_office, r.created_at, p.first_name, p.last_name, pa.name AS parish_name')
                 ->join('person p', 'p.id = r.person_id', 'left')
                 ->join('parish pa', 'pa.id = r.parish_id', 'left')
                 ->where('r.diocese_id', $dioceseId)
@@ -309,18 +309,25 @@ class ClergyAccounts extends BaseController
                 ->orderBy('r.id', 'ASC')
                 ->get()->getResultArray();
 
-            // Offices recorded but not yet approved, inside this diocese.
-            // Restricted to the role codes ClergyReviewService::approveOffice
-            // can action (OFFICE_PERMISSIONS); lay offices follow their own
-            // workflows.
+            // Offices recorded but not yet approved, inside this diocese:
+            // permission-bearing offices approve via approveOffice() and
+            // title-only notice offices (diocese scope only) via
+            // approveDiocesanNoticeOffice() — the endpoint dispatches on
+            // role_code. Lay offices follow their own workflows.
             $queues['pending_offices'] = $db->table('leadership_position lp')
-                ->select('lp.id, lp.title, lp.role_code, lp.scope_type, lp.started_at,
+                ->select('lp.id, lp.user_id, lp.title, lp.role_code, lp.scope_type, lp.started_at,
                     pr.first_name, pr.last_name, c.name AS parish_name, dn.name AS deanery_name')
                 ->join('profile pr', 'pr.user_id = lp.user_id', 'left')
                 ->join('parish c', 'c.id = lp.parish_id', 'left')
                 ->join('deanery dn', 'dn.id = lp.deanery_id', 'left')
                 ->where('lp.active', 1)
-                ->whereIn('lp.role_code', array_keys(ClergyReviewService::OFFICE_PERMISSIONS))
+                ->groupStart()
+                    ->whereIn('lp.role_code', array_keys(ClergyReviewService::OFFICE_PERMISSIONS))
+                    ->orGroupStart()
+                        ->whereIn('lp.role_code', ClergyReviewService::NOTICE_OFFICES)
+                        ->where('lp.scope_type', 'diocese')
+                    ->groupEnd()
+                ->groupEnd()
                 ->where('lp.approved_at IS NULL', null, false)
                 ->where('lp.revoked_at IS NULL', null, false)
                 ->groupStart()
@@ -330,6 +337,58 @@ class ClergyAccounts extends BaseController
                 ->groupEnd()
                 ->orderBy('lp.id', 'ASC')
                 ->get()->getResultArray();
+
+            // Clergy on this diocese's roster holding no current office and
+            // no pending hire request or staged office — the same population
+            // the member portal "awaiting appointment" badge describes.
+            // Exclusions mirror the other two queues so nobody is listed twice.
+            $rosterUserIds = array_map(static fn (array $row): int => (int) $row['id'], $statsRoster);
+            $personIdsByUser = [];
+            foreach ($statsRoster as $row) {
+                $pid = (int) ($row['person_id'] ?? 0);
+                if ($pid > 0) {
+                    $personIdsByUser[(int) $row['id']][$pid] = true;
+                }
+            }
+            if ($db->tableExists('user_person') && $rosterUserIds !== []) {
+                foreach ($db->table('user_person')->select('user_id, person_id')
+                    ->whereIn('user_id', $rosterUserIds)->get()->getResultArray() as $link) {
+                    $personIdsByUser[(int) $link['user_id']][(int) $link['person_id']] = true;
+                }
+            }
+            $pendingRequestPersonIds = [];
+            foreach (($queues['appointment_requests'] ?? []) as $req) {
+                $pendingRequestPersonIds[(int) ($req['person_id'] ?? 0)] = true;
+            }
+            $pendingOfficeUserIds = [];
+            foreach (($queues['pending_offices'] ?? []) as $office) {
+                $pendingOfficeUserIds[(int) ($office['user_id'] ?? 0)] = true;
+            }
+            $appointedUserIds = (new ClergyReviewService())->appointedUserIds($rosterUserIds);
+            $queues['awaiting_appointment'] = [];
+            foreach ($statsRoster as $row) {
+                $uid = (int) $row['id'];
+                if (isset($appointedUserIds[$uid]) || isset($pendingOfficeUserIds[$uid])) {
+                    continue;
+                }
+                $hasPendingRequest = false;
+                foreach (array_keys($personIdsByUser[$uid] ?? []) as $pid) {
+                    if (isset($pendingRequestPersonIds[$pid])) {
+                        $hasPendingRequest = true;
+                        break;
+                    }
+                }
+                if ($hasPendingRequest) {
+                    continue;
+                }
+                $queues['awaiting_appointment'][] = [
+                    'id'            => $uid,
+                    'first_name'    => $row['first_name'] ?? '',
+                    'last_name'     => $row['last_name'] ?? '',
+                    'email'         => $row['email'] ?? '',
+                    'portal_access' => (string) ($row['portal_access'] ?? 'none'),
+                ];
+            }
         }
 
         if ($queues['can_ordination'] && $db->tableExists('clergy_transition_candidate')) {

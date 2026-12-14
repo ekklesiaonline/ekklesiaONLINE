@@ -121,6 +121,8 @@ return [
     'queueWorkQueues' => 'Work Queues',
     'queueAppointmentRequests' => 'Appointment Requests',
     'queuePendingOffices' => 'Offices Awaiting Approval',
+    'queueAwaitingAppointment' => 'Awaiting Appointment',
+    'awaitingAppointmentHelp' => 'Clergy on this diocese roster with no current office and nothing pending. Their profile shows the awaiting-appointment notice until an office is approved.',
     'queueCandidates' => 'Registry Review Candidates',
     'queueUnverifiedOrdinations' => 'Ordinations to Verify',
     'queueDelegations' => 'Active Delegations',

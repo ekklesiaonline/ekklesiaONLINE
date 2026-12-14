@@ -36,6 +36,11 @@ class Dashboard extends BaseController
             $positions = model('LeadershipPositionModel')->getActivePositionsForUser((int) $user->id);
         }
 
+        // "Awaiting appointment" means no current office — a merely staged
+        // (unapproved) or expired position must not clear the state.
+        $awaitingAppointment = ! (new \App\Services\ClergyReviewService())
+            ->hasAppointedOffice((int) $user->id);
+
         $ordinations = $personId > 0
             ? $db->table('clergy_ordination')->where('person_id', $personId)->orderBy('ordained_on', 'ASC')->get()->getResultArray()
             : [];
@@ -55,7 +60,7 @@ class Dashboard extends BaseController
                 'positions' => $positions,
                 'ordinations' => $ordinations,
                 'standings' => $standings,
-                'awaitingAppointment' => count($positions) === 0,
+                'awaitingAppointment' => $awaitingAppointment,
                 'profileIncomplete' => $this->profileIncomplete($profile),
             ]
         ));

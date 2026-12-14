@@ -198,6 +198,12 @@ class SystemSettingModel extends Model
 
     private function encodeValue(mixed $value, string $type): string
     {
+        if ($type === 'boolean') {
+            $bool = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
+
+            return $bool ? '1' : '0';
+        }
+
         return match ($type) {
             'json' => json_encode($value),
             default => (string) $value,

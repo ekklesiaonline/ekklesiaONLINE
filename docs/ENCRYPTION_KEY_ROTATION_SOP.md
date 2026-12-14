@@ -204,13 +204,13 @@ future `*_hash` table), decrypts each contact field, recomputes
 column. ~150 lines; build + test before scheduling this procedure.
 
 Steps:
-1. Maintenance mode ON (`system_settings.maintenance.enabled=1` + cache clear).
+1. Maintenance mode ON: `php spark system:maintenance on`.
 2. Backup (§2).
 3. Update `.env`: `encryption.blindIndexKey = hex2bin:<NEW>`; `encryption.key`
    may stay or rotate per Procedure A in the same window.
 4. Run `php spark encryption:rehash-indexes` — must complete inside the window.
 5. Validate: `encryption:field-check` on every known contact row → `MATCH`.
-6. Maintenance OFF; spot-check a phone/email search in the UI.
+6. Maintenance OFF (`php spark system:maintenance off`); spot-check a phone/email search in the UI.
 
 **Rollback:** restore `.env` backup AND restore the `*_hash` columns from the
 pre-rotation dump (hashes cannot be "un-rehashed" — they are one-way).
