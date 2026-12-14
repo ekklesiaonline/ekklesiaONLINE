@@ -58,8 +58,9 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
    - Keep HostGator AutoSSL/Let's Encrypt active on the origin.
    - Set Cloudflare SSL/TLS encryption mode to **Full (Strict)** (never *Flexible*, which loops with `ForceHTTPS`) and enable **Always Use HTTPS** + **Automatic HTTPS Rewrites**.
 3. **Real Client IP Preservation (Mandatory before enforcing rate limits):**
-   - Configure `Config\App::$proxyIPs` in `app/Config/App.php` mapping Cloudflare's IPv4/IPv6 ranges to `'CF-Connecting-IP'` (plus HostGator's internal nginx proxy IP if Apache sees nginx in `REMOTE_ADDR`).
-   - Log in once and confirm `auth_logins.ip_address` and `audit_logs` record the real client IP, not a proxy IP.
+   - `Config\App::$proxyIPs` stays empty (`[]`) by default so unproxied origins never trust `CF-Connecting-IP` from arbitrary Cloudflare peers or external Workers hitting the origin directly (which would otherwise let an attacker spoof `LoginRateLimitFilter` buckets).
+   - Once Cloudflare Orange Cloud is active, set `app.trustCloudflareProxy = true` and `security.cloudflareOriginSecret = '<32-byte-random-hex>'` in production `.env`, and create a Cloudflare Transform Rule (**Rules → Transform Rules → Modify Request Header**) on `ekklessia.online` that sets the static request header `X-Origin-Verify` to that exact secret (Cloudflare overwrites any client-supplied value). `Config\App::__construct()` then enables `Config\App::CLOUDFLARE_PROXY_IPS` (`'CF-Connecting-IP'`) only when `X-Origin-Verify` matches via `hash_equals()`.
+   - Log in once and confirm `auth_logins.ip_address` and `audit_log.ip_address` record the real client IP, not a proxy IP.
 4. **Dynamic HTML Cache Bypass:**
    - Add a Cloudflare Cache Rule bypassing cache for dynamic/authenticated routes (`*ekklessia.online/*` bypass cache except `/assets/*`), so per-request CSP nonces and CSRF tokens are never cached at the edge.
 
