@@ -51,6 +51,8 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertStringContainsString("base-uri 'self'", $header);
         $this->assertStringContainsString("form-action 'self'", $header);
         $this->assertStringContainsString("object-src 'none'", $header);
+        $this->assertStringContainsString("script-src-attr 'none'", $header);
+        $this->assertStringNotContainsString("script-src-attr 'unsafe-inline'", $header);
     }
 
     public function testAutoNonceRewritesInlineTagPlaceholders(): void
@@ -99,5 +101,66 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
             'upgrade-insecure-requests',
             $response->getHeaderLine('Content-Security-Policy')
         );
+    }
+
+    public function testNoInlineScriptEventHandlersRemainInViews(): void
+    {
+        $viewDirs = [
+            ROOTPATH . 'app/Views',
+            ROOTPATH . 'Province/Views',
+            ROOTPATH . 'Diocese/Views',
+            ROOTPATH . 'Clergy/Views',
+            ROOTPATH . 'Parish/Views',
+            ROOTPATH . 'Worship/Views',
+            ROOTPATH . 'Finance/Views',
+            ROOTPATH . 'Volunteer/Views',
+            ROOTPATH . 'MemberPortal/Views',
+        ];
+
+        $violations = [];
+        $pattern = '/\bon(?:click|change|submit|input|keyup|keydown|keypress|blur|focus|load|error|dblclick|mouseover|mouseout|mousedown|mouseup|reset|paste)\s*=\s*["\']/i';
+
+        foreach ($viewDirs as $dir) {
+            if (! is_dir($dir)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir));
+            foreach ($it as $file) {
+                if (! $file->isFile() || $file->getExtension() !== 'php') {
+                    continue;
+                }
+                $contents = (string) file_get_contents($file->getPathname());
+                if (preg_match($pattern, $contents) === 1) {
+                    $violations[] = str_replace(ROOTPATH, '', $file->getPathname());
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $violations,
+            'Inline event-handler attributes violate script-src-attr none in: ' . implode(', ', $violations)
+        );
+    }
+
+    public function testFlaggedDomXssSinksRemainRemediated(): void
+    {
+        $this->assertFileExists(FCPATH . 'assets/js/ui-delegates.js');
+
+        $tplView = (string) file_get_contents(ROOTPATH . 'Clergy/Views/FollowupWorkflow/templates.php');
+        $this->assertStringContainsString('sandbox=""', $tplView);
+        $this->assertStringContainsString('bodyHtmlOut.srcdoc', $tplView);
+        $this->assertStringNotContainsString('bodyHtmlOut.innerHTML', $tplView);
+
+        $clergyCreate = (string) file_get_contents(ROOTPATH . 'Diocese/Views/Clergy/create.php');
+        $parishClergy = (string) file_get_contents(ROOTPATH . 'Parish/Views/Clergy/index.php');
+        $this->assertStringContainsString('selected.replaceChildren(badge)', $clergyCreate);
+        $this->assertStringContainsString('selected.replaceChildren(badge)', $parishClergy);
+        $this->assertStringNotContainsString("selected.innerHTML = '<span", $clergyCreate);
+        $this->assertStringNotContainsString("selected.innerHTML = '<span", $parishClergy);
+
+        $manualAttendance = (string) file_get_contents(ROOTPATH . 'app/Views/attendance/manual.php');
+        $this->assertStringNotContainsString('${record.full_name}', $manualAttendance);
+        $this->assertStringNotContainsString('${record.email', $manualAttendance);
     }
 }

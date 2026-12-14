@@ -29,7 +29,7 @@
                                 <td><?= (int) $calendar['sort_order'] ?></td>
                                 <td class="text-end">
                                     <a class="btn btn-sm btn-outline-primary" href="<?= base_url('system/event-calendars/edit/' . (int) $calendar['id']) ?>"><?= lang('App.edit') ?></a>
-                                    <form method="post" action="<?= base_url('system/event-calendars/delete/' . (int) $calendar['id']) ?>" class="d-inline" onsubmit="return confirm('<?= lang('App.confirmDelete') ?>')">
+                                    <form method="post" action="<?= base_url('system/event-calendars/delete/' . (int) $calendar['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('App.confirmDelete'), 'attr') ?>">
                                         <?= csrf_field() ?>
                                         <button type="submit" class="btn btn-sm btn-outline-danger"><?= lang('App.delete') ?></button>
                                     </form>

@@ -64,7 +64,7 @@
                                                 class="btn btn-sm btn-warning" title="<?= lang('App.edit') ?>">
                                                 <i class="bi bi-pencil" aria-hidden="true"></i>
                                             </a>
-                                            <button onclick="deleteFamily(<?= $family['id'] ?>)"
+                                            <button type="button" data-delete-family-id="<?= (int) $family['id'] ?>"
                                                 class="btn btn-sm btn-danger" title="<?= lang('App.delete') ?>">
                                                 <i class="bi bi-trash" aria-hidden="true"></i>
                                             </button>
@@ -93,13 +93,17 @@
             return;
         }
 
-        const list = errors.map((item) => {
+        const ul = document.createElement('ul');
+        ul.className = 'mb-0';
+        errors.forEach((item) => {
+            const li = document.createElement('li');
             const field = item?.field ? `${item.field}: ` : '';
             const message = item?.message || 'Request failed.';
-            return `<li>${field}${message}</li>`;
-        }).join('');
+            li.textContent = `${field}${message}`;
+            ul.appendChild(li);
+        });
 
-        container.innerHTML = `<ul class="mb-0">${list}</ul>`;
+        container.replaceChildren(ul);
         container.classList.remove('d-none');
     }
 
@@ -144,6 +148,14 @@
             }
         );
     }
+
+    document.addEventListener('click', function(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-delete-family-id]') : null;
+        if (!btn) {
+            return;
+        }
+        deleteFamily(Number(btn.dataset.deleteFamilyId || 0));
+    });
 </script>
 
 <?= $this->endSection() ?>

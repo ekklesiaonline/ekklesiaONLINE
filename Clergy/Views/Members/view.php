@@ -111,7 +111,7 @@ $profilePictureUrl = ($profilePicturePath !== '' && $profileUserId > 0)
             <div class="card-body text-center">
                 <div class="mb-3">
                     <?php if ($profilePictureUrl !== ''): ?>
-                        <img src="<?= esc($profilePictureUrl, 'attr') ?>" alt="" class="member-profile-avatar" onerror="this.classList.add('d-none');this.nextElementSibling.classList.remove('d-none');">
+                        <img src="<?= esc($profilePictureUrl, 'attr') ?>" alt="" class="member-profile-avatar" data-img-fallback="next">
                         <div class="member-profile-avatar-fallback d-none">
                             <i class="bi bi-person-circle member-profile-avatar-fallback-icon" aria-hidden="true"></i>
                         </div>
@@ -292,11 +292,11 @@ $profilePictureUrl = ($profilePicturePath !== '' && $profileUserId > 0)
                                         <?php if (auth()->user()->can('member.edit')): ?>
                                             <div class="d-inline-flex gap-1">
                                                 <?php if (empty($aff['is_primary'])): ?>
-                                                    <button type="button" class="btn btn-sm btn-outline-success" onclick="setHomeParish(<?= (int) $profile['id'] ?>, <?= (int) $aff['parish_id'] ?>)">
+                                                    <button type="button" class="btn btn-sm btn-outline-success" data-set-home-parish-profile="<?= (int) $profile['id'] ?>" data-set-home-parish-id="<?= (int) $aff['parish_id'] ?>">
                                                         <?= lang('Members.setHome') ?>
                                                     </button>
                                                 <?php endif; ?>
-                                                <button type="button" class="btn btn-sm btn-outline-danger" onclick="detachParish(<?= (int) $profile['id'] ?>, <?= (int) $aff['parish_id'] ?>)">
+                                                <button type="button" class="btn btn-sm btn-outline-danger" data-detach-parish-profile="<?= (int) $profile['id'] ?>" data-detach-parish-id="<?= (int) $aff['parish_id'] ?>">
                                                     <?= lang('Members.detach') ?>
                                                 </button>
                                             </div>
@@ -669,5 +669,17 @@ $profilePictureUrl = ($profilePicturePath !== '' && $profileUserId > 0)
             );
         });
     }
+
+    document.addEventListener('click', function(e) {
+        const homeBtn = e.target && e.target.closest ? e.target.closest('[data-set-home-parish-profile]') : null;
+        if (homeBtn) {
+            setHomeParish(Number(homeBtn.dataset.setHomeParishProfile || 0), Number(homeBtn.dataset.setHomeParishId || 0));
+            return;
+        }
+        const detachBtn = e.target && e.target.closest ? e.target.closest('[data-detach-parish-profile]') : null;
+        if (detachBtn) {
+            detachParish(Number(detachBtn.dataset.detachParishProfile || 0), Number(detachBtn.dataset.detachParishId || 0));
+        }
+    });
 </script>
 <?= $this->endSection() ?>

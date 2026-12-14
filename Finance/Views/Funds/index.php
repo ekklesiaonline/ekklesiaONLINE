@@ -156,7 +156,7 @@ $fundFiltersActive = ($status ?? 'active') !== 'active';
                                                             <button type="submit" class="dropdown-item"><i class="bi bi-unlock" aria-hidden="true"></i> <?= lang('Finance.fundUnlock') ?></button>
                                                         </form>
                                                     <?php else: ?>
-                                                        <form method="post" action="<?= base_url('funds/lock/' . $fundId) ?>" onsubmit="return confirm(<?= esc(json_encode(lang('Finance.fundLockConfirm')), 'attr') ?>);">
+                                                        <form method="post" action="<?= base_url('funds/lock/' . $fundId) ?>" data-confirm="<?= esc(lang('Finance.fundLockConfirm'), 'attr') ?>">
                                                             <?= csrf_field() ?>
                                                             <button type="submit" class="dropdown-item text-danger"><i class="bi bi-lock" aria-hidden="true"></i> <?= lang('Finance.fundLock') ?></button>
                                                         </form>

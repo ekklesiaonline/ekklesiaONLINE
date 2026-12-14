@@ -61,13 +61,16 @@ $staff_roles = $staff_roles ?? [];
                                     <td class="text-end">
                                         <div class="d-inline-flex flex-nowrap gap-1 align-items-center">
                                             <button class="btn btn-sm btn-outline-primary"
-                                                onclick="openEditProvinceStaff(<?= (int) $staff['profile_id'] ?>)"
+                                                type="button"
+                                                data-edit-province-staff-id="<?= (int) $staff['profile_id'] ?>"
                                                 title="<?= lang('App.edit') ?>">
                                                 <i class="bi bi-pencil" aria-hidden="true"></i>
                                             </button>
                                             <?php if (!$isSelf): ?>
                                                 <button class="btn btn-sm btn-outline-danger"
-                                                    onclick="confirmDeleteProvinceStaff(<?= (int) $staff['profile_id'] ?>, '<?= esc(addslashes(trim((string) ($staff['first_name'] ?? '') . ' ' . (string) ($staff['last_name'] ?? '')))) ?>')"
+                                                    type="button"
+                                                    data-delete-province-staff-id="<?= (int) $staff['profile_id'] ?>"
+                                                    data-delete-province-staff-name="<?= esc(trim((string) ($staff['first_name'] ?? '') . ' ' . (string) ($staff['last_name'] ?? '')), 'attr') ?>"
                                                     title="<?= lang('App.delete') ?>">
                                                     <i class="bi bi-trash" aria-hidden="true"></i>
                                                 </button>
@@ -115,7 +118,7 @@ $staff_roles = $staff_roles ?? [];
         <div class="card-body border-bottom filter-panel-body">
             <form method="get" action="<?= base_url('members') ?>" class="d-flex align-items-center gap-2 flex-wrap">
                 <label class="form-label mb-0 text-nowrap fw-semibold small"><?= lang('Members.filterByDiocese') ?></label>
-                <select name="diocese_scope_id" class="form-select form-select-sm" style="min-width:220px;" onchange="this.form.submit()">
+                <select name="diocese_scope_id" class="form-select form-select-sm" style="min-width:220px;" data-auto-submit="1">
                     <option value="">— <?= lang('Members.allDiocesesOption') ?> —</option>
                     <?php foreach ($dioceses_in_province as $dioRow): ?>
                         <option value="<?= (int) $dioRow['id'] ?>"
@@ -334,10 +337,15 @@ $staff_roles = $staff_roles ?? [];
 
         function showErrors(containerId, errors) {
             const el = document.getElementById(containerId);
-            const msgs = typeof errors === 'object' ?
-                Object.values(errors).join('<br>') :
-                (errors || 'An error occurred.');
-            el.innerHTML = msgs;
+            const list = (errors && typeof errors === 'object') ?
+                Object.values(errors) :
+                [errors || 'An error occurred.'];
+            const nodes = [];
+            list.forEach((msg, idx) => {
+                if (idx > 0) nodes.push(document.createElement('br'));
+                nodes.push(document.createTextNode(String(msg ?? '')));
+            });
+            el.replaceChildren(...nodes);
             el.classList.remove('d-none');
         }
 
@@ -528,6 +536,21 @@ $staff_roles = $staff_roles ?? [];
 
         document.getElementById('confirmDeleteBtn').addEventListener('click', async function() {
             await executeDeleteProvinceStaff();
+        });
+
+        document.addEventListener('click', function(e) {
+            const editBtn = e.target && e.target.closest ? e.target.closest('[data-edit-province-staff-id]') : null;
+            if (editBtn) {
+                openEditProvinceStaff(Number(editBtn.dataset.editProvinceStaffId || 0));
+                return;
+            }
+            const delBtn = e.target && e.target.closest ? e.target.closest('[data-delete-province-staff-id]') : null;
+            if (delBtn) {
+                confirmDeleteProvinceStaff(
+                    Number(delBtn.dataset.deleteProvinceStaffId || 0),
+                    delBtn.dataset.deleteProvinceStaffName || ''
+                );
+            }
         });
     </script>
 <?php endif; ?>

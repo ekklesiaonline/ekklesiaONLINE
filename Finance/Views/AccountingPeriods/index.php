@@ -75,7 +75,7 @@ $statusBadgeMap = [
                 </label>
             </div>
             <div class="col-auto">
-                <select id="fiscalYearSelect" name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+                <select id="fiscalYearSelect" name="year" class="form-select form-select-sm" data-auto-submit="1">
                     <?php foreach ($fiscalYears as $yr): ?>
                         <option value="<?= (int) $yr ?>" <?= (int) $yr === (int) $selectedYear ? 'selected' : '' ?>>
                             <?= (int) $yr ?>
@@ -131,14 +131,14 @@ $statusBadgeMap = [
                                 <td class="text-end">
                                     <?php if (!empty($canManage)): ?>
                                         <?php if ($isOpen): ?>
-                                            <form method="post" action="<?= base_url('accounting-periods/close/' . (int) $p['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Finance.confirmClosePeriod')) ?>');">
+                                            <form method="post" action="<?= base_url('accounting-periods/close/' . (int) $p['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Finance.confirmClosePeriod'), 'attr') ?>">
                                                 <?= csrf_field() ?>
                                                 <button type="submit" class="btn btn-outline-warning btn-sm" title="<?= esc(lang('Finance.closePeriod')) ?>">
                                                     <i class="bi bi-lock me-1"></i><?= lang('Finance.closePeriod') ?>
                                                 </button>
                                             </form>
                                         <?php else: ?>
-                                            <form method="post" action="<?= base_url('accounting-periods/reopen/' . (int) $p['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Finance.confirmReopenPeriod')) ?>');">
+                                            <form method="post" action="<?= base_url('accounting-periods/reopen/' . (int) $p['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Finance.confirmReopenPeriod'), 'attr') ?>">
                                                 <?= csrf_field() ?>
                                                 <button type="submit" class="btn btn-outline-success btn-sm" title="<?= esc(lang('Finance.reopenPeriod')) ?>">
                                                     <i class="bi bi-unlock me-1"></i><?= lang('Finance.reopenPeriod') ?>

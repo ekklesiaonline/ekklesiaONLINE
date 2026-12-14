@@ -174,7 +174,7 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                                                             <i class="bi bi-person-check" aria-hidden="true"></i>
                                                         </button>
                                                     <?php endif; ?>
-                                                    <button onclick="removeMember(<?= $member['family_member_id'] ?>)"
+                                                    <button type="button" data-remove-family-member-id="<?= (int) $member['family_member_id'] ?>"
                                                         class="btn btn-sm btn-danger" title="<?= lang('Families.removeFromFamily') ?>">
                                                         <i class="bi bi-x-lg" aria-hidden="true"></i>
                                                     </button>
@@ -370,13 +370,17 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                 return;
             }
 
-            const list = errors.map((item) => {
+            const ul = document.createElement('ul');
+            ul.className = 'mb-0';
+            errors.forEach((item) => {
+                const li = document.createElement('li');
                 const field = item?.field ? `${item.field}: ` : '';
                 const message = item?.message || 'Request failed.';
-                return `<li>${field}${message}</li>`;
-            }).join('');
+                li.textContent = `${field}${message}`;
+                ul.appendChild(li);
+            });
 
-            container.innerHTML = `<ul class="mb-0">${list}</ul>`;
+            container.replaceChildren(ul);
             container.classList.remove('d-none');
         }
 
@@ -613,6 +617,14 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                 });
         });
     <?php endif; ?>
+
+    document.addEventListener('click', function(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-remove-family-member-id]') : null;
+        if (!btn) {
+            return;
+        }
+        removeMember(Number(btn.dataset.removeFamilyMemberId || 0));
+    });
 </script>
 
 <?= $this->endSection() ?>

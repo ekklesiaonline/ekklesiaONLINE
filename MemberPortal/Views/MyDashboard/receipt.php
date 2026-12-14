@@ -7,7 +7,7 @@
         <a href="<?= base_url('me') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left" aria-hidden="true"></i> <?= esc(lang('App.back') ?? 'Back') ?>
         </a>
-        <button class="btn btn-outline-primary btn-sm ms-auto" onclick="window.print()">
+        <button class="btn btn-outline-primary btn-sm ms-auto" data-action="print">
             <i class="bi bi-printer" aria-hidden="true"></i> <?= esc(lang('Treasurer.printReceipt') ?? 'Print Receipt') ?>
         </button>
     </div>

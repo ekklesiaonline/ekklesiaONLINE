@@ -63,7 +63,7 @@ final class ParishDirectorySelectionDeletionTest extends CIUnitTestCase
 
         $response->assertOK();
         $response->assertSee('Remaining Live Parish');
-        $response->assertSee("deleteParish({$liveParish}, '");
+        $response->assertSee('data-delete-parish-id="' . $liveParish . '"');
         $response->assertDontSee('Deleted Lower Parish');
         // The directory itself must not persist any parish selection.
         $response->assertSessionMissing('selected_parish_id');
@@ -117,8 +117,8 @@ final class ParishDirectorySelectionDeletionTest extends CIUnitTestCase
         $response->assertSee('Other Live Parish');
         // The deliberately selected parish keeps its protection: no Delete
         // action in the directory, 409 from the server-side guard.
-        $response->assertDontSee("deleteParish({$selectedParish}, '");
-        $response->assertSee("deleteParish({$otherParish}, '");
+        $response->assertDontSee('data-delete-parish-id="' . $selectedParish . '"');
+        $response->assertSee('data-delete-parish-id="' . $otherParish . '"');
 
         $delete = $this->withSession(['selected_parish_id' => $selectedParish])
             ->withHeaders($this->withCsrfHeaders([]))
@@ -143,8 +143,8 @@ final class ParishDirectorySelectionDeletionTest extends CIUnitTestCase
         $response = $this->get('parish_list');
 
         $response->assertOK();
-        $response->assertDontSee("deleteParish({$homeParish}, '");
-        $response->assertSee("deleteParish({$otherParish}, '");
+        $response->assertDontSee('data-delete-parish-id="' . $homeParish . '"');
+        $response->assertSee('data-delete-parish-id="' . $otherParish . '"');
 
         $delete = $this->withHeaders($this->withCsrfHeaders([]))
             ->withBodyFormat('form')

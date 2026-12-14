@@ -31,10 +31,10 @@
             <input type="hidden" name="service_id" value="<?= $service['id'] ?>">
 
             <div class="mb-3">
-                <button type="button" class="btn btn-sm btn-outline-primary" onclick="selectAll()">
+                <button type="button" class="btn btn-sm btn-outline-primary" id="selectAllAttendanceBtn">
                     <?= lang('Services.selectAll') ?>
                 </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="deselectAll()">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="deselectAllAttendanceBtn">
                     <?= lang('Services.deselectAll') ?>
                 </button>
             </div>
@@ -44,7 +44,7 @@
                     <thead>
                         <tr>
                             <th scope="col" style="width: 50px;">
-                                <input type="checkbox" id="checkAll" onchange="toggleAll(this)">
+                                <input type="checkbox" id="checkAll">
                             </th>
                             <th scope="col"><?= lang('App.colName') ?></th>
                             <th scope="col"><?= lang('App.colEmail') ?></th>
@@ -118,6 +118,12 @@
 
     // Initial count
     updateCount();
+
+    document.getElementById('selectAllAttendanceBtn')?.addEventListener('click', selectAll);
+    document.getElementById('deselectAllAttendanceBtn')?.addEventListener('click', deselectAll);
+    document.getElementById('checkAll')?.addEventListener('change', function() {
+        toggleAll(this);
+    });
 </script>
 
 <?= $this->endSection() ?>

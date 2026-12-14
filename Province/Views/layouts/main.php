@@ -322,6 +322,7 @@
     </style>
 
     <?= $this->renderSection('styles') ?>
+    <script {csp-script-nonce} src="<?= base_url('assets/js/ui-delegates.js') ?>"></script>
 </head>
 
 <body>

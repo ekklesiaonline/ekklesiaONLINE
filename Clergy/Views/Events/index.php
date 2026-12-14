@@ -157,7 +157,7 @@ $eventsFiltersActive = trim((string) ($search ?? '')) !== '' || trim((string) ($
                                             </a>
                                         <?php endif; ?>
                                         <?php if (!empty($event['can_delete'])): ?>
-                                            <button type="button" class="btn btn-sm btn-danger" onclick="showDeleteEventModal(<?= (int) $event['id'] ?>, this)" title="<?= lang('App.delete') ?>">
+                                            <button type="button" class="btn btn-sm btn-danger" data-delete-event-id="<?= (int) $event['id'] ?>" title="<?= lang('App.delete') ?>">
                                                 <i class="bi bi-trash" aria-hidden="true"></i>
                                             </button>
                                         <?php endif; ?>
@@ -278,6 +278,18 @@ $eventsFiltersActive = trim((string) ($search ?? '')) !== '' || trim((string) ($
                 if (window.console) console.error('Delete event AJAX error:', err);
             });
     }
+
+    document.addEventListener('click', function(e) {
+        const trigger = e.target && e.target.closest ? e.target.closest('[data-delete-event-id]') : null;
+        if (trigger) {
+            showDeleteEventModal(Number(trigger.dataset.deleteEventId || 0), trigger);
+            return;
+        }
+        const confirmBtn = e.target && e.target.closest ? e.target.closest('#confirmDeleteEventBtn') : null;
+        if (confirmBtn) {
+            confirmDeleteEvent();
+        }
+    });
 </script>
 
 <!-- Delete Event Modal -->
@@ -300,11 +312,10 @@ $eventsFiltersActive = trim((string) ($search ?? '')) !== '' || trim((string) ($
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
-                <button type="button" class="btn btn-danger" onclick="confirmDeleteEvent()"><?= lang('App.delete') ?></button>
+                <button type="button" class="btn btn-danger" id="confirmDeleteEventBtn"><?= lang('App.delete') ?></button>
             </div>
         </div>
     </div>
 </div>
-</script>
 
 <?= $this->endSection() ?>

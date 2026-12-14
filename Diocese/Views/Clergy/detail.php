@@ -47,11 +47,11 @@ $fullName = preg_replace('/\s+/', ' ', $fullName);
                         </form>
                     <?php endif; ?>
                     <?php if ((int) ($clergy['active'] ?? 0) === 1): ?>
-                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang(!empty($canonical['offices']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/deactivate') ?>" method="post" class="m-0" data-confirm="<?= esc(lang(!empty($canonical['offices']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'attr') ?>"><?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-slash-circle" aria-hidden="true"></i> <?= lang('Clergy.actionDisablePortalAccess') ?></button>
                         </form>
                     <?php else: ?>
-                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/reactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                        <form action="<?= base_url('diocese/clergy/' . (int) $clergy['id'] . '/reactivate') ?>" method="post" class="m-0" data-confirm="<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'attr') ?>"><?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-success"><i class="bi bi-check-circle" aria-hidden="true"></i> <?= lang('Clergy.actionEnablePortalAccess') ?></button>
                         </form>
                     <?php endif; ?>

@@ -418,14 +418,14 @@ $queueName = static function (array $row): string {
                                             <?php if ((int) ($row['active'] ?? 0) === 1): ?>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li>
-                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/deactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang(!empty($row['positions']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/deactivate') ?>" method="post" class="m-0" data-confirm="<?= esc(lang(!empty($row['positions']) ? 'Clergy.confirmDisablePortalAccessWithOffices' : 'Clergy.confirmDisablePortalAccess'), 'attr') ?>"><?= csrf_field() ?>
                                                         <button type="submit" class="dropdown-item text-danger"><?= lang('Clergy.actionDisablePortalAccess') ?></button>
                                                     </form>
                                                 </li>
                                             <?php else: ?>
                                                 <li><hr class="dropdown-divider"></li>
                                                 <li>
-                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/reactivate') ?>" method="post" class="m-0" onsubmit="return confirm('<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'js') ?>');"><?= csrf_field() ?>
+                                                    <form action="<?= base_url('diocese/clergy/' . (int) $row['id'] . '/reactivate') ?>" method="post" class="m-0" data-confirm="<?= esc(lang('Clergy.confirmEnablePortalAccess'), 'attr') ?>"><?= csrf_field() ?>
                                                         <button type="submit" class="dropdown-item"><?= lang('Clergy.actionEnablePortalAccess') ?></button>
                                                     </form>
                                                 </li>

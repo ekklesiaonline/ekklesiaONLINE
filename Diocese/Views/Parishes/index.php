@@ -320,7 +320,8 @@ $buildParishPageUrl = static function (int $targetPage, int $targetPerPage) use 
                                                 <li>
                                                     <button class="dropdown-item text-danger"
                                                         type="button"
-                                                        onclick="deleteParish(<?= (int) $parish['id'] ?>, '<?= esc((string) ($parish['name'] ?? ''), 'js') ?>')">
+                                                        data-delete-parish-id="<?= (int) $parish['id'] ?>"
+                                                        data-delete-parish-name="<?= esc((string) ($parish['name'] ?? ''), 'attr') ?>">
                                                         <i class="bi bi-trash3 me-2" aria-hidden="true"></i><?= lang('Parishes.btn_delete') ?>
                                                     </button>
                                                 </li>
@@ -867,6 +868,14 @@ $buildParishPageUrl = static function (int $targetPage, int $targetPerPage) use 
                 }
             );
         }
+
+        document.addEventListener('click', function(e) {
+            const btn = e.target && e.target.closest ? e.target.closest('[data-delete-parish-id]') : null;
+            if (!btn) {
+                return;
+            }
+            deleteParish(Number(btn.dataset.deleteParishId || 0), btn.dataset.deleteParishName || '');
+        });
     </script>
 <?php endif; ?>
 

@@ -206,7 +206,7 @@ $rotatedUrl   = session('card_token_rotated');
 
                     <!-- Rotate token: invalidates the current link/QR immediately -->
                     <form method="post" action="<?= base_url('visitors/import/rotate-token') ?>"
-                        onsubmit="return confirm(<?= esc(json_encode(lang('Visitors.cardTokenRotateConfirm')), 'attr') ?>);">
+                        data-confirm="<?= esc(lang('Visitors.cardTokenRotateConfirm'), 'attr') ?>">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-outline-danger btn-sm">
                             <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i> <?= lang('Visitors.cardTokenRotate') ?>
@@ -328,12 +328,17 @@ $rotatedUrl   = session('card_token_rotated');
         });
 
         function renderRowErrors(errors) {
-            let html = `<strong>${i18n.rowErrors}:</strong><ul class="mb-0 mt-1">`;
+            const strong = document.createElement('strong');
+            strong.textContent = `${i18n.rowErrors}:`;
+            const ul = document.createElement('ul');
+            ul.className = 'mb-0 mt-1';
             errors.forEach(function(re) {
-                html += `<li>${i18n.row} ${re.row}: ${re.errors.join('; ')}</li>`;
+                const li = document.createElement('li');
+                const rowErrors = Array.isArray(re.errors) ? re.errors.join('; ') : String(re.errors ?? '');
+                li.textContent = `${i18n.row} ${re.row}: ${rowErrors}`;
+                ul.appendChild(li);
             });
-            html += '</ul>';
-            errBox.innerHTML = html;
+            errBox.replaceChildren(strong, ul);
             errBox.classList.remove('d-none');
         }
     }());

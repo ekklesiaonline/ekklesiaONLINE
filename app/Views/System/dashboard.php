@@ -142,7 +142,7 @@ $auditEventCount = $has_audit_logs_table ? (int) ($audit_event_count ?? 0) : 0;
         <strong><?= lang('System.sectionManageDioceses') ?></strong>
         <div class="d-flex flex-wrap align-items-center gap-2">
             <form method="get" action="<?= base_url('system/dashboard') ?>" class="d-flex flex-nowrap align-items-center gap-2">
-                <select name="province_id" class="form-select form-select-sm" style="width: auto; min-width: 220px;" onchange="this.form.submit()">
+                <select name="province_id" class="form-select form-select-sm" style="width: auto; min-width: 220px;" data-auto-submit="1">
                     <option value=""><?= lang('Parishes.filterAllProvinces') ?></option>
                     <?php foreach ($provinces as $province): ?>
                         <option value="<?= (int) $province['id'] ?>" <?= (int) $province['id'] === $selectedProvinceId ? 'selected' : '' ?>>

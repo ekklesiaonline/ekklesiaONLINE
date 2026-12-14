@@ -10,7 +10,7 @@ environment (development, testing, production).
 | --- | --- | --- |
 | `default-src` | `'self'` | Fallback for everything else. |
 | `script-src` / `script-src-elem` | `'self'` + per-request `'nonce-*'` + `cdn.jsdelivr.net`, `code.jquery.com` | CDN hosts cover Bootstrap, Chart.js, Select2, SweetAlert2, jQuery. |
-| `script-src-attr` | `'unsafe-inline'` | **Required**: nonces cannot authorize inline event-handler attributes (`onclick=`, `onsubmit=`, `onchange=`, `onerror=`, `onload=`) still present in legacy views. This only weakens attribute handlers — inline `<script>` blocks remain nonce-gated. Migrate handlers to `addEventListener` and drop this keyword. |
+| `script-src-attr` | `'none'` | Inline event-handler attributes (`onclick=`, `onchange=`, `onsubmit=`, `onerror=`, `onload=`) are strictly blocked; all handlers use delegated `addEventListener` (`public/assets/js/ui-delegates.js` and nonced `<script>` blocks). |
 | `style-src` / `style-src-elem` | `'self'` + per-request `'nonce-*'` + `cdn.jsdelivr.net` | CDN host covers Bootstrap and bootstrap-icons CSS. |
 | `style-src-attr` | `'unsafe-inline'` | **Required**: `style="..."` attributes are used pervasively and cannot be nonced. `<style>` blocks are nonce-gated. |
 | `img-src` | `'self' data:` | `data:` covers data-URI images. |

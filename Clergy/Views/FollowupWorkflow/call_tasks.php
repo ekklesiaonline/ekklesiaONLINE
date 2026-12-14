@@ -37,7 +37,7 @@
     <form method="get" action="<?= base_url('followup-workflow/tasks') ?>" class="d-flex align-items-center gap-2">
         <input type="hidden" name="status" value="<?= esc($activeStatus) ?>">
         <label class="form-label mb-0 small text-muted" for="type_filter"><?= lang('Visitors.callTasksTypeFilter') ?></label>
-        <select id="type_filter" name="type" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+        <select id="type_filter" name="type" class="form-select form-select-sm w-auto" data-auto-submit="1">
             <option value=""><?= lang('Visitors.callTasksTypeAll') ?></option>
             <option value="call" <?= $activeType === 'call' ? 'selected' : '' ?>><?= lang('Visitors.callTasksTypeCall') ?></option>
             <option value="manual" <?= $activeType === 'manual' ? 'selected' : '' ?>><?= lang('Visitors.callTasksTypeManual') ?></option>

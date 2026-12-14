@@ -253,7 +253,7 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                                             </a>
                                         <?php endif; ?>
                                         <?php if (auth()->user()->can('expense.delete')): ?>
-                                            <button class="btn btn-sm btn-outline-danger" onclick="deleteExpense(<?= $expense['id'] ?>)" aria-label="<?= esc(lang('App.delete')) ?>">
+                                            <button type="button" class="btn btn-sm btn-outline-danger" data-delete-expense-id="<?= (int) $expense['id'] ?>" aria-label="<?= esc(lang('App.delete')) ?>">
                                                 <i class="bi bi-trash" aria-hidden="true"></i>
                                             </button>
                                         <?php endif; ?>
@@ -327,6 +327,14 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
             }
         );
     }
+
+    document.addEventListener('click', function(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-delete-expense-id]') : null;
+        if (!btn) {
+            return;
+        }
+        deleteExpense(Number(btn.dataset.deleteExpenseId || 0));
+    });
 </script>
 
 <?= $this->endSection() ?>

@@ -167,6 +167,13 @@
             }
         });
 
+        const escapeHtml = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+
         const renderRows = (records) => {
             if (!Array.isArray(records) || records.length === 0) {
                 rowsEl.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3"><?= esc(lang('Attendance.noAttendanceRecords'), 'js') ?></td></tr>';
@@ -174,10 +181,10 @@
             }
 
             rowsEl.innerHTML = records.map((record) => `
-                <tr data-id="${record.id}">
+                <tr data-id="${escapeHtml(record.id)}">
                     <td>
-                        <div class="fw-semibold small">${record.full_name}</div>
-                        <div class="text-muted" style="font-size: 0.75rem;">${record.email || ''}</div>
+                        <div class="fw-semibold small">${escapeHtml(record.full_name)}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">${escapeHtml(record.email || '')}</div>
                     </td>
                     <td class="text-center">
                         <input type="checkbox" class="form-check-input js-attended" ${record.attended ? 'checked' : ''}>

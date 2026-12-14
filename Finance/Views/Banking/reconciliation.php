@@ -130,7 +130,7 @@ $txnStatusLabels = [
                                 <i class="bi bi-check2-square" aria-hidden="true"></i> <?= lang('Finance.reconSave') ?>
                             </button>
                         </form>
-                        <form method="post" action="<?= base_url('banking/reconciliations/' . (int) $recon['id'] . '/close') ?>" onsubmit="return confirm('<?= esc(lang('Finance.reconCloseConfirm'), 'js') ?>');">
+                        <form method="post" action="<?= base_url('banking/reconciliations/' . (int) $recon['id'] . '/close') ?>" data-confirm="<?= esc(lang('Finance.reconCloseConfirm'), 'attr') ?>">
                             <?= csrf_field() ?>
                             <button type="submit" class="btn btn-outline-success" <?= abs($difference) >= 0.005 ? 'disabled' : '' ?>>
                                 <i class="bi bi-lock" aria-hidden="true"></i> <?= lang('Finance.reconClose') ?>
