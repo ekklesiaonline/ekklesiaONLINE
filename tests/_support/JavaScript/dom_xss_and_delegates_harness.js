@@ -230,27 +230,30 @@ function stubPhpTags(source) {
 })();
 
 // ---------------------------------------------------------------------------
-// Case 2: app/Views/attendance/manual.php escapeHtml + renderRows XSS check
+// Case 2: app/Views/attendance/manual.php DOM + textContent rendering check
 // ---------------------------------------------------------------------------
 (function testManualAttendanceEscaping() {
     const viewSrc = fs.readFileSync(path.join(rootPath, 'app/Views/attendance/manual.php'), 'utf8');
-    const startIdx = viewSrc.indexOf('const escapeHtml =');
+    const startIdx = viewSrc.indexOf('const renderRows =');
     const endIdx = viewSrc.indexOf("rowsEl.querySelectorAll('.js-attended')", startIdx);
     assert(startIdx !== -1 && endIdx !== -1, 'Unable to locate renderRows in attendance/manual.php');
 
     const snippet = stubPhpTags(viewSrc.slice(startIdx, endIdx)) + '\n};';
+    const doc = makeDocument();
     const rowsEl = makeElement('tbody');
-    const ctx = vm.createContext({ rowsEl });
+    const ctx = vm.createContext({ document: doc, rowsEl });
     vm.runInContext(
         `${snippet}\nrenderRows([{ id: '1"><svg/onload=1>', full_name: '<img src=x onerror=alert(1)>', email: '"<script>evil()</script>', attended: true, communicant: false }]);`,
         ctx
     );
 
-    assert.strictEqual(rowsEl.innerHTML.includes('<img'), false);
-    assert.strictEqual(rowsEl.innerHTML.includes('<script>'), false);
-    assert.strictEqual(rowsEl.innerHTML.includes('<svg'), false);
-    assert.strictEqual(rowsEl.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'), true);
-    assert.strictEqual(rowsEl.innerHTML.includes('&lt;script&gt;evil()&lt;/script&gt;'), true);
+    assert.deepStrictEqual(rowsEl._innerHtmlWrites, []);
+    assert.strictEqual(rowsEl.children.length, 1);
+    const tr = rowsEl.children[0];
+    assert.strictEqual(tr.getAttribute('data-id'), '1"><svg/onload=1>');
+    const infoTd = tr.children[0];
+    assert.strictEqual(infoTd.children[0].textContent, '<img src=x onerror=alert(1)>');
+    assert.strictEqual(infoTd.children[1].textContent, '"<script>evil()</script>');
 })();
 
 // ---------------------------------------------------------------------------
