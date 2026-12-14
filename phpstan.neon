@@ -2,12 +2,25 @@ parameters:
     level: 4
     treatPhpDocTypesAsCertain: false
     paths:
+        - app/Controllers
+        - app/Filters
         - app/Services
         - app/Libraries
         - app/Models
+        - Province/Controllers
+        - Diocese/Controllers
+        - Clergy/Controllers
+        - Parish/Controllers
+        - Worship/Controllers
+        - Finance/Controllers
+        - Volunteer/Controllers
+        - MemberPortal/Controllers
     scanFiles:
         - phpstan-stubs.php
+        - app/Helpers/coa_i18n_helper.php
         - app/Helpers/followup_template_helper.php
+        - app/Helpers/format_helper.php
+        - app/Helpers/fund_i18n_helper.php
         - app/Helpers/liturgy_i18n_helper.php
     excludePaths:
         - app/Database/Migrations/*

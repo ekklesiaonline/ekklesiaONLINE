@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Libraries\DataEncryption;
+
 /**
  * DioceseDashboardDataService
  *
@@ -798,9 +800,12 @@ class DioceseDashboardDataService
         helper('coa_i18n');
 
         foreach ($rows as &$row) {
-            $type             = (string) ($row['activity_type'] ?? '');
-            $rawAmount        = $row['amount'] ?? null;
-            $amountText       = $rawAmount === null ? '-' : ('$' . number_format((float) $rawAmount, 2));
+            $type      = (string) ($row['activity_type'] ?? '');
+            $rawAmount = $row['amount'] ?? null;
+            if ($rawAmount !== null && $type === 'donation') {
+                $rawAmount = DataEncryption::decrypt((string) $rawAmount);
+            }
+            $amountText        = ($rawAmount === null || $rawAmount === '') ? '-' : ('$' . number_format((float) $rawAmount, 2));
             $liturgicalContext = trim((string) ($row['liturgical_context'] ?? ''));
             $subject          = trim((string) ($row['activity_subject'] ?? ''));
             $subject          = $subject !== '' ? $subject : lang('Dashboard.systemOverviewActivityFallback');

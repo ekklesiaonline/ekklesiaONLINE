@@ -28,7 +28,7 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 
 - Name: `ekklesiaONLINE-429-repeat-offender`
 - Expression:
-  - `(http.host eq "ekklesiaONLINE.local" and cf.response.1xxx_code eq 429)`
+  - `(http.host eq "ekklessia.online" and cf.response.1xxx_code eq 429)`
 - Action: `Managed Challenge` (or `Block` if abuse persists)
 - Threshold: `>= 10` matches in `5 minutes` from same source IP
 - Mitigation timeout: `15 minutes`
@@ -37,17 +37,31 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 
 - Name: `ekklesiaONLINE-bot-write-paths`
 - Expression:
-  - `(http.host eq "ekklesiaONLINE.local" and http.request.method in {"POST" "PUT" "PATCH" "DELETE"} and cf.bot_management.score lt 30 and http.request.uri.path matches "^/(province/((diocese-admins|events|calendar|event-calendars)/|(email-settings|quick-create-parish))|members/|guests/|followup/|events/|services/|attendance/|donations/|expenses/|budgets/save|volunteers/|families/|pledges/|leadership/|standing/refresh|profile/|guest-conversions/)")`
+  - `(http.host eq "ekklessia.online" and http.request.method in {"POST" "PUT" "PATCH" "DELETE"} and cf.bot_management.score lt 30 and http.request.uri.path matches "^/(auth/a/|session/device-verify|province/((diocese-admins|events|calendar|event-calendars)/|(email-settings|quick-create-parish))|diocese/|parish/|parish_list/|members/|visitors/|people/|followup/|events/|services/|attendance/|donations/|expenses/|budgets/save|volunteers/|families/|pledges/|leadership/|standing/refresh|profile/|me/clergy-transfer/|vestry/|worship-planning/|parochial-report/)")`
 - Action: `Managed Challenge`
 
 ### 2.3 Rule: Absolute Burst Guard
 
 - Name: `ekklesiaONLINE-write-burst-guard`
 - Expression:
-  - `(http.host eq "ekklesiaONLINE.local" and http.request.method in {"POST" "PUT" "PATCH" "DELETE"} and http.request.uri.path matches "^/(members|guests|followup|events|services|attendance|donations|expenses|volunteers|families|pledges|leadership|guest-conversions|profile)")`
+  - `(http.host eq "ekklessia.online" and http.request.method in {"POST" "PUT" "PATCH" "DELETE"} and http.request.uri.path matches "^/(auth/a/|session/device-verify|members|visitors|people|followup|events|services|attendance|donations|expenses|volunteers|families|pledges|leadership|profile|diocese|parish|parish_list|me/clergy-transfer|vestry|worship-planning|parochial-report)")`
 - Threshold: `120 requests/minute` per IP
 - Action: `Block`
 - Mitigation timeout: `10 minutes`
+
+### 2.4 HostGator + Cloudflare Integration Checklist
+
+1. **Integration mode:**
+   - **HostGator cPanel partner mode (CNAME):** Do **not** change nameservers at the registrar; enable via cPanel. Note that CNAME partner setups generally cannot proxy the bare apex (`ekklessia.online`) unless CNAME flattening / Full DNS setup is used.
+   - **Full Cloudflare DNS setup (recommended for apex WAF coverage):** Point registrar nameservers to Cloudflare, keep HostGator MX/SPF/DKIM/DMARC records **DNS-only (Grey Cloud)** so email deliverability never breaks, and **Orange Cloud** `ekklessia.online` and `www`.
+2. **SSL/TLS & Redirects:**
+   - Keep HostGator AutoSSL/Let's Encrypt active on the origin.
+   - Set Cloudflare SSL/TLS encryption mode to **Full (Strict)** (never *Flexible*, which loops with `ForceHTTPS`) and enable **Always Use HTTPS** + **Automatic HTTPS Rewrites**.
+3. **Real Client IP Preservation (Mandatory before enforcing rate limits):**
+   - Configure `Config\App::$proxyIPs` in `app/Config/App.php` mapping Cloudflare's IPv4/IPv6 ranges to `'CF-Connecting-IP'` (plus HostGator's internal nginx proxy IP if Apache sees nginx in `REMOTE_ADDR`).
+   - Log in once and confirm `auth_logins.ip_address` and `audit_logs` record the real client IP, not a proxy IP.
+4. **Dynamic HTML Cache Bypass:**
+   - Add a Cloudflare Cache Rule bypassing cache for dynamic/authenticated routes (`*ekklessia.online/*` bypass cache except `/assets/*`), so per-request CSP nonces and CSRF tokens are never cached at the edge.
 
 ## 3. Staging Stress Test Procedure
 
@@ -55,7 +69,7 @@ Run from repository root. `BASE_URL` must reach the application without the Ngin
 
 ```bash
 chmod +x build/stress_rate_limit_test.sh
-BASE_URL=https://staging.ekklesiaONLINE.local \
+BASE_URL=https://staging.ekklessia.online \
 REQUESTS=50 \
 LOGIN_EMAIL=your-staging-admin@example.org \
 LOGIN_PASSWORD='your-staging-password' \

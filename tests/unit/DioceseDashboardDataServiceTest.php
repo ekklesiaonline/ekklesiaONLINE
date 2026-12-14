@@ -278,6 +278,37 @@ final class DioceseDashboardDataServiceTest extends CIUnitTestCase
         $this->assertSame(10.0, $totals['awa']); // 4 * 10 / 4 = 10
     }
 
+    public function testLocalizeRecentNetworkActivityDecryptsEncryptedDonationAmountAndFailsClosedOnCorruptCiphertext(): void
+    {
+        $service   = new DioceseDashboardDataService();
+        $encrypted = \App\Libraries\DataEncryption::encrypt('175.50');
+
+        $rows = $service->localizeRecentNetworkActivity([
+            [
+                'activity_type'      => 'donation',
+                'activity_subject'   => 'offering',
+                'amount'             => $encrypted,
+                'liturgical_context' => '',
+            ],
+            [
+                'activity_type'      => 'donation',
+                'activity_subject'   => 'offering',
+                'amount'             => 'enc:v1:not-valid-base64!!!',
+                'liturgical_context' => '',
+            ],
+            [
+                'activity_type'      => 'expense',
+                'activity_subject'   => 'utilities',
+                'amount'             => '42.00',
+                'liturgical_context' => '',
+            ],
+        ]);
+
+        $this->assertSame('$175.50', $rows[0]['display_amount']);
+        $this->assertSame('-', $rows[1]['display_amount']);
+        $this->assertSame('$42.00', $rows[2]['display_amount']);
+    }
+
     public function testGetDioceseSummaryTotalsWithParishFilter(): void
     {
         $parishes = $this->seedDioceseWithParishes();
