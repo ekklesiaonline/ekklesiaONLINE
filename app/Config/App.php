@@ -180,7 +180,17 @@ class App extends BaseConfig
      *
      * @var array<string, string>
      */
-    public array $proxyIPs = [
+    /**
+     * Official Cloudflare edge IPv4 & IPv6 CIDR ranges mapped to CF-Connecting-IP.
+     *
+     * Never applied unconditionally: an unproxied origin (or shared host IP)
+     * that receives requests from arbitrary Cloudflare Workers must not trust
+     * CF-Connecting-IP unless both $trustCloudflareProxy is enabled AND the
+     * request carries a matching zone-level X-Origin-Verify secret.
+     *
+     * @var array<string, string>
+     */
+    public const CLOUDFLARE_PROXY_IPS = [
         // Cloudflare IPv4 (https://www.cloudflare.com/ips-v4)
         '173.245.48.0/20'  => 'CF-Connecting-IP',
         '103.21.244.0/22'  => 'CF-Connecting-IP',
@@ -206,6 +216,36 @@ class App extends BaseConfig
         '2a06:98c0::/29'   => 'CF-Connecting-IP',
         '2c0f:f248::/32'   => 'CF-Connecting-IP',
     ];
+
+    /**
+     * Opt-in toggle (set `app.trustCloudflareProxy = true` in `.env` ONLY
+     * after Cloudflare Orange Cloud + Transform Rule X-Origin-Verify are active).
+     */
+    public bool $trustCloudflareProxy = false;
+
+    /**
+     * @var array<string, string>
+     */
+    public array $proxyIPs = [];
+
+    public function __construct(?string $originVerifyHeader = null)
+    {
+        parent::__construct();
+
+        if ($this->proxyIPs === [] && $this->trustCloudflareProxy === true) {
+            $expectedSecret = trim((string) env('security.cloudflareOriginSecret', ''));
+            $providedSecret = $originVerifyHeader ?? (string) ($_SERVER['HTTP_X_ORIGIN_VERIFY'] ?? '');
+
+            if (
+                $expectedSecret !== ''
+                && ! str_contains(strtoupper($expectedSecret), 'CHANGE_ME')
+                && $providedSecret !== ''
+                && hash_equals($expectedSecret, $providedSecret)
+            ) {
+                $this->proxyIPs = self::CLOUDFLARE_PROXY_IPS;
+            }
+        }
+    }
 
     /**
      * --------------------------------------------------------------------------
