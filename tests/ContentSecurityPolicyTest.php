@@ -148,19 +148,34 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertFileExists(FCPATH . 'assets/js/ui-delegates.js');
 
         $tplView = (string) file_get_contents(ROOTPATH . 'Clergy/Views/FollowupWorkflow/templates.php');
-        $this->assertStringContainsString('sandbox=""', $tplView);
-        $this->assertStringContainsString('bodyHtmlOut.srcdoc', $tplView);
-        $this->assertStringNotContainsString('bodyHtmlOut.innerHTML', $tplView);
+        libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        $dom->loadHTML($tplView);
+        libxml_clear_errors();
 
-        $clergyCreate = (string) file_get_contents(ROOTPATH . 'Diocese/Views/Clergy/create.php');
-        $parishClergy = (string) file_get_contents(ROOTPATH . 'Parish/Views/Clergy/index.php');
-        $this->assertStringContainsString('selected.replaceChildren(badge)', $clergyCreate);
-        $this->assertStringContainsString('selected.replaceChildren(badge)', $parishClergy);
-        $this->assertStringNotContainsString("selected.innerHTML = '<span", $clergyCreate);
-        $this->assertStringNotContainsString("selected.innerHTML = '<span", $parishClergy);
+        $previewFrame = $dom->getElementById('previewBodyHtmlOut');
+        $this->assertNotNull($previewFrame, 'previewBodyHtmlOut element must exist.');
+        $this->assertSame('iframe', strtolower($previewFrame->tagName));
+        $this->assertTrue($previewFrame->hasAttribute('sandbox'));
+        $this->assertSame('', $previewFrame->getAttribute('sandbox'));
 
-        $manualAttendance = (string) file_get_contents(ROOTPATH . 'app/Views/attendance/manual.php');
-        $this->assertStringNotContainsString('${record.full_name}', $manualAttendance);
-        $this->assertStringNotContainsString('${record.email', $manualAttendance);
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required for the Node DOM XSS harness.');
+        }
+
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        if ($node === '') {
+            $this->markTestSkipped('node is required for the Node DOM XSS harness.');
+        }
+
+        $harness = ROOTPATH . 'tests/_support/JavaScript/dom_xss_and_delegates_harness.js';
+        $this->assertFileExists($harness);
+
+        $output = [];
+        $exitCode = 1;
+        exec('node ' . escapeshellarg($harness) . ' ' . escapeshellarg(ROOTPATH) . ' 2>&1', $output, $exitCode);
+
+        $this->assertSame(0, $exitCode, "Node DOM XSS harness failed:\n" . implode("\n", $output));
+        $this->assertContains('DOM_XSS_HARNESS_OK', $output);
     }
 }
