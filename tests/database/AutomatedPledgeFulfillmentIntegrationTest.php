@@ -242,7 +242,7 @@ final class AutomatedPledgeFulfillmentIntegrationTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(200.00, (float) $pledgeModel->find($pledgeId)['fulfilled_amount'], 0.01);
 
         // Update amount from 200.00 to 600.00
-        $donationModel->update($donationId, [
+        $donationModel->forParish($parishId)->update($donationId, [
             'amount' => '600.00',
         ]);
 
@@ -282,7 +282,7 @@ final class AutomatedPledgeFulfillmentIntegrationTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(350.00, (float) $pledgeModel->find($pledgeId)['fulfilled_amount'], 0.01);
 
         // Change category to offering
-        $donationModel->update($donationId, [
+        $donationModel->forParish($parishId)->update($donationId, [
             'category' => 'offering',
         ]);
 
@@ -333,7 +333,7 @@ final class AutomatedPledgeFulfillmentIntegrationTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(0.00, (float) $pledgeModel->find($pledge2025Id)['fulfilled_amount'], 0.01);
 
         // Date corrected to 2025-12-30
-        $donationModel->update($donationId, [
+        $donationModel->forParish($parishId)->update($donationId, [
             'date' => '2025-12-30',
         ]);
 
@@ -389,7 +389,7 @@ final class AutomatedPledgeFulfillmentIntegrationTest extends CIUnitTestCase
         $this->assertSame('fulfilled', $pledgeModel->find($pledgeId)['fulfillment_status']);
 
         // Delete donation 2
-        $donationModel->delete($donation2Id);
+        $donationModel->forParish($parishId)->delete($donation2Id);
 
         $pledge = $pledgeModel->find($pledgeId);
         $this->assertEqualsWithDelta(300.00, (float) $pledge['fulfilled_amount'], 0.01);

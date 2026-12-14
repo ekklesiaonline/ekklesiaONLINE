@@ -53,7 +53,7 @@ class DonationService
      */
     public function findUsableFund(int $fundId, int $parishId): ?array
     {
-        $fund = $this->funds->find($fundId);
+        $fund = $this->funds->forParish($parishId)->find($fundId);
 
         if (! is_array($fund)
             || (int) ($fund['parish_id'] ?? 0) !== $parishId
@@ -109,7 +109,7 @@ class DonationService
      */
     public function findInParish(int $donationId, int $parishId): ?array
     {
-        $donation = $this->donations->find($donationId);
+        $donation = $this->donations->forParish($parishId)->find($donationId);
 
         if (! is_array($donation) || (int) ($donation['parish_id'] ?? 0) !== $parishId) {
             return null;

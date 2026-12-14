@@ -235,7 +235,7 @@ class Expenses extends BaseController
         $funds = $this->getFundModel()->getUsableParishFunds($parishId);
         $currentFundId = (int) ($expense['fund_id'] ?? 0);
         if ($currentFundId > 0 && ! in_array($currentFundId, array_map(static fn (array $fund): int => (int) $fund['id'], $funds), true)) {
-            $currentFund = $this->getFundModel()->find($currentFundId);
+            $currentFund = $this->getFundModel()->forParish($parishId)->find($currentFundId);
             if (is_array($currentFund) && (int) ($currentFund['parish_id'] ?? 0) === $parishId) {
                 $funds[] = $currentFund;
             }
@@ -279,7 +279,7 @@ class Expenses extends BaseController
         $fundId = (int) $this->request->getPost('fund_id');
         $fund = $this->expenseService->findUsableFund($fundId, $parishId);
         if ($fund === null && (int) ($expense['fund_id'] ?? 0) === $fundId) {
-            $existingFund = $this->getFundModel()->find($fundId);
+            $existingFund = $this->getFundModel()->forParish($parishId)->find($fundId);
             $fund = is_array($existingFund) && (int) ($existingFund['parish_id'] ?? 0) === $parishId ? $existingFund : null;
         }
         if ($fund === null) {
@@ -331,7 +331,7 @@ class Expenses extends BaseController
             $data['receipt_file_size']     = $receiptData['receipt_file_size'];
         }
 
-        if ($this->expenseModel->update($id, $data)) {
+        if ($this->expenseModel->forParish($parishId)->update($id, $data)) {
             $this->audit()->log('expense.update', [
                 'parish_id' => $attributionParishId,
                 'entity_type' => 'expense',
@@ -376,9 +376,10 @@ class Expenses extends BaseController
             return $redirect;
         }
 
-        $expense = $this->expenseModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $expense = $this->expenseService->findInParish((int) $id, $parishId);
 
-        if (!$expense || $expense['parish_id'] != $this->getOperationalParishId()) {
+        if ($expense === null) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Treasurer.expenseNotFound')], 404);
         }
 
@@ -388,7 +389,7 @@ class Expenses extends BaseController
             return $this->jsonResponse(['success' => false, 'message' => lang('Finance.periodClosedMutationLocked')], 422);
         }
 
-        if ($this->expenseModel->delete($id)) {
+        if ($this->expenseModel->forParish($parishId)->delete($id)) {
             if (!empty($expense['receipt_path'])) {
                 \App\Services\ExpenseReceiptUploadService::removeReceiptFile(
                     (string) $expense['receipt_path'],

@@ -15,6 +15,8 @@ class BaseTenantModel extends Model
 
     protected bool $tenantScoped = true;
     protected string $scopeColumn = 'parish_id';
+    protected bool $bypassNextScope = false;
+    protected ?int $explicitParishId = null;
 
     private static ?bool $parishHasDeletedAt = null;
 
@@ -39,43 +41,39 @@ class BaseTenantModel extends Model
         }
     }
 
-    public function find($id = null)
+    /**
+     * Explicitly bypass tenant scoping for a single call chain (e.g., CLI/cron
+     * or verified elevated-admin cross-parish queries). Resets automatically.
+     */
+    public function withoutTenantScope(): static
     {
-        if ($this->tenantScoped) {
-            $this->applyScope();
-        }
+        $this->bypassNextScope = true;
+        $this->explicitParishId = null;
 
-        return parent::find($id);
+        return $this;
     }
 
-    public function findAll(?int $limit = null, int $offset = 0)
+    /**
+     * Explicitly scope a single call chain to a specific parish ID without
+     * mutating session state. Resets automatically.
+     */
+    public function forParish(int $parishId): static
     {
-        if ($this->tenantScoped) {
-            $this->applyScope();
-        }
+        $this->explicitParishId = $parishId;
+        $this->bypassNextScope = false;
 
-        return parent::findAll($limit, $offset);
+        return $this;
     }
 
-    public function first()
+    protected function resetScopeOverride(): void
     {
-        $rows = $this->findAll(1, 0);
-
-        return $rows[0] ?? null;
+        $this->bypassNextScope = false;
+        $this->explicitParishId = null;
     }
 
     protected function applyScope(): void
     {
-        $parishId = $this->currentParishId();
-        $scopeColumn = $this->table . '.' . $this->scopeColumn;
-
-        if ($parishId <= 0) {
-            $this->where($scopeColumn, -1);
-
-            return;
-        }
-
-        $this->where($scopeColumn, $parishId);
+        $this->applyScopeToBuilder($this->builder());
     }
 
     protected function currentParishId(): int
@@ -155,53 +153,101 @@ class BaseTenantModel extends Model
 
     protected function doFind(bool $singleton, $id = null)
     {
+        if ($this->tenantScoped) {
+            $this->applyScopeToBuilder($this->builder());
+        }
+
+        return parent::doFind($singleton, $id);
+    }
+
+    protected function doFindAll(?int $limit = null, int $offset = 0)
+    {
+        if ($this->tenantScoped) {
+            $this->applyScopeToBuilder($this->builder());
+        }
+
+        return parent::doFindAll($limit, $offset);
+    }
+
+    protected function doFirst()
+    {
+        if ($this->tenantScoped) {
+            $this->applyScopeToBuilder($this->builder());
+        }
+
+        return parent::doFirst();
+    }
+
+    protected function doUpdate($id = null, $row = null): bool
+    {
         $builder = $this->builder();
+        $hasTarget = (is_array($id) && $id !== [])
+            || ($id !== null && $id !== '')
+            || $builder->getCompiledQBWhere() !== [];
 
         if ($this->tenantScoped) {
-            $this->applyScopeToBuilder($builder);
+            if ($hasTarget) {
+                $this->applyScopeToBuilder($builder);
+            } else {
+                $this->resetScopeOverride();
+            }
         }
 
-        if ($this->tempUseSoftDeletes) {
-            $builder->where($this->deletedField, null);
+        return parent::doUpdate($id, $row);
+    }
+
+    protected function doDelete($id = null, bool $purge = false)
+    {
+        $builder = $this->builder();
+        $hasTarget = (is_array($id) && $id !== [])
+            || ($id !== null && $id !== '')
+            || $builder->getCompiledQBWhere() !== [];
+
+        if ($this->tenantScoped) {
+            if ($hasTarget) {
+                $this->applyScopeToBuilder($builder);
+            } else {
+                $this->resetScopeOverride();
+            }
         }
 
-        $row  = null;
-        $rows = [];
+        return parent::doDelete($id, $purge);
+    }
 
-        if (is_array($id)) {
-            $rows = $builder->whereIn($this->primaryKey, $id)
-                ->get()
-                ->getResult($this->tempReturnType);
-        } elseif ($singleton) {
-            $row = $builder->where($this->primaryKey, $id)
-                ->get()
-                ->getFirstRow($this->tempReturnType);
-        } else {
-            $rows = $builder->get()->getResult($this->tempReturnType);
+    public function countAllResults(bool $reset = true, bool $test = false)
+    {
+        if ($this->tenantScoped) {
+            $this->applyScopeToBuilder($this->builder(), $reset);
         }
 
-        if ($singleton) {
-            return $row;
-        }
-
-        return $rows;
+        return parent::countAllResults($reset, $test);
     }
 
     /**
      * Apply the tenant scope to a specific builder instance.
-     * Used by doFind() which builds its own query outside the model's
-     * normal find()/findAll() path.
+     * Used by doFind() and other model execution hooks.
      */
-    protected function applyScopeToBuilder(\CodeIgniter\Database\BaseBuilder $builder): void
+    protected function applyScopeToBuilder(\CodeIgniter\Database\BaseBuilder $builder, bool $consumeOverride = true): void
     {
-        $parishId = $this->currentParishId();
-        $scopeColumn = $this->table . '.' . $this->scopeColumn;
+        if ($this->bypassNextScope === true) {
+            if ($consumeOverride) {
+                $this->resetScopeOverride();
+            }
 
-        if ($parishId <= 0) {
-            $builder->where($scopeColumn, -1);
             return;
         }
 
-        $builder->where($scopeColumn, $parishId);
+        if ($this->explicitParishId !== null) {
+            $parishId = $this->explicitParishId;
+            if ($consumeOverride) {
+                $this->resetScopeOverride();
+            }
+        } else {
+            $parishId = $this->currentParishId();
+        }
+
+        $scopeColumn = $this->table . '.' . $this->scopeColumn;
+
+        $builder->where($scopeColumn, $parishId > 0 ? $parishId : -1);
     }
 }
