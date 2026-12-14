@@ -286,10 +286,6 @@ class EncryptionAudit extends BaseCommand
         if ($toOverride !== null && $toOverride !== '') {
             return $toOverride;
         }
-        $env = trim((string) (env('security.alertEmail') ?? ''));
-        if ($env !== '') {
-            return $env;
-        }
         try {
             $db  = db_connect();
             $row = $db->table('system_settings')->where('setting_key', 'security.alert_email')->get()->getRowArray();
@@ -299,6 +295,10 @@ class EncryptionAudit extends BaseCommand
             }
         } catch (\Throwable) {
             // system_settings may not exist in minimal schemas.
+        }
+        $env = trim((string) (env('security.alertEmail') ?? ''));
+        if ($env !== '') {
+            return $env;
         }
 
         return null;

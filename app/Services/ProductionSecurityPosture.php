@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Config\App;
+use Config\Encryption;
 
 /**
  * ProductionSecurityPosture
@@ -43,9 +44,33 @@ final class ProductionSecurityPosture
             $findings[] = 'security.disableDeviceVerificationForTesting is enabled; the device-verification bypass is a development/testing toggle and must be absent or false in production';
         }
 
-        $baseUrl = (string) (config(App::class)->baseURL ?? '');
+        $appConfig = config(App::class);
+        $baseUrl = (string) ($appConfig->baseURL ?? '');
         if ($baseUrl !== '' && str_starts_with(strtolower($baseUrl), 'http://')) {
             $findings[] = 'app.baseURL uses the insecure http:// scheme (' . $baseUrl . '); production requires https:// so secure cookies, forced secure requests, and CSRF redirects engage correctly';
+        }
+
+        if ($appConfig->CSPEnabled !== true) {
+            $findings[] = 'app.CSPEnabled is disabled; production must enforce Content-Security-Policy';
+        }
+
+        if ($appConfig->forceGlobalSecureRequests !== true) {
+            $findings[] = 'app.forceGlobalSecureRequests is disabled; production must force HTTPS and emit HSTS';
+        }
+
+        $encKey = trim((string) (config(Encryption::class)->key ?: env('encryption.key', '')));
+        if ($encKey === '' || str_contains(strtoupper($encKey), 'CHANGE_ME')) {
+            $findings[] = 'encryption.key is missing or still uses a CHANGE_ME placeholder';
+        }
+
+        $blindKey = trim((string) env('encryption.blindIndexKey', ''));
+        if ($blindKey === '' || str_contains(strtoupper($blindKey), 'CHANGE_ME')) {
+            $findings[] = 'encryption.blindIndexKey is missing or still uses a CHANGE_ME placeholder';
+        }
+
+        $twoFaScope = strtolower(trim((string) env('security.login_2fa_scope', 'admins')));
+        if ($twoFaScope === 'off') {
+            $findings[] = 'security.login_2fa_scope is set to off; production should enforce email 2FA for admins or all users';
         }
 
         if ($findings === []) {
