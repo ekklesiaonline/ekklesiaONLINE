@@ -78,8 +78,8 @@
     });
 
     document.addEventListener('click', function (e) {
-        var confirmEl = e.target && e.target.closest ? e.target.closest('[data-confirm]') : null;
-        if (confirmEl && confirmEl.tagName !== 'FORM') {
+        var confirmEl = e.target && e.target.closest ? e.target.closest('button[type="submit"][data-confirm]:not([data-modal])') : null;
+        if (confirmEl) {
             var msg = confirmEl.getAttribute('data-confirm');
             if (msg !== null && msg !== '' && !window.confirm(msg)) {
                 e.preventDefault();
