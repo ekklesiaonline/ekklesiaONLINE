@@ -2,6 +2,7 @@
 
 namespace Config;
 
+use App\Filters\AppSecureHeaders;
 use App\Filters\LocaleFilter;
 use App\Filters\LoginRateLimitFilter;
 use App\Filters\ApiRateLimitFilter;
@@ -25,7 +26,6 @@ use CodeIgniter\Filters\Honeypot;
 use CodeIgniter\Filters\InvalidChars;
 use CodeIgniter\Filters\PageCache;
 use CodeIgniter\Filters\PerformanceMetrics;
-use CodeIgniter\Filters\SecureHeaders;
 
 class Filters extends BaseFilters
 {
@@ -43,7 +43,7 @@ class Filters extends BaseFilters
         'toolbar'          => DebugToolbar::class,
         'honeypot'         => Honeypot::class,
         'invalidchars'     => InvalidChars::class,
-        'secureheaders'    => SecureHeaders::class,
+        'secureheaders'    => AppSecureHeaders::class,
         'cors'             => Cors::class,
         'forcehttps'       => ForceHTTPS::class,
         'pagecache'        => PageCache::class,

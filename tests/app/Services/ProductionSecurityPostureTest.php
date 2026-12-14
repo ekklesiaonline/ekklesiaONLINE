@@ -16,12 +16,33 @@ use Config\Services;
  */
 final class ProductionSecurityPostureTest extends CIUnitTestCase
 {
-    private const FLAG = 'security.disableDeviceVerificationForTesting';
-    private const BASE_URL = 'app.baseURL';
+    private const TRACKED_KEYS = [
+        'security.disableDeviceVerificationForTesting',
+        'app.baseURL',
+        'app.CSPEnabled',
+        'app.forceGlobalSecureRequests',
+        'encryption.key',
+        'encryption.blindIndexKey',
+        'security.login_2fa_scope',
+    ];
+
+    /** @var array<string, array{server_has: bool, server: mixed, env_has: bool, env: mixed, getenv: string|false}> */
+    private array $originalEnv = [];
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->originalEnv = [];
+        foreach (self::TRACKED_KEYS as $key) {
+            $this->originalEnv[$key] = [
+                'server_has' => array_key_exists($key, $_SERVER),
+                'server'     => $_SERVER[$key] ?? null,
+                'env_has'    => array_key_exists($key, $_ENV),
+                'env'        => $_ENV[$key] ?? null,
+                'getenv'     => getenv($key),
+            ];
+        }
 
         Services::reset(true);
         Factories::reset('config');
@@ -33,9 +54,30 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        unset($_SERVER[self::FLAG], $_ENV[self::FLAG], $_SERVER[self::BASE_URL], $_ENV[self::BASE_URL]);
-        putenv(self::FLAG);
-        putenv(self::BASE_URL);
+        foreach (self::TRACKED_KEYS as $key) {
+            $orig = $this->originalEnv[$key] ?? null;
+            if ($orig === null) {
+                continue;
+            }
+
+            if ($orig['server_has']) {
+                $_SERVER[$key] = $orig['server'];
+            } else {
+                unset($_SERVER[$key]);
+            }
+
+            if ($orig['env_has']) {
+                $_ENV[$key] = $orig['env'];
+            } else {
+                unset($_ENV[$key]);
+            }
+
+            if ($orig['getenv'] !== false) {
+                putenv($key . '=' . $orig['getenv']);
+            } else {
+                putenv($key);
+            }
+        }
 
         $this->setPrivateProperty(TestLogger::class, 'op_logs', []);
         Services::reset(true);
@@ -44,10 +86,40 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
         parent::tearDown();
     }
 
+    private function seedCleanProductionEnv(): void
+    {
+        $clean = [
+            'security.disableDeviceVerificationForTesting' => '0',
+            'app.baseURL'                                  => 'https://app.example.org/',
+            'app.CSPEnabled'                               => 'true',
+            'app.forceGlobalSecureRequests'                => 'true',
+            'encryption.key'                               => 'hex2bin:' . str_repeat('a', 64),
+            'encryption.blindIndexKey'                     => 'hex2bin:' . str_repeat('b', 64),
+            'security.login_2fa_scope'                     => 'admins',
+        ];
+
+        foreach ($clean as $key => $value) {
+            $this->setEnvValue($key, $value);
+        }
+    }
+
+    private function setEnvValue(string $key, ?string $value): void
+    {
+        if ($value === null) {
+            unset($_SERVER[$key], $_ENV[$key]);
+            putenv($key);
+            return;
+        }
+
+        $_SERVER[$key] = $value;
+        $_ENV[$key]    = $value;
+        putenv($key . '=' . $value);
+    }
+
     public function testLogsCriticalWhenBypassFlagTruthyInProduction(): void
     {
-        $_SERVER[self::FLAG]     = '1';
-        $_SERVER[self::BASE_URL] = 'https://app.example.org/';
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('security.disableDeviceVerificationForTesting', '1');
         Factories::reset('config');
 
         ProductionSecurityPosture::warnIfMisconfigured('production');
@@ -61,8 +133,8 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
 
     public function testLogsCriticalWhenBaseUrlIsInsecureHttpInProduction(): void
     {
-        $_SERVER[self::FLAG]     = '0';
-        $_SERVER[self::BASE_URL] = 'http://app.example.org/';
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('app.baseURL', 'http://app.example.org/');
         Factories::reset('config');
 
         ProductionSecurityPosture::warnIfMisconfigured('production');
@@ -74,10 +146,71 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
         );
     }
 
+    public function testLogsCriticalWhenCspDisabledInProduction(): void
+    {
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('app.CSPEnabled', 'false');
+        Factories::reset('config');
+
+        ProductionSecurityPosture::warnIfMisconfigured('production');
+
+        $this->assertLogContains(
+            'critical',
+            'app.CSPEnabled',
+            'Disabling CSP in production must log a critical warning.'
+        );
+    }
+
+    public function testLogsCriticalWhenForceHttpsDisabledInProduction(): void
+    {
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('app.forceGlobalSecureRequests', 'false');
+        Factories::reset('config');
+
+        ProductionSecurityPosture::warnIfMisconfigured('production');
+
+        $this->assertLogContains(
+            'critical',
+            'app.forceGlobalSecureRequests',
+            'Disabling forceGlobalSecureRequests in production must log a critical warning.'
+        );
+    }
+
+    public function testLogsCriticalWhenEncryptionKeysMissingOrPlaceholderInProduction(): void
+    {
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('encryption.key', 'CHANGE_ME_SECRET_VALUE');
+        $this->setEnvValue('encryption.blindIndexKey', '');
+        Factories::reset('config');
+
+        ProductionSecurityPosture::warnIfMisconfigured('production');
+
+        $this->assertLogContains('critical', 'encryption.key');
+        $this->assertLogContains('critical', 'encryption.blindIndexKey');
+        $this->assertFalse(
+            TestLogger::didLog('critical', 'CHANGE_ME_SECRET_VALUE', false),
+            'Key material must never be written into posture logs.'
+        );
+    }
+
+    public function testLogsCriticalWhenLogin2faScopeIsOffInProduction(): void
+    {
+        $this->seedCleanProductionEnv();
+        $this->setEnvValue('security.login_2fa_scope', 'off');
+        Factories::reset('config');
+
+        ProductionSecurityPosture::warnIfMisconfigured('production');
+
+        $this->assertLogContains(
+            'critical',
+            'security.login_2fa_scope',
+            'Disabling login 2FA in production must log a critical warning.'
+        );
+    }
+
     public function testSilentWhenProductionPostureIsClean(): void
     {
-        $_SERVER[self::FLAG]     = '0';
-        $_SERVER[self::BASE_URL] = 'https://app.example.org/';
+        $this->seedCleanProductionEnv();
         Factories::reset('config');
 
         ProductionSecurityPosture::warnIfMisconfigured('production');
@@ -90,8 +223,8 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
 
     public function testSilentOutsideProductionEvenWhenFlagTruthy(): void
     {
-        $_SERVER[self::FLAG]     = '1';
-        $_SERVER[self::BASE_URL] = 'http://app.example.org/';
+        $this->setEnvValue('security.disableDeviceVerificationForTesting', '1');
+        $this->setEnvValue('app.baseURL', 'http://app.example.org/');
         Factories::reset('config');
 
         ProductionSecurityPosture::warnIfMisconfigured('testing');
@@ -110,5 +243,12 @@ final class ProductionSecurityPostureTest extends CIUnitTestCase
 
         $this->assertStringContainsString("Events::on('pre_system'", $src);
         $this->assertStringContainsString('ProductionSecurityPosture::warnIfMisconfigured', $src);
+    }
+
+    public function testProductionEnvTemplateIncludesSecurityAlertEmail(): void
+    {
+        $template = file_get_contents(ROOTPATH . 'build/env-templates/production.env.template');
+        $this->assertIsString($template);
+        $this->assertStringContainsString('security.alertEmail', $template);
     }
 }

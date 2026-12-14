@@ -75,4 +75,29 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertMatchesRegularExpression('/<style nonce="[^"]+"/', $body);
         $this->assertStringContainsString("'nonce-", $response->getHeaderLine('Content-Security-Policy'));
     }
+
+    public function testUpgradeInsecureRequestsIsOffInTestingAndScopedToProductionInConfig(): void
+    {
+        $config = config(\Config\ContentSecurityPolicy::class);
+        $this->assertFalse($config->upgradeInsecureRequests);
+
+        $src = file_get_contents(APPPATH . 'Config/ContentSecurityPolicy.php');
+        $this->assertIsString($src);
+        $this->assertStringContainsString(
+            "public bool \$upgradeInsecureRequests = (ENVIRONMENT === 'production');",
+            $src
+        );
+
+        $result = $this->get('health');
+        $result->assertOK();
+        $response = $result->response();
+        $csp = $response->getCSP();
+        $csp->upgradeInsecureRequests(true);
+        $csp->finalize($response);
+
+        $this->assertStringContainsString(
+            'upgrade-insecure-requests',
+            $response->getHeaderLine('Content-Security-Policy')
+        );
+    }
 }

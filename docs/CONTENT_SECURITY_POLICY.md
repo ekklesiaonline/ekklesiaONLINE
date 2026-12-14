@@ -22,9 +22,9 @@ environment (development, testing, production).
 | `object-src` | `'none'` | No plugin content is embedded. |
 | `media-src`, `manifest-src`, `worker-src` | `'self'` | |
 
-`upgrade-insecure-requests` stays **off** so local HTTP development
-(`http://ekklesiaonline.local`) is unaffected; revisit at production
-rollout if the deployment forces HTTPS end-to-end.
+`upgrade-insecure-requests` is enabled automatically when `ENVIRONMENT === 'production'`
+and stays **off** in local HTTP development (`http://ekklesiaonline.local`) and
+testing.
 
 ## How nonces work here
 
