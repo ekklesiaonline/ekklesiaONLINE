@@ -280,8 +280,9 @@ class ExpenseExports extends Expenses
             return $redirect;
         }
 
-        $expense = $this->expenseModel->find($id);
-        if (!$expense || (int) $expense['parish_id'] !== (int) $this->getOperationalParishId()) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $expense = $this->expenseModel->forParish($parishId)->find($id);
+        if (!$expense || (int) $expense['parish_id'] !== $parishId) {
             return redirect()->to('/expenses')->with('error', lang('Treasurer.expenseNotFound'));
         }
 

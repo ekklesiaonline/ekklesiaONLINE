@@ -621,7 +621,7 @@ class MemberParishAffiliationModel extends BaseTenantModel
         $result = false;
 
         if ($existing) {
-            $result = $this->update((int) $existing['id'], $updateData) !== false;
+            $result = $this->forParish($parishId)->update((int) $existing['id'], $updateData) !== false;
         } else {
             $insertData = array_merge($updateData, [
                 'linked_user_id' => $userId,
@@ -668,7 +668,7 @@ class MemberParishAffiliationModel extends BaseTenantModel
 
                     $updateData['person_id'] = $targetPersonId > 0 ? $targetPersonId : ($existingPersonId > 0 ? $existingPersonId : 0);
 
-                    $result = $this->update((int) $existing['id'], $updateData) !== false;
+                    $result = $this->forParish($parishId)->update((int) $existing['id'], $updateData) !== false;
                 } else {
                     throw $e;
                 }

@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class ParishBudgetModel extends Model
+class ParishBudgetModel extends BaseTenantModel
 {
     protected $table            = 'parish_budget';
     protected $primaryKey       = 'id';
@@ -149,7 +147,7 @@ class ParishBudgetModel extends Model
             ->getResultArray();
 
         $validAccountIds = array_map(static fn(array $row): int => (int) $row['id'], $validAccounts);
-        $existingRows = $this->where('parish_id', $parishId)->where('fiscal_year', $year)->findAll();
+        $existingRows = $this->forParish($parishId)->where('parish_id', $parishId)->where('fiscal_year', $year)->findAll();
 
         $existingByAccount = [];
         foreach ($existingRows as $row) {
@@ -164,7 +162,7 @@ class ParishBudgetModel extends Model
 
             if ($amount <= 0) {
                 if ($existing !== null) {
-                    $this->delete((int) $existing['id']);
+                    $this->forParish($parishId)->delete((int) $existing['id']);
                 }
                 continue;
             }
@@ -178,7 +176,7 @@ class ParishBudgetModel extends Model
             ];
 
             if ($existing !== null) {
-                $this->update((int) $existing['id'], $payload);
+                $this->forParish($parishId)->update((int) $existing['id'], $payload);
             } else {
                 $payload['created_by'] = $userId;
                 $this->insert($payload);
@@ -221,7 +219,8 @@ class ParishBudgetModel extends Model
         }
 
         // Check if target year already has budget lines
-        $existingTargetRows = $this->where('parish_id', $parishId)
+        $existingTargetRows = $this->forParish($parishId)
+            ->where('parish_id', $parishId)
             ->where('fiscal_year', $targetYear)
             ->findAll();
 

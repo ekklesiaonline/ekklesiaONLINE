@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class ExpenseModel extends Model
+class ExpenseModel extends BaseTenantModel
 {
     protected $table            = 'expense';
     protected $primaryKey       = 'id';

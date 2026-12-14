@@ -57,6 +57,27 @@ final class TenantScopeAndContactHashTest extends CIUnitTestCase
     }
 
     /**
+     * Phase 1: BaseTenantModel must also enforce tenant scoping on updates,
+     * deletes, and counts, and expose one-shot scope helpers.
+     */
+    public function testBaseTenantModelEnforcesWriteAndCountScoping(): void
+    {
+        foreach (['doUpdate', 'doDelete', 'countAllResults', 'forParish', 'withoutTenantScope'] as $method) {
+            $this->assertTrue(
+                method_exists(\App\Models\BaseTenantModel::class, $method),
+                "BaseTenantModel must define {$method}()."
+            );
+        }
+
+        foreach (['doUpdate', 'doDelete', 'countAllResults'] as $method) {
+            $reflection = new ReflectionMethod(\App\Models\BaseTenantModel::class, $method);
+            $source = $this->getMethodSource($reflection);
+            $this->assertStringContainsString('tenantScoped', $source, "{$method} must check \$this->tenantScoped.");
+            $this->assertStringContainsString('applyScopeToBuilder', $source, "{$method} must call applyScopeToBuilder().");
+        }
+    }
+
+    /**
      * H4: ParishScopeValidator must expose hasUnrestrictedAccess().
      */
     public function testParishScopeValidatorHasUnrestrictedAccessMethod(): void

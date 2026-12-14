@@ -37,7 +37,7 @@ class ExpenseService
 
     public function findUsableFund(int $fundId, int $parishId): ?array
     {
-        $fund = $this->funds->find($fundId);
+        $fund = $this->funds->forParish($parishId)->find($fundId);
 
         if (! is_array($fund)
             || (int) ($fund['parish_id'] ?? 0) !== $parishId
@@ -62,7 +62,7 @@ class ExpenseService
 
     public function findInParish(int $expenseId, int $parishId): ?array
     {
-        $expense = $this->expenses->find($expenseId);
+        $expense = $this->expenses->forParish($parishId)->find($expenseId);
 
         if (! is_array($expense) || (int) ($expense['parish_id'] ?? 0) !== $parishId) {
             return null;

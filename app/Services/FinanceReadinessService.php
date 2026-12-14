@@ -70,7 +70,7 @@ class FinanceReadinessService
         }
 
         $this->db->transStart();
-        $existing = $this->funds->where('parish_id', $parishId)->orderBy('id', 'ASC')->first();
+        $existing = $this->funds->forParish($parishId)->where('parish_id', $parishId)->orderBy('id', 'ASC')->first();
         if (is_array($existing)) {
             $this->db->transComplete();
 
@@ -94,7 +94,7 @@ class FinanceReadinessService
             throw new \RuntimeException('Unable to provision the default parish fund.');
         }
 
-        $fund = $this->funds->find($fundId);
+        $fund = $this->funds->forParish($parishId)->find($fundId);
         service('audit')->log('fund.provision_default', [
             'user_id'    => $createdBy,
             'parish_id'  => $parishId,

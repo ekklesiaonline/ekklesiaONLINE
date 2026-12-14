@@ -516,7 +516,7 @@ final class ExpenseReceiptUploadIntegrationTest extends CIUnitTestCase
         $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
 
         $expenseModel = new ExpenseModel();
-        $inserted = $expenseModel->where('parish_id', $parishId)->first();
+        $inserted = $expenseModel->forParish($parishId)->where('parish_id', $parishId)->first();
         $this->assertNotNull($inserted);
         $this->assertNotEmpty($inserted['receipt_path']);
         $this->assertSame('hardware_store.pdf', $inserted['receipt_original_name']);
@@ -587,7 +587,7 @@ final class ExpenseReceiptUploadIntegrationTest extends CIUnitTestCase
         $this->assertFileDoesNotExist($absPath);
 
         // Expense record updated with null receipt fields
-        $updated = $expenseModel->find($expenseId);
+        $updated = $expenseModel->forParish($parishId)->find($expenseId);
         $this->assertNull($updated['receipt_path']);
         $this->assertNull($updated['receipt_original_name']);
 
@@ -671,7 +671,7 @@ final class ExpenseReceiptUploadIntegrationTest extends CIUnitTestCase
         $this->assertFileDoesNotExist($absPath1);
 
         // New file saved
-        $updated = $expenseModel->find($expenseId);
+        $updated = $expenseModel->forParish($parishId)->find($expenseId);
         $this->assertSame('replacement.pdf', $updated['receipt_original_name']);
 
         $absPath2 = ExpenseReceiptUploadService::resolveAbsolutePath($updated['receipt_path'], $parishId);

@@ -3,9 +3,8 @@
 namespace App\Models;
 
 use App\Libraries\DataEncryption;
-use CodeIgniter\Model;
 
-class FundModel extends Model
+class FundModel extends BaseTenantModel
 {
     protected $table            = 'fund';
     protected $primaryKey       = 'id';
