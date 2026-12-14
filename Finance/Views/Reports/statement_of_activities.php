@@ -36,7 +36,7 @@ $isSurplus = $netChange >= 0;
         </a>
     </div>
     <div class="d-flex gap-2">
-        <button type="button" onclick="window.print()" class="btn btn-outline-secondary">
+        <button type="button" data-action="print" class="btn btn-outline-secondary">
             <i class="bi bi-printer" aria-hidden="true"></i> <?= lang('App.print') ?>
         </button>
         <a href="<?= base_url('reports/statement-of-activities/export-csv?' . http_build_query(['start_date' => $startDate, 'end_date' => $endDate])) ?>" class="btn btn-outline-secondary">

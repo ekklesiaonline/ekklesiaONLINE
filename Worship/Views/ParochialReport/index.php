@@ -119,7 +119,7 @@ $emailRecipient = trim((string) (old('recipient_email', $summary['report_prepare
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
     <form method="get" action="<?= base_url('parochial-report') ?>" class="d-flex align-items-center gap-2">
         <label for="yearSelect" class="form-label mb-0 fw-semibold"><?= lang('App.reportYear') ?>:</label>
-        <select id="yearSelect" name="year" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+        <select id="yearSelect" name="year" class="form-select form-select-sm" style="width:auto" data-auto-submit="1">
             <?php foreach ($years as $yr): ?>
                 <option value="<?= $yr ?>" <?= (int) $yr === (int) $year ? 'selected' : '' ?>><?= $yr ?></option>
             <?php endforeach; ?>

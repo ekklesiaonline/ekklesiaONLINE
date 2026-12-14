@@ -17,9 +17,24 @@ $errorId = uniqid('error', true);
 
     <script {csp-script-nonce}>
         <?= file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . 'debug.js') ?>
+        document.addEventListener('DOMContentLoaded', function() {
+            if (typeof init === 'function') {
+                init();
+            }
+        });
+        document.addEventListener('click', function(e) {
+            const link = e.target && e.target.closest ? e.target.closest('[data-toggle-args]') : null;
+            if (!link) {
+                return;
+            }
+            e.preventDefault();
+            if (typeof toggle === 'function') {
+                toggle(link.getAttribute('data-toggle-args'));
+            }
+        });
     </script>
 </head>
-<body onload="init()">
+<body>
 
     <!-- Header -->
     <div class="header">
@@ -113,7 +128,7 @@ $errorId = uniqid('error', true);
                                 &nbsp;&nbsp;&mdash;&nbsp;&nbsp;<?= esc($row['class'] . $row['type'] . $row['function']) ?>
                                 <?php if (! empty($row['args'])) : ?>
                                     <?php $argsId = $errorId . 'args' . $index ?>
-                                    ( <a href="#" onclick="return toggle('<?= esc($argsId, 'attr') ?>');">arguments</a> )
+                                    ( <a href="#" data-toggle-args="<?= esc($argsId, 'attr') ?>">arguments</a> )
                                     <div class="args" id="<?= esc($argsId, 'attr') ?>">
                                         <table cellspacing="0">
 

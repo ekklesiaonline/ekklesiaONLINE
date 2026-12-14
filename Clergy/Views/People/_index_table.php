@@ -51,7 +51,7 @@
                                     ?>
                                     <div class="d-flex align-items-center gap-2">
                                         <?php if ($picUrl !== ''): ?>
-                                            <img src="<?= $picUrl ?>" alt="" class="person-avatar" onerror="this.classList.add('d-none');this.nextElementSibling.classList.remove('d-none');">
+                                            <img src="<?= $picUrl ?>" alt="" class="person-avatar" data-img-fallback="next">
                                             <span class="person-avatar-fallback d-none"><i class="bi bi-person-circle person-avatar-fallback-icon" aria-hidden="true"></i></span>
                                         <?php else: ?>
                                             <span class="person-avatar-fallback"><i class="bi bi-person-circle person-avatar-fallback-icon" aria-hidden="true"></i></span>

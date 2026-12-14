@@ -42,7 +42,7 @@ $txnStatusLabels = [
             <?= lang($isActive ? 'Finance.bankStatusActive' : 'Finance.bankStatusInactive') ?>
         </span>
         <?php if (!empty($canManage)): ?>
-            <form method="post" action="<?= base_url('banking/toggle-active/' . (int) $account['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Finance.bankConfirmToggleActive')) ?>');">
+            <form method="post" action="<?= base_url('banking/toggle-active/' . (int) $account['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Finance.bankConfirmToggleActive'), 'attr') ?>">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-outline-<?= $isActive ? 'warning' : 'success' ?> btn-sm">
                     <i class="bi bi-<?= $isActive ? 'archive' : 'check-circle' ?>" aria-hidden="true"></i>

@@ -167,8 +167,9 @@ mandatory acceptance criteria on every pull request (mirrored in
   CSRF (`tokenRandomize = true`, per-request regeneration, `csrfTokenHeader`
   rotation for `fetch()`), `SecureHeaders`, `ForceHTTPS` in production,
   `Honeypot`, and nonce-based CSP (`{csp-script-nonce}` / `{csp-style-nonce}`,
-  `docs/CONTENT_SECURITY_POLICY.md`, with `script-src-attr` / `style-src-attr`
-  `'unsafe-inline'` retained only as documented transitional concessions). All
+  `docs/CONTENT_SECURITY_POLICY.md`, with `script-src-attr 'none'` and
+  `style-src-attr 'unsafe-inline'` retained only as a documented transitional
+  concession for inline `style="..."` attributes). All
   rendered output uses `esc()`, and client JS uses `textContent` for
   server-derived strings.
 - **Data protection & credential mail:** Sensitive PII, donation/fund amounts,

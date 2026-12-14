@@ -280,10 +280,13 @@ $isUpstream = $isUpstream ?? false;
                         renderActions(data.actions);
                         showAppToast(<?= json_encode(lang('Visitors.seqStepSaved')) ?>, 'primary');
                     } else {
-                        const msgs = data.errors ?
-                            Object.values(data.errors).join('<br>') :
-                            (data.message ?? <?= json_encode(lang('Visitors.seqStepSaveFailed')) ?>);
-                        errBox.innerHTML = msgs;
+                        const list = data.errors ? Object.values(data.errors) : [data.message ?? <?= json_encode(lang('Visitors.seqStepSaveFailed')) ?>];
+                        const nodes = [];
+                        list.forEach((msg, idx) => {
+                            if (idx > 0) nodes.push(document.createElement('br'));
+                            nodes.push(document.createTextNode(String(msg ?? '')));
+                        });
+                        errBox.replaceChildren(...nodes);
                         errBox.classList.remove('d-none');
                     }
                 })

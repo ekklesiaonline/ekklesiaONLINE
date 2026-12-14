@@ -33,13 +33,13 @@ $channelKey = $channelLabels[$campaign['channel'] ?? ''] ?? null;
     <a href="<?= base_url('messages') ?>" class="btn btn-outline-secondary">
         <i class="bi bi-arrow-left" aria-hidden="true"></i> <?= lang('Messages.backToMessages') ?>
     </a>
-    <form method="post" action="<?= base_url('messages/send/' . (int) $campaign['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Messages.confirmSend'), 'js') ?>');">
+    <form method="post" action="<?= base_url('messages/send/' . (int) $campaign['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Messages.confirmSend'), 'attr') ?>">
         <?= csrf_field() ?>
         <button type="submit" class="btn btn-outline-primary" <?= $deliverable === 0 ? 'disabled' : '' ?>>
             <i class="bi bi-send" aria-hidden="true"></i> <?= lang('Messages.sendNow') ?>
         </button>
     </form>
-    <form method="post" action="<?= base_url('messages/cancel/' . (int) $campaign['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Messages.cancelDraft') . '?', 'js') ?>');">
+    <form method="post" action="<?= base_url('messages/cancel/' . (int) $campaign['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Messages.cancelDraft') . '?', 'attr') ?>">
         <?= csrf_field() ?>
         <button type="submit" class="btn btn-outline-danger">
             <i class="bi bi-x-circle" aria-hidden="true"></i> <?= lang('Messages.cancelDraft') ?>

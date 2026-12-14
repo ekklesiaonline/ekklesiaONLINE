@@ -23,8 +23,7 @@
                             class="form-control"
                             id="profile_picture"
                             name="profile_picture"
-                            accept="image/jpeg,image/jpg,image/png,image/gif"
-                            onchange="previewMemberPicture(event)">
+                            accept="image/jpeg,image/jpg,image/png,image/gif">
                         <small class="text-muted d-block mt-1"><?= lang('Members.picAcceptedFormats') ?></small>
                         <div id="member_picture_preview" class="mt-3" style="display: none;">
                             <p class="small text-muted mb-2"><?= lang('App.preview') ?>:</p>
@@ -318,6 +317,8 @@
             document.getElementById('member_picture_preview').style.display = 'none';
         }
     }
+
+    document.getElementById('profile_picture')?.addEventListener('change', previewMemberPicture);
 </script>
 
 <?= $this->endSection() ?>

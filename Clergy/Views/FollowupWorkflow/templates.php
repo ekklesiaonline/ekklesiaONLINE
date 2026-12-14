@@ -337,10 +337,13 @@ $channelBadge = [
                         showAppToast(<?= json_encode(lang('Visitors.tplSaved')) ?>, 'primary');
                         setTimeout(() => location.reload(), 700);
                     } else {
-                        const msgs = data.errors ?
-                            Object.values(data.errors).join('<br>') :
-                            (data.message ?? <?= json_encode(lang('Visitors.tplSaveFailed')) ?>);
-                        errBox.innerHTML = msgs;
+                        const list = data.errors ? Object.values(data.errors) : [data.message ?? <?= json_encode(lang('Visitors.tplSaveFailed')) ?>];
+                        const nodes = [];
+                        list.forEach((msg, idx) => {
+                            if (idx > 0) nodes.push(document.createElement('br'));
+                            nodes.push(document.createTextNode(String(msg ?? '')));
+                        });
+                        errBox.replaceChildren(...nodes);
                         errBox.classList.remove('d-none');
                     }
                 })
@@ -444,7 +447,7 @@ $channelBadge = [
                 <!-- HTML body (shown only when non-empty) -->
                 <div id="previewBodyHtmlRow" class="d-none">
                     <p class="text-muted small mb-1 fw-semibold"><?= lang('Visitors.tplPreviewBodyHtmlLabel') ?></p>
-                    <div id="previewBodyHtmlOut" class="p-3 border rounded bg-white small"></div>
+                    <iframe id="previewBodyHtmlOut" sandbox="" class="w-100 border rounded bg-white" style="min-height: 220px;" title="<?= esc(lang('Visitors.tplPreviewBodyHtmlLabel') ?: 'HTML Preview', 'attr') ?>"></iframe>
                     <details class="mt-2">
                         <summary class="text-muted small"><?= lang('Visitors.tplPreviewRawHtml') ?></summary>
                         <pre id="previewBodyHtmlRaw" class="p-2 bg-light rounded border small mt-1" style="white-space: pre-wrap; word-break: break-word;"></pre>
@@ -546,7 +549,7 @@ $channelBadge = [
 
                     // HTML
                     if (data.body_html) {
-                        bodyHtmlOut.innerHTML = data.body_html;
+                        bodyHtmlOut.srcdoc = String(data.body_html ?? '');
                         bodyHtmlRaw.textContent = data.body_html;
                         bodyHtmlRow?.classList.remove('d-none');
                     } else {

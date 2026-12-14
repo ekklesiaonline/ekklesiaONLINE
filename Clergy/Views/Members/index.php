@@ -179,7 +179,7 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
                     <input type="hidden" name="status" value="<?= esc($selectedStatus) ?>">
                 <?php endif; ?>
                 <label for="membersPerPage" class="form-label mb-0 small text-muted"><?= lang('App.filter') ?>:</label>
-                <select id="membersPerPage" name="per_page" class="form-select form-select-sm" onchange="this.form.submit()">
+                <select id="membersPerPage" name="per_page" class="form-select form-select-sm" data-auto-submit="1">
                     <option value="25" <?= $selectedPerPage === 25 ? 'selected' : '' ?>>25</option>
                     <option value="50" <?= $selectedPerPage === 50 ? 'selected' : '' ?>>50</option>
                     <option value="100" <?= $selectedPerPage === 100 ? 'selected' : '' ?>>100</option>
@@ -230,7 +230,7 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
                                     ?>
                                     <div class="d-flex align-items-center gap-2">
                                         <?php if ($memberPicUrl !== ''): ?>
-                                            <img src="<?= $memberPicUrl ?>" alt="" class="member-avatar" onerror="this.classList.add('d-none');this.nextElementSibling.classList.remove('d-none');">
+                                            <img src="<?= $memberPicUrl ?>" alt="" class="member-avatar" data-img-fallback="next">
                                             <span class="member-avatar-fallback d-none"><i class="bi bi-person-circle member-avatar-fallback-icon" aria-hidden="true"></i></span>
                                         <?php else: ?>
                                             <span class="member-avatar-fallback"><i class="bi bi-person-circle member-avatar-fallback-icon" aria-hidden="true"></i></span>
@@ -314,7 +314,9 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
                                                 <li>
                                                     <button class="dropdown-item text-danger"
                                                         type="button"
-                                                        onclick="openSingleDeleteMemberModal(<?= (int) $member['id'] ?>, '<?= esc(trim((string) (($member['first_name'] ?? '') . ' ' . ($member['last_name'] ?? ''))), 'js') ?>', '<?= esc((string) ($member['email'] ?? ''), 'js') ?>'); return false;">
+                                                        data-single-delete-member-id="<?= (int) $member['id'] ?>"
+                                                        data-single-delete-member-name="<?= esc(trim((string) (($member['first_name'] ?? '') . ' ' . ($member['last_name'] ?? ''))), 'attr') ?>"
+                                                        data-single-delete-member-email="<?= esc((string) ($member['email'] ?? ''), 'attr') ?>">
                                                         <i class="bi bi-trash me-2" aria-hidden="true"></i><?= lang('App.delete') ?>
                                                     </button>
                                                 </li>
@@ -400,11 +402,11 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
                                 <td class="text-end">
                                     <form action="<?= base_url('members/registrations/approve/' . (int) ($req['id'] ?? 0)) ?>" method="post" class="d-inline">
                                         <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-sm btn-success" onclick="return confirm('<?= esc(lang('Dashboard.confirmApproveRegistration'), 'js') ?>')"><?= lang('Dashboard.approveLabel') ?></button>
+                                        <button type="submit" class="btn btn-sm btn-success" data-confirm="<?= esc(lang('Dashboard.confirmApproveRegistration'), 'attr') ?>"><?= lang('Dashboard.approveLabel') ?></button>
                                     </form>
                                     <form action="<?= base_url('members/registrations/dismiss/' . (int) ($req['id'] ?? 0)) ?>" method="post" class="d-inline">
                                         <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary ms-1" onclick="return confirm('<?= esc(lang('Dashboard.confirmDismissRegistration'), 'js') ?>')"><?= lang('Dashboard.dismissLabel') ?></button>
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary ms-1" data-confirm="<?= esc(lang('Dashboard.confirmDismissRegistration'), 'attr') ?>"><?= lang('Dashboard.dismissLabel') ?></button>
                                     </form>
                                 </td>
                             </tr>
@@ -973,5 +975,18 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
 
         refreshSelectionSummary();
     <?php endif; ?>
+
+    document.addEventListener('click', function(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-single-delete-member-id]') : null;
+        if (!btn) {
+            return;
+        }
+        e.preventDefault();
+        openSingleDeleteMemberModal(
+            Number(btn.dataset.singleDeleteMemberId || 0),
+            btn.dataset.singleDeleteMemberName || '',
+            btn.dataset.singleDeleteMemberEmail || ''
+        );
+    });
 </script>
 <?= $this->endSection() ?>

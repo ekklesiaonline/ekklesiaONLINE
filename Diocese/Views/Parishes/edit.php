@@ -41,8 +41,7 @@
                         class="form-control"
                         id="logo_upload"
                         name="logo"
-                        accept="image/jpeg,image/jpg,image/png,image/gif"
-                        onchange="previewParishLogo(event)">
+                        accept="image/jpeg,image/jpg,image/png,image/gif">
                     <small class="text-muted d-block mt-2">
                         <?= lang('Parishes.logoHelpText') ?>
                     </small>
@@ -74,8 +73,7 @@
                         class="form-control"
                         id="banner_upload"
                         name="banner"
-                        accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
-                        onchange="previewParishBanner(event)">
+                        accept="image/jpeg,image/jpg,image/png,image/gif,image/webp">
                     <small class="text-muted d-block mt-2"><?= esc(lang('Parishes.bannerHelpText')) ?></small>
                     <?php if (!empty($parish['banner'])): ?>
                         <div class="form-check mt-2">
@@ -361,6 +359,9 @@
             document.getElementById('banner_preview_box').style.display = 'none';
         }
     }
+
+    document.getElementById('logo_upload')?.addEventListener('change', previewParishLogo);
+    document.getElementById('banner_upload')?.addEventListener('change', previewParishBanner);
 </script>
 
 <?= $this->endSection() ?>

@@ -374,7 +374,7 @@ $donationMethodLabelMap = [
                                             </a>
                                         <?php endif; ?>
                                         <?php if (auth()->user()->can('donation.delete')): ?>
-                                            <button class="btn btn-sm btn-outline-danger" onclick="deleteDonation(<?= $donation['id'] ?>)" aria-label="<?= esc(lang('App.delete')) ?>">
+                                            <button type="button" class="btn btn-sm btn-outline-danger" data-delete-donation-id="<?= (int) $donation['id'] ?>" aria-label="<?= esc(lang('App.delete')) ?>">
                                                 <i class="bi bi-trash" aria-hidden="true"></i>
                                             </button>
                                         <?php endif; ?>
@@ -477,6 +477,14 @@ $donationMethodLabelMap = [
             }
         );
     }
+
+    document.addEventListener('click', function(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-delete-donation-id]') : null;
+        if (!btn) {
+            return;
+        }
+        deleteDonation(Number(btn.dataset.deleteDonationId || 0));
+    });
 </script>
 
 <?= $this->endSection() ?>

@@ -21,7 +21,7 @@ foreach ($devices as $d) {
     </a>
     <?php if ($hasOthers): ?>
         <form method="post" action="<?= base_url('session/devices/revoke-others') ?>"
-              onsubmit="return confirm('<?= esc(lang('Auth.confirmRevokeOtherDevices')) ?>');">
+              data-confirm="<?= esc(lang('Auth.confirmRevokeOtherDevices'), 'attr') ?>">
             <?= csrf_field() ?>
             <button type="submit" class="btn btn-outline-danger btn-sm">
                 <i class="bi bi-shield-x me-1" aria-hidden="true"></i><?= lang('Auth.revokeOtherDevices') ?>
@@ -30,7 +30,7 @@ foreach ($devices as $d) {
     <?php endif; ?>
     <?php if ($currentDeviceId !== null): ?>
         <form method="post" action="<?= base_url('session/devices/forget') ?>"
-              onsubmit="return confirm('<?= esc(lang('Auth.confirmForgetDevice')) ?>');">
+              data-confirm="<?= esc(lang('Auth.confirmForgetDevice'), 'attr') ?>">
             <?= csrf_field() ?>
             <button type="submit" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-x-circle me-1" aria-hidden="true"></i><?= lang('Auth.forgetThisDevice') ?>
@@ -78,7 +78,7 @@ foreach ($devices as $d) {
                                     <?php if (! $isCurrent): ?>
                                         <form method="post"
                                               action="<?= base_url('session/devices/revoke/' . (int) $device['id']) ?>"
-                                              onsubmit="return confirm('<?= esc(lang('Auth.confirmRevokeDevice')) ?>');">
+                                              data-confirm="<?= esc(lang('Auth.confirmRevokeDevice'), 'attr') ?>">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-outline-danger btn-sm">
                                                 <?= lang('Auth.revokeDevice') ?>

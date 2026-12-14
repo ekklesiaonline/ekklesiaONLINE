@@ -52,7 +52,7 @@ $channelLabels = [
                                     <a href="<?= base_url('messages/templates/edit/' . (int) $template['id']) ?>" class="btn btn-outline-secondary btn-sm">
                                         <i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('App.edit') ?>
                                     </a>
-                                    <form method="post" action="<?= base_url('messages/templates/delete/' . (int) $template['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Messages.confirmDeleteTemplate'), 'js') ?>');">
+                                    <form method="post" action="<?= base_url('messages/templates/delete/' . (int) $template['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Messages.confirmDeleteTemplate'), 'attr') ?>">
                                         <?= csrf_field() ?>
                                         <button type="submit" class="btn btn-outline-danger btn-sm" title="<?= esc(lang('App.delete'), 'attr') ?>">
                                             <i class="bi bi-trash" aria-hidden="true"></i>

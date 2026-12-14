@@ -21,7 +21,7 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
 <div class="d-flex justify-content-end mb-3">
     <form method="get" action="<?= base_url('volunteers') ?>" class="d-flex align-items-center gap-2">
         <label for="teamsPerPage" class="form-label mb-0 small text-muted"><?= lang('App.perPage') ?>:</label>
-        <select id="teamsPerPage" name="per_page" class="form-select form-select-sm" onchange="this.form.submit()">
+        <select id="teamsPerPage" name="per_page" class="form-select form-select-sm" data-auto-submit="1">
             <option value="25" <?= $selectedPerPage === 25 ? 'selected' : '' ?>>25</option>
             <option value="50" <?= $selectedPerPage === 50 ? 'selected' : '' ?>>50</option>
             <option value="100" <?= $selectedPerPage === 100 ? 'selected' : '' ?>>100</option>

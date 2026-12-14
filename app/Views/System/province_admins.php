@@ -67,7 +67,7 @@ $admins = $admins ?? [];
                                     <?php if (! $isPrimary && !empty($admin['province_id'])): ?>
                                         <form action="<?= base_url('system/admins/grant-province-primary/' . (int) $admin['user_id']) ?>" method="post" class="d-inline">
                                             <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-success ms-1" onclick="return confirm('<?= esc(lang('System.confirmMakePrimaryProvince'), 'js') ?>')"><?= lang('System.makePrimary') ?></button>
+                                            <button type="submit" class="btn btn-sm btn-outline-success ms-1" data-confirm="<?= esc(lang('System.confirmMakePrimaryProvince'), 'attr') ?>"><?= lang('System.makePrimary') ?></button>
                                         </form>
                                     <?php endif; ?>
                                 </td>

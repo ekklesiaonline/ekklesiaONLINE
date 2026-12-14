@@ -117,7 +117,7 @@ $eventsFiltersActive = trim((string) ($search ?? '')) !== '' || trim((string) ($
                                             </a>
                                         <?php endif; ?>
                                         <?php if (!empty($event['can_delete'])): ?>
-                                            <form method="post" action="<?= base_url('system/events/delete/' . (int) $event['id']) ?>" class="d-inline" onsubmit="return confirm('<?= lang('Events.confirmDelete') ?>')">
+                                            <form method="post" action="<?= base_url('system/events/delete/' . (int) $event['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Events.confirmDelete'), 'attr') ?>">
                                                 <?= csrf_field() ?>
                                                 <button type="submit" class="btn btn-sm btn-danger" title="<?= lang('App.delete') ?>">
                                                     <i class="bi bi-trash" aria-hidden="true"></i>

@@ -101,7 +101,10 @@
                         btn.textContent = p.first_name + ' ' + p.last_name + ' (#' + p.id + ')';
                         btn.addEventListener('click', function () {
                             hidden.value = p.id;
-                            selected.innerHTML = '<span class="badge border border-success text-success fw-normal">' + btn.textContent + '</span>';
+                            const badge = document.createElement('span');
+                            badge.className = 'badge border border-success text-success fw-normal';
+                            badge.textContent = btn.textContent;
+                            selected.replaceChildren(badge);
                             selected.style.display = 'block';
                             results.style.display = 'none';
                         });

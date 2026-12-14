@@ -32,7 +32,7 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
         </a>
     </div>
     <div class="d-flex gap-2">
-        <button type="button" onclick="window.print()" class="btn btn-outline-secondary">
+        <button type="button" data-action="print" class="btn btn-outline-secondary">
             <i class="bi bi-printer" aria-hidden="true"></i> <?= lang('App.print') ?>
         </button>
         <a href="<?= base_url('reports/parochial-report/export-csv?' . http_build_query(['year' => $year])) ?>" class="btn btn-outline-secondary">

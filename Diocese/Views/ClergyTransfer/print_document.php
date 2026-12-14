@@ -59,8 +59,16 @@
 <body>
     <div class="print-toolbar">
         <a href="<?= base_url('diocese/clergy-transfers/' . (int) ($transfer['id'] ?? 0)) ?>">&larr; <?= lang('Clergy.transferBackToDossier') ?></a>
-        <button type="button" onclick="window.print()"><?= lang('Clergy.transferPrintDocument') ?></button>
+        <button type="button" data-action="print"><?= lang('Clergy.transferPrintDocument') ?></button>
     </div>
+    <script {csp-script-nonce}>
+        document.querySelectorAll('[data-action="print"]').forEach(function (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                window.print();
+            });
+        });
+    </script>
     <div class="document-box">
         <h1 class="document-title"><?= esc((string) ($document_title ?? 'Canonical Document')) ?></h1>
         <pre class="document-body"><?= esc((string) ($document_text ?? '')) ?></pre>

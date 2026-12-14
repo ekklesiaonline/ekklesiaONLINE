@@ -222,7 +222,7 @@ $smtpDisabled     = $smtpEditing ? '' : ' disabled';
                                 </a>
                             <?php endif; ?>
                             <?php if (($gmail['connected'] ?? false) && $googleDisconnectUrl !== ''): ?>
-                                <form method="post" action="<?= esc($googleDisconnectUrl) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Email.gmailDisconnectConfirm'), 'js') ?>');">
+                                <form method="post" action="<?= esc($googleDisconnectUrl) ?>" class="d-inline" data-confirm="<?= esc(lang('Email.gmailDisconnectConfirm'), 'attr') ?>">
                                     <?= csrf_field() ?>
                                     <?php if ($scope_id !== null): ?>
                                         <input type="hidden" name="scope_id" value="<?= (int) $scope_id ?>">

@@ -51,6 +51,8 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertStringContainsString("base-uri 'self'", $header);
         $this->assertStringContainsString("form-action 'self'", $header);
         $this->assertStringContainsString("object-src 'none'", $header);
+        $this->assertStringContainsString("script-src-attr 'none'", $header);
+        $this->assertStringNotContainsString("script-src-attr 'unsafe-inline'", $header);
     }
 
     public function testAutoNonceRewritesInlineTagPlaceholders(): void
@@ -99,5 +101,81 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
             'upgrade-insecure-requests',
             $response->getHeaderLine('Content-Security-Policy')
         );
+    }
+
+    public function testNoInlineScriptEventHandlersRemainInViews(): void
+    {
+        $viewDirs = [
+            ROOTPATH . 'app/Views',
+            ROOTPATH . 'Province/Views',
+            ROOTPATH . 'Diocese/Views',
+            ROOTPATH . 'Clergy/Views',
+            ROOTPATH . 'Parish/Views',
+            ROOTPATH . 'Worship/Views',
+            ROOTPATH . 'Finance/Views',
+            ROOTPATH . 'Volunteer/Views',
+            ROOTPATH . 'MemberPortal/Views',
+        ];
+
+        $violations = [];
+        $pattern = '/\bon(?:click|change|submit|input|keyup|keydown|keypress|blur|focus|load|error|dblclick|mouseover|mouseout|mousedown|mouseup|reset|paste)\s*=\s*["\']/i';
+
+        foreach ($viewDirs as $dir) {
+            if (! is_dir($dir)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir));
+            foreach ($it as $file) {
+                if (! $file->isFile() || $file->getExtension() !== 'php') {
+                    continue;
+                }
+                $contents = (string) file_get_contents($file->getPathname());
+                if (preg_match($pattern, $contents) === 1) {
+                    $violations[] = str_replace(ROOTPATH, '', $file->getPathname());
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $violations,
+            'Inline event-handler attributes violate script-src-attr none in: ' . implode(', ', $violations)
+        );
+    }
+
+    public function testFlaggedDomXssSinksRemainRemediated(): void
+    {
+        $this->assertFileExists(FCPATH . 'assets/js/ui-delegates.js');
+
+        $tplView = (string) file_get_contents(ROOTPATH . 'Clergy/Views/FollowupWorkflow/templates.php');
+        libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        $dom->loadHTML($tplView);
+        libxml_clear_errors();
+
+        $previewFrame = $dom->getElementById('previewBodyHtmlOut');
+        $this->assertNotNull($previewFrame, 'previewBodyHtmlOut element must exist.');
+        $this->assertSame('iframe', strtolower($previewFrame->tagName));
+        $this->assertTrue($previewFrame->hasAttribute('sandbox'));
+        $this->assertSame('', $previewFrame->getAttribute('sandbox'));
+
+        if (! function_exists('shell_exec') || ! function_exists('exec')) {
+            $this->markTestSkipped('shell_exec and exec are required for the Node DOM XSS harness.');
+        }
+
+        $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+        if ($node === '') {
+            $this->markTestSkipped('node is required for the Node DOM XSS harness.');
+        }
+
+        $harness = ROOTPATH . 'tests/_support/JavaScript/dom_xss_and_delegates_harness.js';
+        $this->assertFileExists($harness);
+
+        $output = [];
+        $exitCode = 1;
+        exec('node ' . escapeshellarg($harness) . ' ' . escapeshellarg(ROOTPATH) . ' 2>&1', $output, $exitCode);
+
+        $this->assertSame(0, $exitCode, "Node DOM XSS harness failed:\n" . implode("\n", $output));
+        $this->assertContains('DOM_XSS_HARNESS_OK', $output);
     }
 }

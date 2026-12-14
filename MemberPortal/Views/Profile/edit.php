@@ -103,12 +103,12 @@
                                 alt="<?= lang('Profile.profilePicture') ?>"
                                 class="img-fluid mb-3 profile-avatar"
                                 id="currentPicture"
-                                onerror="this.classList.add('d-none');this.nextElementSibling.classList.remove('d-none');">
+                                data-img-fallback="next">
                             <div class="mb-3 mx-auto profile-avatar-wrap d-none">
                                 <i class="bi bi-person-circle profile-avatar-placeholder" aria-hidden="true"></i>
                             </div>
                             <div class="mb-3">
-                                <button type="button" class="btn btn-sm btn-danger" onclick="deletePicture()">
+                                <button type="button" class="btn btn-sm btn-danger" id="deleteProfilePictureBtn">
                                     <i class="bi bi-trash" aria-hidden="true"></i> <?= lang('Profile.removePicture') ?>
                                 </button>
                             </div>
@@ -124,8 +124,7 @@
                             class="form-control"
                             id="profile_picture"
                             name="profile_picture"
-                            accept="image/jpeg,image/jpg,image/png,image/gif"
-                            onchange="previewProfilePicture(event)">
+                            accept="image/jpeg,image/jpg,image/png,image/gif">
                         <small class="text-muted d-block mt-2"><?= lang('Profile.acceptedFormats') ?></small>
 
                         <div id="profile_preview" class="mt-3" style="display: none;">
@@ -602,6 +601,9 @@
             });
         }
     })();
+
+    document.getElementById('deleteProfilePictureBtn')?.addEventListener('click', deletePicture);
+    document.getElementById('profile_picture')?.addEventListener('change', previewProfilePicture);
 </script>
 
 <?= $this->endSection() ?>

@@ -36,7 +36,7 @@ $dayLabel = ($group['meeting_day'] ?? '') !== '' ? lang($dayKey) : null;
         <a href="<?= base_url('groups/edit/' . (int) $group['id']) ?>" class="btn btn-outline-primary">
             <i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('App.edit') ?>
         </a>
-        <form method="post" action="<?= base_url('groups/delete/' . (int) $group['id']) ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Groups.confirmDelete'), 'js') ?>');">
+        <form method="post" action="<?= base_url('groups/delete/' . (int) $group['id']) ?>" class="d-inline" data-confirm="<?= esc(lang('Groups.confirmDelete'), 'attr') ?>">
             <?= csrf_field() ?>
             <button type="submit" class="btn btn-outline-danger">
                 <i class="bi bi-archive" aria-hidden="true"></i> <?= lang('App.delete') ?>
@@ -181,7 +181,7 @@ $dayLabel = ($group['meeting_day'] ?? '') !== '' ? lang($dayKey) : null;
                                                     <i class="bi bi-check2" aria-hidden="true"></i>
                                                 </button>
                                             </form>
-                                            <form method="post" action="<?= base_url('groups/members/' . (int) $group['id'] . '/remove') ?>" class="d-inline" onsubmit="return confirm('<?= esc(lang('Groups.confirmRemove'), 'js') ?>');">
+                                            <form method="post" action="<?= base_url('groups/members/' . (int) $group['id'] . '/remove') ?>" class="d-inline" data-confirm="<?= esc(lang('Groups.confirmRemove'), 'attr') ?>">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="person_id" value="<?= (int) $member['person_id'] ?>">
                                                 <button type="submit" class="btn btn-outline-danger btn-sm" title="<?= esc(lang('App.delete'), 'attr') ?>">

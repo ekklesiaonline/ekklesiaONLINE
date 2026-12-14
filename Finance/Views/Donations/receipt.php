@@ -57,7 +57,7 @@
             </div>
         </div>
         <div class="card-footer text-end no-print">
-            <button class="btn btn-primary" onclick="window.print()">
+            <button class="btn btn-primary" data-action="print">
                 <?= lang('Treasurer.printReceipt') ?? 'Print Receipt' ?>
             </button>
         </div>

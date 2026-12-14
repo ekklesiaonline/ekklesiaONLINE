@@ -44,7 +44,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
     <div class="d-flex align-items-center gap-2 flex-wrap">
         <?php if (! $visitorConverted && $visitorStatus === 'visitor' && auth()->user()->can('visitor.edit')): ?>
             <form method="post" action="<?= base_url('visitors/promote-attender/' . $visitor['id']) ?>"
-                onsubmit="return confirm(<?= json_encode(lang('Visitors.confirmPromoteAttender')) ?>);" class="d-inline">
+                data-confirm="<?= esc(lang('Visitors.confirmPromoteAttender'), 'attr') ?>" class="d-inline">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-outline-info">
                     <i class="bi bi-arrow-up-circle" aria-hidden="true"></i> <?= lang('Visitors.promoteToAttender') ?>
@@ -52,7 +52,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
             </form>
         <?php elseif (! $visitorConverted && $visitorStatus === 'regular_attender' && auth()->user()->can('visitor.edit')): ?>
             <form method="post" action="<?= base_url('visitors/demote/' . $visitor['id']) ?>"
-                onsubmit="return confirm(<?= json_encode(lang('Visitors.confirmDemoteVisitor')) ?>);" class="d-inline">
+                data-confirm="<?= esc(lang('Visitors.confirmDemoteVisitor'), 'attr') ?>" class="d-inline">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-outline-secondary">
                     <i class="bi bi-arrow-down-circle" aria-hidden="true"></i> <?= lang('Visitors.demoteToVisitor') ?>
@@ -66,7 +66,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
         <?php endif; ?>
         <?php if ($visitorConverted && auth()->user()->can('visitor.edit')): ?>
             <form method="post" action="<?= base_url('visitors/revert-conversion/' . $visitor['id']) ?>"
-                onsubmit="return confirm(<?= json_encode(lang('Visitors.confirmRevertConversion')) ?>);" class="d-inline">
+                data-confirm="<?= esc(lang('Visitors.confirmRevertConversion'), 'attr') ?>" class="d-inline">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-outline-danger">
                     <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> <?= lang('Visitors.revertConversionBtn') ?>

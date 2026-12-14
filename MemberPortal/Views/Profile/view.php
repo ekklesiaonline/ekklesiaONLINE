@@ -107,7 +107,7 @@ $adminParishNames = $hasAdminScope
                         <img src="<?= esc($profilePictureUrl, 'attr') ?>"
                             alt="<?= lang('Profile.profilePicture') ?>"
                             class="profile-avatar"
-                            onerror="this.classList.add('d-none');this.nextElementSibling.classList.remove('d-none');">
+                            data-img-fallback="next">
                     <?php endif; ?>
                     <div class="profile-avatar-wrap <?= $profilePictureUrl !== '' ? 'd-none' : '' ?>">
                         <i class="bi bi-person-circle profile-avatar-placeholder" aria-hidden="true"></i>

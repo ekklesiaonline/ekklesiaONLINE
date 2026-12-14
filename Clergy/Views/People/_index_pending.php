@@ -42,7 +42,7 @@
                             <table class="table table-sm table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th scope="col" class="text-center" style="width: 2.5rem;"><input type="checkbox" class="form-check-input" id="pending-select-all" onchange="document.querySelectorAll('#ready-pane .pending-reg-check').forEach(c => c.checked = this.checked)"></th>
+                                        <th scope="col" class="text-center" style="width: 2.5rem;"><input type="checkbox" class="form-check-input" id="pending-select-all" data-check-all-target="#ready-pane .pending-reg-check"></th>
                                         <th scope="col"><?= lang('App.colName') ?></th>
                                         <th scope="col"><?= lang('App.colEmail') ?></th>
                                         <th scope="col"><?= lang('App.colPhone') ?></th>
@@ -77,7 +77,7 @@
                             <table class="table table-sm table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th scope="col" class="text-center" style="width: 2.5rem;"><input type="checkbox" class="form-check-input" id="incomplete-select-all" onchange="document.querySelectorAll('#incomplete-pane .pending-reg-check').forEach(c => c.checked = this.checked)"></th>
+                                        <th scope="col" class="text-center" style="width: 2.5rem;"><input type="checkbox" class="form-check-input" id="incomplete-select-all" data-check-all-target="#incomplete-pane .pending-reg-check"></th>
                                         <th scope="col"><?= lang('App.colName') ?> / <?= lang('App.username') ?></th>
                                         <th scope="col"><?= lang('App.colEmail') ?></th>
                                         <th scope="col"><?= lang('App.colPhone') ?></th>

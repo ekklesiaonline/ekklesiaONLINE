@@ -77,16 +77,14 @@ class ContentSecurityPolicy extends BaseConfig
      * Specifies valid sources for JavaScript inline event
      * handlers and JavaScript URLs.
      *
-     * NOTE: 'unsafe-inline' is required here — nonces cannot authorize
-     * inline event-handler attributes (onclick=, onsubmit=, onchange=,
-     * onerror=, onload=), which legacy views still use. Nonce-based
-     * blocking of inline <script> blocks is unaffected because this
-     * directive only governs attributes. Migrate handlers to
-     * addEventListener over time and drop this keyword.
+     * All inline event-handler attributes (onclick=, onsubmit=, onchange=,
+     * onerror=, onload=) have been migrated to delegated addEventListener
+     * handlers (public/assets/js/ui-delegates.js and nonced scripts), so
+     * inline event attributes are strictly disallowed.
      *
      * @var list<string>|string
      */
-    public array|string $scriptSrcAttr = 'unsafe-inline';
+    public array|string $scriptSrcAttr = 'none';
 
     /**
      * Lists allowed stylesheets' URLs.

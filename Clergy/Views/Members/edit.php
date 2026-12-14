@@ -35,7 +35,7 @@
                                         alt="<?= esc(lang('Members.profilePicture')) ?>"
                                         class="img-thumbnail mb-2"
                                         id="currentMemberPicture"
-                                        onerror="this.classList.add('d-none');document.getElementById('currentMemberPictureFallback')?.classList.remove('d-none');"
+                                        data-img-fallback-id="currentMemberPictureFallback"
                                         style="max-width: 120px; max-height: 120px; object-fit: cover;">
                                     <div id="currentMemberPictureFallback"
                                         class="bg-light border rounded d-flex align-items-center justify-content-center mb-2 mx-auto d-none"
@@ -55,8 +55,7 @@
                                     class="form-control"
                                     id="profile_picture"
                                     name="profile_picture"
-                                    accept="image/jpeg,image/jpg,image/png,image/gif"
-                                    onchange="previewEditMemberPicture(event)">
+                                    accept="image/jpeg,image/jpg,image/png,image/gif">
                                 <small class="text-muted d-block mt-1"><?= lang('Members.picAcceptedFormats') ?></small>
                                 <div id="edit_member_picture_preview" class="mt-3" style="display: none;">
                                     <p class="small text-muted mb-2"><?= lang('App.preview') ?>:</p>
@@ -339,6 +338,8 @@
             document.getElementById('edit_member_picture_preview').style.display = 'none';
         }
     }
+
+    document.getElementById('profile_picture')?.addEventListener('change', previewEditMemberPicture);
 </script>
 
 <?= $this->endSection() ?>

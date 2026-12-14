@@ -31,6 +31,7 @@
             padding: 1.5rem 2rem;
         }
     </style>
+    <script {csp-script-nonce} src="<?= base_url('assets/js/ui-delegates.js') ?>"></script>
 </head>
 
 <body class="d-flex flex-column align-items-center justify-content-start py-5 px-3">

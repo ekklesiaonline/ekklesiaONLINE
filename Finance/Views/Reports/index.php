@@ -18,7 +18,7 @@
         </a>
     </div>
     <div class="d-flex gap-2">
-        <a class="btn btn-outline-secondary" href="#" onclick="window.print(); return false;">
+        <a class="btn btn-outline-secondary" href="#" data-action="print">
             <i class="bi bi-printer" aria-hidden="true"></i> <?= lang('Treasurer.reportPrint') ?>
         </a>
         <a

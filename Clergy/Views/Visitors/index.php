@@ -190,7 +190,7 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                                                 <?php if (! $rowConverted && $rowStatus === 'visitor'): ?>
                                                     <li>
                                                         <form method="post" action="<?= base_url('visitors/promote-attender/' . $visitor['id']) ?>"
-                                                            onsubmit="return confirm(<?= json_encode(lang('Visitors.confirmPromoteAttender')) ?>);">
+                                                            data-confirm="<?= esc(lang('Visitors.confirmPromoteAttender'), 'attr') ?>">
                                                             <?= csrf_field() ?>
                                                             <button type="submit" class="dropdown-item">
                                                                 <i class="bi bi-arrow-up-circle me-2" aria-hidden="true"></i><?= lang('Visitors.promoteToAttender') ?>
@@ -200,7 +200,7 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
                                                 <?php elseif (! $rowConverted && $rowStatus === 'regular_attender'): ?>
                                                     <li>
                                                         <form method="post" action="<?= base_url('visitors/demote/' . $visitor['id']) ?>"
-                                                            onsubmit="return confirm(<?= json_encode(lang('Visitors.confirmDemoteVisitor')) ?>);">
+                                                            data-confirm="<?= esc(lang('Visitors.confirmDemoteVisitor'), 'attr') ?>">
                                                             <?= csrf_field() ?>
                                                             <button type="submit" class="dropdown-item">
                                                                 <i class="bi bi-arrow-down-circle me-2" aria-hidden="true"></i><?= lang('Visitors.demoteToVisitor') ?>

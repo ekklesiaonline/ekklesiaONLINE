@@ -267,8 +267,16 @@ $pageLabel = static fn(int $page): string => 'Page ' . $page . ' of 9';
                 <strong><?= esc($parish['name'] ?? 'Parish') ?></strong>
                 <span class="small">Parochial Report <?= $year ?> • <?= strtoupper(esc($paperSize)) ?> • <?= esc(lang('App.prPdfEngineLabel')) ?>: <?= esc($pdfEngineLabel) ?></span>
             </div>
-            <button type="button" onclick="window.print()">Print</button>
+            <button type="button" data-action="print">Print</button>
         </div>
+        <script {csp-script-nonce}>
+            document.querySelectorAll('[data-action="print"]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    window.print();
+                });
+            });
+        </script>
     <?php endif; ?>
 
     <section class="report-page">

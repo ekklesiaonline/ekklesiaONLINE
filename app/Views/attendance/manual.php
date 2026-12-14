@@ -169,28 +169,69 @@
 
         const renderRows = (records) => {
             if (!Array.isArray(records) || records.length === 0) {
-                rowsEl.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3"><?= esc(lang('Attendance.noAttendanceRecords'), 'js') ?></td></tr>';
+                const emptyTr = document.createElement('tr');
+                const emptyTd = document.createElement('td');
+                emptyTd.colSpan = 4;
+                emptyTd.className = 'text-center text-muted py-3';
+                emptyTd.textContent = <?= json_encode(lang('Attendance.noAttendanceRecords')) ?>;
+                emptyTr.appendChild(emptyTd);
+                rowsEl.replaceChildren(emptyTr);
                 return;
             }
 
-            rowsEl.innerHTML = records.map((record) => `
-                <tr data-id="${record.id}">
-                    <td>
-                        <div class="fw-semibold small">${record.full_name}</div>
-                        <div class="text-muted" style="font-size: 0.75rem;">${record.email || ''}</div>
-                    </td>
-                    <td class="text-center">
-                        <input type="checkbox" class="form-check-input js-attended" ${record.attended ? 'checked' : ''}>
-                    </td>
-                    <td class="text-center">
-                        <input type="checkbox" class="form-check-input js-communicant" ${record.communicant ? 'checked' : ''} ${record.attended ? '' : 'disabled'}>
-                    </td>
-                    <td class="text-end">
-                        <button type="button" class="btn btn-sm btn-outline-primary js-save"><?= esc(lang('App.save'), 'js') ?></button>
-                        <button type="button" class="btn btn-sm btn-outline-danger js-delete"><?= esc(lang('App.delete'), 'js') ?></button>
-                    </td>
-                </tr>
-            `).join('');
+            const fragmentRows = records.map((record) => {
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-id', String(record.id ?? ''));
+
+                const infoTd = document.createElement('td');
+                const nameDiv = document.createElement('div');
+                nameDiv.className = 'fw-semibold small';
+                nameDiv.textContent = String(record.full_name ?? '');
+                const emailDiv = document.createElement('div');
+                emailDiv.className = 'text-muted';
+                emailDiv.style.fontSize = '0.75rem';
+                emailDiv.textContent = String(record.email ?? '');
+                infoTd.appendChild(nameDiv);
+                infoTd.appendChild(emailDiv);
+
+                const attendedTd = document.createElement('td');
+                attendedTd.className = 'text-center';
+                const attendedCb = document.createElement('input');
+                attendedCb.type = 'checkbox';
+                attendedCb.className = 'form-check-input js-attended';
+                attendedCb.checked = Boolean(record.attended);
+                attendedTd.appendChild(attendedCb);
+
+                const commTd = document.createElement('td');
+                commTd.className = 'text-center';
+                const commCb = document.createElement('input');
+                commCb.type = 'checkbox';
+                commCb.className = 'form-check-input js-communicant';
+                commCb.checked = Boolean(record.communicant);
+                commCb.disabled = !record.attended;
+                commTd.appendChild(commCb);
+
+                const actionTd = document.createElement('td');
+                actionTd.className = 'text-end';
+                const saveBtn = document.createElement('button');
+                saveBtn.type = 'button';
+                saveBtn.className = 'btn btn-sm btn-outline-primary js-save';
+                saveBtn.textContent = <?= json_encode(lang('App.save')) ?>;
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'btn btn-sm btn-outline-danger js-delete ms-1';
+                delBtn.textContent = <?= json_encode(lang('App.delete')) ?>;
+                actionTd.appendChild(saveBtn);
+                actionTd.appendChild(delBtn);
+
+                tr.appendChild(infoTd);
+                tr.appendChild(attendedTd);
+                tr.appendChild(commTd);
+                tr.appendChild(actionTd);
+                return tr;
+            });
+
+            rowsEl.replaceChildren(...fragmentRows);
 
             rowsEl.querySelectorAll('.js-attended').forEach((checkbox) => {
                 checkbox.addEventListener('change', (event) => {
