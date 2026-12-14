@@ -750,14 +750,14 @@ class DioceseDashboardDataService
             UNION ALL
 
             SELECT 'donation' AS activity_type, d.created_at AS happened_at, c.name AS parish_name,
-                   c.id AS parish_id, d.category AS activity_subject, d.amount AS amount, NULL AS liturgical_context
+                   c.id AS parish_id, d.category AS activity_subject, NULL AS amount, NULL AS liturgical_context
             FROM {$prefix}donation d JOIN {$prefix}parish c ON c.id = d.parish_id
             WHERE d.created_at IS NOT NULL AND c.diocese_id = $d AND c.deleted_at IS NULL
 
             UNION ALL
 
             SELECT 'expense' AS activity_type, e.created_at AS happened_at, c.name AS parish_name,
-                   c.id AS parish_id, e.category AS activity_subject, e.amount AS amount, NULL AS liturgical_context
+                   c.id AS parish_id, e.category AS activity_subject, NULL AS amount, NULL AS liturgical_context
             FROM {$prefix}expense e JOIN {$prefix}parish c ON c.id = e.parish_id
             WHERE e.created_at IS NOT NULL AND c.diocese_id = $d AND c.deleted_at IS NULL
         ";
@@ -798,9 +798,13 @@ class DioceseDashboardDataService
         helper('coa_i18n');
 
         foreach ($rows as &$row) {
-            $type             = (string) ($row['activity_type'] ?? '');
-            $rawAmount        = $row['amount'] ?? null;
-            $amountText       = $rawAmount === null ? '-' : ('$' . number_format((float) $rawAmount, 2));
+            $type = (string) ($row['activity_type'] ?? '');
+            // Diocesan admins are isolated from individual parish financial values (adminFinanceBoundary).
+            if (in_array($type, ['donation', 'expense'], true)) {
+                $row['amount'] = null;
+            }
+            $rawAmount         = $row['amount'] ?? null;
+            $amountText        = ($rawAmount === null || $rawAmount === '') ? '-' : ('$' . number_format((float) $rawAmount, 2));
             $liturgicalContext = trim((string) ($row['liturgical_context'] ?? ''));
             $subject          = trim((string) ($row['activity_subject'] ?? ''));
             $subject          = $subject !== '' ? $subject : lang('Dashboard.systemOverviewActivityFallback');

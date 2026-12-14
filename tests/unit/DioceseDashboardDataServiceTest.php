@@ -243,6 +243,9 @@ final class DioceseDashboardDataServiceTest extends CIUnitTestCase
         $activity = $service->getRecentNetworkActivity(1, 50);
         $this->assertCount(3, $activity);
         $this->assertSame(3, $service->countRecentNetworkActivity(1));
+        foreach ($activity as $item) {
+            $this->assertNull($item['amount'] ?? null);
+        }
     }
 
     public function testGetParishSummaryRowsWithParishFilter(): void
@@ -276,6 +279,32 @@ final class DioceseDashboardDataServiceTest extends CIUnitTestCase
         $this->assertSame($expectedServices, $totals['total_services']);
         $this->assertSame(30.0, $totals['asa']); // 4 parishes * 60 Sunday / 8 Sunday services = 30
         $this->assertSame(10.0, $totals['awa']); // 4 * 10 / 4 = 10
+    }
+
+    public function testDiocesanRecentNetworkActivityRedactsParishFinancialAmounts(): void
+    {
+        $service   = new DioceseDashboardDataService();
+        $encrypted = \App\Libraries\DataEncryption::encrypt('175.50');
+
+        $rows = $service->localizeRecentNetworkActivity([
+            [
+                'activity_type'      => 'donation',
+                'activity_subject'   => 'offering',
+                'amount'             => $encrypted,
+                'liturgical_context' => '',
+            ],
+            [
+                'activity_type'      => 'expense',
+                'activity_subject'   => 'utilities',
+                'amount'             => '42.00',
+                'liturgical_context' => '',
+            ],
+        ]);
+
+        $this->assertNull($rows[0]['amount']);
+        $this->assertSame('-', $rows[0]['display_amount']);
+        $this->assertNull($rows[1]['amount']);
+        $this->assertSame('-', $rows[1]['display_amount']);
     }
 
     public function testGetDioceseSummaryTotalsWithParishFilter(): void

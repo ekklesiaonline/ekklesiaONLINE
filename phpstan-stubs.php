@@ -22,7 +22,7 @@ namespace {
     function service(string $name, bool $getShared = true): object
     {
     }
-    function auth(): \CodeIgniter\Shield\Auth
+    function auth(?string $alias = null): \CodeIgniter\Shield\Auth
     {
     }
     function config(string $name): object
@@ -58,7 +58,10 @@ namespace {
     function view(string $name, array $data = [], array $options = []): string
     {
     }
-    function session(): \CodeIgniter\Session\Session
+    /**
+     * @return ($val is null ? \CodeIgniter\Session\Session : mixed)
+     */
+    function session(?string $val = null): mixed
     {
     }
     function old(string $key, $default = null): mixed
@@ -126,6 +129,12 @@ namespace {
     {
     }
     function app_cli_route(string $from, array $to = []): void
+    {
+    }
+    function uri_string(bool $relative = false): string
+    {
+    }
+    function url_to(string $method, ...$params): string
     {
     }
 }
