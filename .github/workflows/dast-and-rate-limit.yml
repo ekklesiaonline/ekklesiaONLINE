@@ -160,6 +160,8 @@ jobs:
             kill "$(cat build/logs/dast-server.pid)" || true
           fi
           sed -i 's/^CI_ENVIRONMENT = development$/CI_ENVIRONMENT = production/' .env
+          sed -i 's/^security\.disableDeviceVerificationForTesting = 1$/security.disableDeviceVerificationForTesting = 0/' .env
+          sed -i 's/^security\.login_2fa_scope = off$/security.login_2fa_scope = admins/' .env
           echo "cookie.secure = false" >> .env
           php spark cache:clear
           PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off -S 127.0.0.1:8080 -t public build/ci_dast_router.php > build/logs/dast-zap-server.log 2>&1 &
