@@ -50,9 +50,10 @@ class FamiliesPages extends Families
             return $redirect;
         }
 
-        $family = $this->familyModel->getFamilyWithMembers($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $family   = $this->familyModel->forParish($parishId)->getFamilyWithMembers($id);
 
-        if (!$family || $family['parish_id'] != $this->getOperationalParishId()) {
+        if (!$family || (int) ($family['parish_id'] ?? 0) !== $parishId) {
             return redirect()->to('/families')->with('error', lang('Families.notFoundError'));
         }
 

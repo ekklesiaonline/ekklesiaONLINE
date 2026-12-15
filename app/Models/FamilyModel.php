@@ -39,8 +39,8 @@ class FamilyModel extends BaseTenantModel
      */
     public function getFamilyWithMembers($familyId)
     {
-        $parishId = $this->currentParishId();
-        $family   = $this->find($familyId);
+        $parishId = $this->explicitParishId ?? $this->currentParishId();
+        $family   = $this->forParish($parishId)->find($familyId);
 
         if (! $family || (int) ($family['parish_id'] ?? 0) !== $parishId) {
             return null;

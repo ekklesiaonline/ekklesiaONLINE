@@ -122,22 +122,35 @@ class BaseTenantModel extends Model
             }
         }
 
-        if (! $isElevated && $selectedParishId > 0) {
-            return $selectedParishId;
-        }
-
         return 0;
     }
 
     private function resolveHomeParishIdForUser(int $userId): int
     {
         $db = db_connect();
+        $today = date('Y-m-d');
+        $hasEndDate = false;
 
         try {
-            $affiliation = $db->table('parish_affiliation')
+            $hasEndDate = $db->tableExists('parish_affiliation') && $db->fieldExists('end_date', 'parish_affiliation');
+        } catch (\Throwable $e) {
+            $hasEndDate = false;
+        }
+
+        try {
+            $builder = $db->table('parish_affiliation')
                 ->select('parish_id')
                 ->where('linked_user_id', $userId)
-                ->where('deleted_at IS NULL', null, false)
+                ->where('deleted_at IS NULL', null, false);
+
+            if ($hasEndDate) {
+                $builder->groupStart()
+                    ->where('end_date IS NULL', null, false)
+                    ->orWhere('end_date >', $today)
+                    ->groupEnd();
+            }
+
+            $affiliation = $builder
                 ->orderBy('is_primary', 'DESC')
                 ->orderBy('updated_at', 'DESC')
                 ->get()
@@ -159,6 +172,22 @@ class BaseTenantModel extends Model
                 ->getRowArray();
 
             $profileParishId = (int) ($profile['parish_id'] ?? 0);
+            if ($profileParishId > 0 && $hasEndDate) {
+                $endedRow = $db->table('parish_affiliation')
+                    ->select('id')
+                    ->where('linked_user_id', $userId)
+                    ->where('parish_id', $profileParishId)
+                    ->where('deleted_at IS NULL', null, false)
+                    ->where('end_date IS NOT NULL', null, false)
+                    ->where('end_date <=', $today)
+                    ->get()
+                    ->getRowArray();
+
+                if ($endedRow !== null) {
+                    $profileParishId = 0;
+                }
+            }
+
             if ($profileParishId > 0 && $this->isActiveParish($profileParishId)) {
                 return $profileParishId;
             }

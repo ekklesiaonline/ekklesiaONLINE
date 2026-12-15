@@ -44,6 +44,7 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
             ['POST', 'worship-planning/songs/deactivate/(:num)', '\\Worship\\Controllers\\WorshipPlanning::deactivateSong/$1', ['filter' => 'permission:worship.manage']],
             ['POST', 'events/store', '\\Clergy\\Controllers\\Events::store', ['filter' => 'permission:event.create']],
             ['POST', 'followup-workflow/tasks/complete/(:num)', '\\Clergy\\Controllers\\FollowupTasks::completeCallTask/$1', ['filter' => 'permission:followup.manage']],
+            ['GET', 'families/view/(:num)', '\\MemberPortal\\Controllers\\FamiliesPages::view/$1', ['filter' => 'permission:family.view']],
         ]);
     }
 
@@ -248,6 +249,61 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
         $this->assertSame('pending', (string) ($taskARow['status'] ?? ''));
     }
 
+    public function testDetachedParishAdminCannotViewFormerParishFamilyDetails(): void
+    {
+        $provinceId = $this->insertProvince('Detach Province');
+        $dioceseId  = $this->insertDiocese($provinceId, 'Detach Diocese');
+        $parishA    = $this->insertParish($dioceseId, 'Former Parish A');
+        $parishB    = $this->insertParish($dioceseId, 'Remaining Parish B');
+
+        // Case A: detached primary affiliation (even with legacy is_primary = 1 left on row)
+        // and stale profile/session pointing to Parish A while Parish B remains active.
+        $staffId = $this->insertUser('detached.family.admin');
+        $this->insertProfile($staffId, $parishA, $dioceseId, 'Detached', 'Admin');
+        $this->insertAffiliation($staffId, $parishA, 'visitor', 1, date('Y-m-d'));
+        $this->insertAffiliation($staffId, $parishB, 'member', 0, null);
+
+        $this->injectParishStaffAuth($staffId, ['family.view']);
+
+        $familyA = $this->insertFamily($parishA, 'Household A');
+        $familyB = $this->insertFamily($parishB, 'Household B');
+
+        $staleSession = ['selected_parish_id' => $parishA];
+
+        $this->withSession($staleSession)
+            ->get('families/view/' . $familyA)
+            ->assertRedirectTo('/families');
+
+        $viewB = $this->withSession($staleSession)
+            ->get('families/view/' . $familyB);
+        $viewB->assertOK();
+        $viewB->assertSee('Household B');
+
+        // Case B: sole parish admin detached via MemberAffiliationService::detachFromParish()
+        $soleUserId = $this->insertUser('sole.detached.admin');
+        $this->insertProfile($soleUserId, $parishA, $dioceseId, 'Sole', 'Detached');
+        $profileRow = $this->db->table('profile')->where('user_id', $soleUserId)->get()->getRowArray();
+        $profileId  = (int) ($profileRow['id'] ?? 0);
+
+        $this->insertAffiliation($soleUserId, $parishA, 'member', 1, null);
+        $this->injectParishStaffAuth($soleUserId, ['family.view']);
+        $service = new \App\Services\MemberAffiliationService($this->db);
+        $this->assertNull($service->detachFromParish($soleUserId, $parishA, $profileId, $provinceId, $dioceseId));
+
+        $detachedRow = $this->db->table('parish_affiliation')
+            ->where('linked_user_id', $soleUserId)
+            ->where('parish_id', $parishA)
+            ->get()
+            ->getRowArray();
+        $this->assertSame(0, (int) ($detachedRow['is_primary'] ?? -1));
+        $this->assertNotNull($detachedRow['end_date'] ?? null);
+
+        $soleResp = $this->withSession($staleSession)
+            ->get('families/view/' . $familyA);
+        $soleResp->assertRedirect();
+        $this->assertStringNotContainsString('Household A', (string) $soleResp->getBody());
+    }
+
     private function withCsrfHeaders(array $headers): array
     {
         $headers[csrf_header()] = csrf_hash();
@@ -323,6 +379,31 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NULL,
                 updated_at TEXT NULL
+            )');
+        }
+
+        if (! $this->db->tableExists('family')) {
+            $this->db->query('CREATE TABLE IF NOT EXISTS ' . $prefix . 'family (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                parish_id INTEGER NOT NULL,
+                family_name TEXT NOT NULL,
+                head_of_household_id INTEGER NULL,
+                address TEXT NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL,
+                deleted_at TEXT NULL
+            )');
+        }
+
+        if (! $this->db->tableExists('family_member')) {
+            $this->db->query('CREATE TABLE IF NOT EXISTS ' . $prefix . 'family_member (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                relationship TEXT NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL,
+                deleted_at TEXT NULL
             )');
         }
     }
@@ -476,7 +557,7 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
         ]);
     }
 
-    private function insertAffiliation(int $userId, int $parishId, string $status, int $isPrimary): void
+    private function insertAffiliation(int $userId, int $parishId, string $status, int $isPrimary, ?string $endDate = null): void
     {
         $this->db->table('person')->insert([
             'first_name' => 'Staff',
@@ -492,9 +573,22 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
             'linked_user_id'    => $userId,
             'membership_status' => $status,
             'is_primary'        => $isPrimary,
+            'end_date'          => $endDate,
             'created_at'        => date('Y-m-d H:i:s'),
             'updated_at'        => date('Y-m-d H:i:s'),
         ]);
+    }
+
+    private function insertFamily(int $parishId, string $familyName): int
+    {
+        $this->db->table('family')->insert([
+            'parish_id'   => $parishId,
+            'family_name' => $familyName,
+            'created_at'  => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
     }
 
     private function insertTeam(int $parishId, string $name): int

@@ -287,6 +287,71 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
         $this->assertNull($teamModel->find($teamB));
     }
 
+    public function testDetachedPrimaryAffiliationFallsThroughToRemainingActiveParish(): void
+    {
+        $parishA = $this->insertParish('Detached Primary Parish A');
+        $parishB = $this->insertParish('Remaining Active Parish B');
+        $userId  = $this->insertUser('detached_primary', 'detached.primary@example.org');
+
+        $this->db->table('profile')->insert([
+            'user_id'   => $userId,
+            'parish_id' => $parishA,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'      => $parishA,
+            'linked_user_id' => $userId,
+            'is_primary'     => 1,
+            'end_date'       => date('Y-m-d'),
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'      => $parishB,
+            'linked_user_id' => $userId,
+            'is_primary'     => 0,
+            'end_date'       => null,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+
+        $teamA = $this->insertTeam($parishA, 'Team Parish A');
+        $teamB = $this->insertTeam($parishB, 'Team Parish B');
+
+        $this->injectMockAuthUser($userId, 'parishadmin');
+        session()->set('selected_parish_id', $parishA);
+
+        $teamModel = new TeamModel();
+        $foundB    = $teamModel->find($teamB);
+        $this->assertIsArray($foundB);
+        $this->assertSame($teamB, (int) $foundB['id']);
+        $this->assertNull($teamModel->find($teamA));
+    }
+
+    public function testDetachedSoleAffiliationFailsClosedDespiteStaleSessionAndProfile(): void
+    {
+        $parishA = $this->insertParish('Detached Sole Parish A');
+        $userId  = $this->insertUser('detached_sole', 'detached.sole@example.org');
+
+        $this->db->table('profile')->insert([
+            'user_id'   => $userId,
+            'parish_id' => $parishA,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'      => $parishA,
+            'linked_user_id' => $userId,
+            'is_primary'     => 1,
+            'end_date'       => date('Y-m-d'),
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+
+        $teamA = $this->insertTeam($parishA, 'Team Parish A');
+
+        $this->injectMockAuthUser($userId, 'parishadmin');
+        session()->set('selected_parish_id', $parishA);
+
+        $teamModel = new TeamModel();
+        $this->assertNull($teamModel->find($teamA));
+        $this->assertSame([], $teamModel->findAll());
+    }
+
     private function rebuildSchema(): void
     {
         $forge = \Config\Database::forge();
@@ -356,6 +421,7 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
             'parish_id'      => ['type' => 'INTEGER'],
             'linked_user_id' => ['type' => 'INTEGER', 'null' => true],
             'is_primary'     => ['type' => 'INTEGER', 'default' => 0],
+            'end_date'       => ['type' => 'DATE', 'null' => true],
             'updated_at'     => ['type' => 'DATETIME', 'null' => true],
             'deleted_at'     => ['type' => 'DATETIME', 'null' => true],
         ]);

@@ -792,9 +792,22 @@ class MemberParishAffiliationModel extends BaseTenantModel
         // Detaching removes the person from the parish register: the same
         // off-register state setMemberTag() uses when the member tag is
         // revoked (visitor + is_member=0 + end_date).
-        return $this->update((int) $existing['id'], MembershipStatusService::fieldsForStatus('visitor') + [
+        $updated = $this->update((int) $existing['id'], MembershipStatusService::fieldsForStatus('visitor') + [
             'end_date' => date('Y-m-d'),
         ]);
+
+        if (! $updated) {
+            return false;
+        }
+
+        // is_primary is intentionally excluded from $allowedFields, so clear it
+        // explicitly on the detached row (matching setHomeParish()).
+        $this->db->table($this->table)
+            ->where('id', (int) $existing['id'])
+            ->where('parish_id', $parishId)
+            ->update(['is_primary' => 0]);
+
+        return true;
     }
 
     public function setHomeParish(int $userId, int $parishId): bool
