@@ -351,17 +351,6 @@ class FollowupTemplates extends BaseController
             return redirect()->to('followup-workflow/templates')->with('error', lang('App.errorUnauthorized'));
         }
 
-        $parish   = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray();
-
-        $sampleVars = [
-            '{first_name}'  => 'Maria',
-            '{last_name}'   => 'García',
-            '{parish_name}' => $parish['name'] ?? 'Grace Parish',
-            '{visit_date}'  => date('F j, Y'),
-            '{clergy_name}' => 'Clergy Juan',
-            '{phone}'       => '(555) 000-0000',
-        ];
-
         // Decode stored variables JSON to show available tags in the UI
         $definedVars = [];
         if (!empty($template['variables'])) {
@@ -371,18 +360,14 @@ class FollowupTemplates extends BaseController
             }
         }
 
-        $preview = [
-            'subject'   => $this->applyTemplateVars((string) ($template['subject'] ?? ''), $sampleVars),
-            'body_text' => $this->applyTemplateVars((string) ($template['body_text'] ?? ''), $sampleVars),
-            'body_html' => $this->applyTemplateVars((string) ($template['body_html'] ?? ''), $sampleVars),
-        ];
+        $sample = $this->buildSamplePreview($template, $parishId);
 
         return view('Clergy\Views\FollowupWorkflow/preview_template', array_merge(
             $this->getCommonViewData(lang('Visitors.pageTitlePreviewTemplate')),
             [
                 'template'    => $template,
-                'preview'     => $preview,
-                'sampleVars'  => $sampleVars,
+                'preview'     => $sample['preview'],
+                'sampleVars'  => $sample['sampleVars'],
                 'definedVars' => $definedVars,
             ]
         ));
@@ -466,8 +451,13 @@ class FollowupTemplates extends BaseController
             return $this->response->setStatusCode(403)->setBody('Forbidden.');
         }
 
-        $visitorId = (int) ($this->request->getGet('visitor_id') ?? 0);
-        $parsed    = $this->buildParsedPreview($template, $parishId, $visitorId);
+        $mode = trim((string) ($this->request->getGet('mode') ?? ''));
+        if ($mode === 'sample') {
+            $parsed = $this->buildSamplePreview($template, $parishId)['preview'];
+        } else {
+            $visitorId = (int) ($this->request->getGet('visitor_id') ?? 0);
+            $parsed    = $this->buildParsedPreview($template, $parishId, $visitorId);
+        }
 
         // Strip CSP nonce placeholders so CI4's autoNonce cannot inject nonces
         // into the isolated preview policy.
@@ -531,6 +521,38 @@ class FollowupTemplates extends BaseController
             ->setHeader('Cache-Control', 'no-store')
             ->setContentType('text/html', 'utf-8')
             ->setBody($htmlDoc);
+    }
+
+    /**
+     * Build the static sample-mode preview shared by preview_template() and
+     * previewHtml()?mode=sample so the HTML source tab and rendered iframe match.
+     *
+     * @param array<string, mixed> $template
+     * @return array{sampleVars: array<string, string>, preview: array{subject: string, body_text: string, body_html: string}}
+     */
+    private function buildSamplePreview(array $template, int $parishId): array
+    {
+        $parish = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray();
+
+        $sampleVars = [
+            '{first_name}'  => 'Maria',
+            '{last_name}'   => 'García',
+            '{parish_name}' => (string) ($parish['name'] ?? 'Grace Parish'),
+            '{visit_date}'  => date('F j, Y'),
+            '{clergy_name}' => 'Clergy Juan',
+            '{phone}'       => '(555) 000-0000',
+        ];
+
+        $htmlSampleVars = array_map(static fn ($v) => esc((string) $v, 'html'), $sampleVars);
+
+        return [
+            'sampleVars' => $sampleVars,
+            'preview'    => [
+                'subject'   => $this->applyTemplateVars((string) ($template['subject'] ?? ''), $sampleVars),
+                'body_text' => $this->applyTemplateVars((string) ($template['body_text'] ?? ''), $sampleVars),
+                'body_html' => $this->applyTemplateVars((string) ($template['body_html'] ?? ''), $htmlSampleVars),
+            ],
+        ];
     }
 
     /**

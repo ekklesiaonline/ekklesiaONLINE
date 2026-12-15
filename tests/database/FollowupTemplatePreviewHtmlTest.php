@@ -35,6 +35,7 @@ final class FollowupTemplatePreviewHtmlTest extends CIUnitTestCase
         session()->remove('default_parish_id');
 
         $this->withRoutes([
+            ['GET', 'followup-workflow/templates/preview/(:num)', '\\Clergy\\Controllers\\FollowupTemplates::preview_template/$1', ['filter' => 'permission:followup.view']],
             ['GET', 'followup-workflow/templates/preview-html/(:num)', '\\Clergy\\Controllers\\FollowupTemplates::previewHtml/$1', ['filter' => 'permission:followup.view']],
             ['POST', 'followup-workflow/templates/preview-parsed', '\\Clergy\\Controllers\\FollowupTemplates::previewParsed', ['filter' => 'permission:followup.view']],
         ]);
@@ -125,6 +126,49 @@ final class FollowupTemplatePreviewHtmlTest extends CIUnitTestCase
             'followup-workflow/templates/preview-html/' . $templateId . '?visitor_id=' . $visitorId,
             (string) ($json['preview_html_url'] ?? '')
         );
+    }
+
+    public function testFullPagePreviewAndSampleIframeShareIdenticalSampleValues(): void
+    {
+        $provinceId = $this->insertProvince('Sample Province');
+        $dioceseId  = $this->insertDiocese($provinceId, 'Sample Diocese');
+        $parishId   = $this->insertParish($dioceseId, "St. Mark's & Grace");
+
+        $staffId = $this->insertUser('sample.preview.staff');
+        $this->insertProfile($staffId, $parishId, $dioceseId);
+        $this->insertAffiliation($staffId, $parishId, 'member', 1);
+        $this->injectAuth($staffId, ['followup.view']);
+
+        $templateId = $this->insertTemplate(
+            $parishId,
+            'Welcome to {parish_name}',
+            '<p style="color: navy;">Visited {visit_date} at {parish_name} — {clergy_name}</p>'
+        );
+
+        $expectedDate = date('F j, Y');
+
+        // Full-page preview HTML source tab and iframe src must align on sample mode.
+        $pageResp = $this->get('followup-workflow/templates/preview/' . $templateId);
+        $pageResp->assertOK();
+        $pageBody = (string) $pageResp->getBody();
+        $this->assertStringContainsString('followup-workflow/templates/preview-html/' . $templateId . '?mode=sample', $pageBody);
+        $this->assertStringContainsString($expectedDate, $pageBody);
+        $this->assertStringContainsString('Clergy Juan', $pageBody);
+
+        // Sandboxed iframe in sample mode renders the exact same sample date, clergy, and escaped parish name.
+        $sampleHtmlResp = $this->get('followup-workflow/templates/preview-html/' . $templateId . '?mode=sample');
+        $sampleHtmlResp->assertOK();
+        $sampleHtmlBody = (string) $sampleHtmlResp->getBody();
+        $this->assertStringContainsString($expectedDate, $sampleHtmlBody);
+        $this->assertStringContainsString('Clergy Juan', $sampleHtmlBody);
+        $this->assertStringContainsString("St. Mark's &amp; Grace", $sampleHtmlBody);
+        $this->assertStringNotContainsString("St. Mark's & Grace", $sampleHtmlBody);
+        $this->assertStringContainsString('<p style="color: navy;">', $sampleHtmlBody);
+
+        // Live preview mode without mode=sample remains distinct (uses ISO fallback date).
+        $liveHtmlResp = $this->get('followup-workflow/templates/preview-html/' . $templateId);
+        $liveHtmlResp->assertOK();
+        $this->assertStringContainsString(date('Y-m-d'), (string) $liveHtmlResp->getBody());
     }
 
     private function insertProvince(string $name): int

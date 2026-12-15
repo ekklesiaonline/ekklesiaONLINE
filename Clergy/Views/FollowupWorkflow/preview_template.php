@@ -111,7 +111,7 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
                     <!-- Rendered view in sandboxed iframe -->
                     <iframe id="htmlPreviewFrame"
                         sandbox=""
-                        src="<?= esc(base_url('followup-workflow/templates/preview-html/' . (int) $template['id']), 'attr') ?>"
+                        src="<?= esc(base_url('followup-workflow/templates/preview-html/' . (int) $template['id']) . '?mode=sample', 'attr') ?>"
                         class="w-100 border-0 rounded-bottom ui-min-h-260px"
                         title="<?= esc(lang('Visitors.tplHtmlPreviewLabel')) ?>"></iframe>
                     <!-- Raw source -->
