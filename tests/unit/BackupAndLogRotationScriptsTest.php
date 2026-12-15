@@ -126,19 +126,12 @@ final class BackupAndLogRotationScriptsTest extends CIUnitTestCase
 #!/usr/bin/env bash
 set -e
 src=""
-dst=""
 for arg in "\$@"; do
   case "\$arg" in
-    -*) ;;
-    *)
-      if [ -z "\$src" ]; then
-        src="\$arg"
-      else
-        dst="\$arg"
-      fi
-      ;;
+    *:*) src="\$arg" ;;
   esac
 done
+dst="\${@: -1}"
 case "\$src" in
   *:*/writable/backups/)
     cp -p "{$remoteDir}/writable/backups/"*.sql.gz "\$dst"
@@ -186,6 +179,79 @@ BASH;
             @rmdir($destDir);
             @unlink($oldRemoteEnv);
             @unlink($dbDump);
+            @rmdir($remoteDir . '/writable/backups');
+            @rmdir($remoteDir . '/writable/uploads');
+            @rmdir($remoteDir . '/writable');
+            @rmdir($remoteDir);
+        }
+    }
+
+    public function testOffhostBackupPullFailsWhenRemoteBackupDirectoryHasNoSqlGzArchives(): void
+    {
+        $tmpRoot   = rtrim(sys_get_temp_dir(), '/');
+        $remoteDir = $tmpRoot . '/ekk-remote-empty-' . bin2hex(random_bytes(4));
+        $destDir   = $tmpRoot . '/ekk-offhost-empty-' . bin2hex(random_bytes(4));
+        $binDir    = WRITEPATH . 'cache/offhost-empty-bin-' . bin2hex(random_bytes(4));
+
+        mkdir($remoteDir . '/writable/backups', 0775, true);
+        mkdir($remoteDir . '/writable/uploads', 0775, true);
+        mkdir($binDir, 0775, true);
+
+        $remoteEnv = $remoteDir . '/.env';
+        file_put_contents($remoteEnv, "CI_ENVIRONMENT = production\n");
+
+        $rsyncStub = <<<BASH
+#!/usr/bin/env bash
+set -e
+src=""
+for arg in "\$@"; do
+  case "\$arg" in
+    *:*) src="\$arg" ;;
+  esac
+done
+dst="\${@: -1}"
+case "\$src" in
+  *:*/writable/backups/)
+    # Remote backup dir exists but has zero *.sql.gz files
+    mkdir -p "\$dst"
+    ;;
+  *:*/.env)
+    cp -p "{$remoteEnv}" "\$dst"
+    ;;
+  *:*/writable/uploads/)
+    mkdir -p "\$dst"
+    ;;
+esac
+BASH;
+        file_put_contents($binDir . '/ssh', "#!/usr/bin/env bash\nexit 0\n");
+        file_put_contents($binDir . '/rsync', $rsyncStub);
+        chmod($binDir . '/ssh', 0755);
+        chmod($binDir . '/rsync', 0755);
+
+        try {
+            $out = [];
+            $rc  = 0;
+            $cmd = sprintf(
+                'TZ=UTC PATH=%s HOSTGATOR_SSH=user@example OFFHOST_BACKUP_DIR=%s bash %s 2>&1',
+                escapeshellarg($binDir . PATH_SEPARATOR . getenv('PATH')),
+                escapeshellarg($destDir),
+                escapeshellarg(ROOTPATH . 'build/offhost_backup_pull.sh')
+            );
+            exec($cmd, $out, $rc);
+            $this->assertNotSame(0, $rc, implode("\n", $out));
+            $this->assertStringContainsString('No database backup archives (*.sql.gz) found', implode("\n", $out));
+        } finally {
+            @unlink($binDir . '/ssh');
+            @unlink($binDir . '/rsync');
+            @rmdir($binDir);
+            foreach (glob($destDir . '/env/.env.*') ?: [] as $f) {
+                @unlink($f);
+            }
+            @rmdir($destDir . '/db');
+            @rmdir($destDir . '/env');
+            @rmdir($destDir . '/uploads');
+            @rmdir($destDir);
+            @unlink($remoteEnv);
             @rmdir($remoteDir . '/writable/backups');
             @rmdir($remoteDir . '/writable/uploads');
             @rmdir($remoteDir . '/writable');

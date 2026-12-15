@@ -87,18 +87,22 @@ touch "$ENV_SNAP" 2>/dev/null || true
 find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' -exec chmod 600 {} +
 
 LATEST_GZ="$(ls -t "$DEST_DIR/db/"*.sql.gz 2>/dev/null | head -n 1 || true)"
-if [ -n "$LATEST_GZ" ]; then
-    gzip -t "$LATEST_GZ"
-    echo "Verified gzip integrity: $LATEST_GZ"
+if [ -z "$LATEST_GZ" ]; then
+    die 'No database backup archives (*.sql.gz) found in off-host directory after transfer; verify build/backup_database.sh has produced at least one dump on the host.'
 fi
+
+gzip -t "$LATEST_GZ"
+[ "$(gzip -dc "$LATEST_GZ" | head -c 1 | wc -c)" -gt 0 ] || die "Latest database backup archive is empty: $LATEST_GZ"
+echo "Verified gzip integrity: $LATEST_GZ"
+
+find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' ! -path "$LATEST_GZ" -mtime +"$RETENTION_DAYS" -delete
+[ -f "$LATEST_GZ" ] || die 'No verified database backup archive remains after retention pruning.'
 
 if command -v shasum >/dev/null 2>&1; then
-    (cd "$DEST_DIR/db" && shasum -a 256 *.sql.gz > SHA256SUMS 2>/dev/null || true)
+    (cd "$DEST_DIR/db" && shasum -a 256 *.sql.gz > SHA256SUMS)
 elif command -v sha256sum >/dev/null 2>&1; then
-    (cd "$DEST_DIR/db" && sha256sum *.sql.gz > SHA256SUMS 2>/dev/null || true)
+    (cd "$DEST_DIR/db" && sha256sum *.sql.gz > SHA256SUMS)
 fi
-
-find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
 
 cutoff_date="$(date -v-"${RETENTION_DAYS}"d +%Y%m%d 2>/dev/null || date -d "-${RETENTION_DAYS} days" +%Y%m%d)"
 shopt -s nullglob
