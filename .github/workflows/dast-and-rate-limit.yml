@@ -1,0 +1,199 @@
+name: DAST & Rate-Limit Validation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 0'
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/Config/Filters.php'
+      - 'app/Config/ContentSecurityPolicy.php'
+      - 'app/Config/App.php'
+      - 'app/Filters/**'
+      - 'public/.htaccess'
+      - 'build/ci_dast_router.php'
+      - 'build/stress_rate_limit_test.sh'
+      - 'app/Database/Seeds/CiDastFixtureSeeder.php'
+      - '.zap/**'
+      - '.github/workflows/dast-and-rate-limit.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/Config/Filters.php'
+      - 'app/Config/ContentSecurityPolicy.php'
+      - 'app/Config/App.php'
+      - 'app/Filters/**'
+      - 'public/.htaccess'
+      - 'build/ci_dast_router.php'
+      - 'build/stress_rate_limit_test.sh'
+      - 'app/Database/Seeds/CiDastFixtureSeeder.php'
+      - '.zap/**'
+      - '.github/workflows/dast-and-rate-limit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dast-and-rate-limit:
+    name: OWASP ZAP Baseline & Rate-Limit Stress (PHP 8.5)
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: ekklesia_dast
+          MYSQL_USER: ekklesia_dast
+          MYSQL_PASSWORD: ekklesia_dast
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, mysqli, curl, gd
+          coverage: none
+          tools: composer:2.10
+          ini-values: memory_limit=512M, expose_php=Off
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Configure ephemeral CI .env
+        run: |
+          mkdir -p writable/cache writable/logs writable/session writable/uploads build/logs
+          grep -v -E "CHANGE_ME|^CI_ENVIRONMENT|^app\.(baseURL|indexPage|forceGlobalSecureRequests|CSPEnabled)|^database\.default\.|^encryption\.|^security\.(disableDeviceVerificationForTesting|login_2fa_scope|loginRateLimit|apiRateLimit)" .env.example > .env
+          {
+            echo "CI_ENVIRONMENT = development"
+            echo "app.baseURL = 'http://127.0.0.1:8080/'"
+            echo "app.indexPage ="
+            echo "app.forceGlobalSecureRequests = false"
+            echo "app.CSPEnabled = true"
+            echo "database.default.hostname = '127.0.0.1'"
+            echo "database.default.database = 'ekklesia_dast'"
+            echo "database.default.username = 'ekklesia_dast'"
+            echo "database.default.password = 'ekklesia_dast'"
+            echo "database.default.DBDriver = 'MySQLi'"
+            echo "database.default.DBPrefix ="
+            echo "database.default.port = 3306"
+            echo "database.default.charset = utf8mb4"
+            echo "database.default.DBCollat = utf8mb4_general_ci"
+            echo "encryption.key = 'hex2bin:$(openssl rand -hex 32)'"
+            echo "encryption.blindIndexKey = 'hex2bin:$(openssl rand -hex 32)'"
+            echo "security.disableDeviceVerificationForTesting = 1"
+            echo "security.login_2fa_scope = off"
+            echo "security.loginRateLimitPerWindow = 10"
+            echo "security.loginRateLimitWindowSeconds = 60"
+            echo "security.apiRateLimitPerWindow = 60"
+            echo "security.apiRateLimitWindowSeconds = 60"
+            echo "security.apiRateLimitAnonPerWindow = 20"
+          } >> .env
+          test "$(grep -c '^app\.CSPEnabled = true$' .env)" -eq 1
+          test "$(grep -c '^security\.disableDeviceVerificationForTesting = 1$' .env)" -eq 1
+          test "$(grep -c '^security\.login_2fa_scope = off$' .env)" -eq 1
+
+      - name: Migrate and seed DAST database
+        run: |
+          php spark migrate --all 2>&1 | tee build/logs/dast-migrate.txt
+          grep -q "Migrations complete." build/logs/dast-migrate.txt
+          ! grep -q "Exception" build/logs/dast-migrate.txt
+
+          php spark db:seed DatabaseSeeder 2>&1 | tee build/logs/dast-seed.txt
+          ! grep -q "Exception" build/logs/dast-seed.txt
+
+          DAST_LOGIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::$DAST_LOGIN_PASSWORD"
+          echo "DAST_LOGIN_PASSWORD=$DAST_LOGIN_PASSWORD" >> "$GITHUB_ENV"
+
+          SEED_OUT="$(CI=true DAST_LOGIN_EMAIL=dast.provinceadmin@example.org DAST_LOGIN_PASSWORD="$DAST_LOGIN_PASSWORD" php spark db:seed CiDastFixtureSeeder)"
+          printf '%s\n' "$SEED_OUT"
+          DAST_DIOCESE_ID="$(printf '%s\n' "$SEED_OUT" | sed -n 's/^DAST_DIOCESE_ID=//p')"
+          test -n "$DAST_DIOCESE_ID"
+          echo "DAST_DIOCESE_ID=$DAST_DIOCESE_ID" >> "$GITHUB_ENV"
+
+      - name: Start ephemeral application server
+        run: |
+          PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off -S 127.0.0.1:8080 -t public build/ci_dast_router.php > build/logs/dast-server.log 2>&1 &
+          echo $! > build/logs/dast-server.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "Server healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat build/logs/dast-server.log
+          exit 1
+
+      - name: Run rate-limit stress validation
+        run: |
+          chmod +x build/stress_rate_limit_test.sh
+          BASE_URL=http://127.0.0.1:8080 \
+          LOGIN_EMAIL=dast.provinceadmin@example.org \
+          LOGIN_PASSWORD="$DAST_LOGIN_PASSWORD" \
+          DIOCESE_ID="$DAST_DIOCESE_ID" \
+          REQUESTS=25 \
+          LOGIN_REQUESTS=12 \
+          ANON_REQUESTS=20 \
+          sh build/stress_rate_limit_test.sh | tee build/logs/rate-limit-report.txt
+          grep -q "ASSERTION_OK" build/logs/rate-limit-report.txt
+
+      - name: Restart server in production mode for ZAP scan
+        run: |
+          if [ -f build/logs/dast-server.pid ]; then
+            kill "$(cat build/logs/dast-server.pid)" || true
+          fi
+          sed -i 's/^CI_ENVIRONMENT = development$/CI_ENVIRONMENT = production/' .env
+          sed -i 's/^security\.disableDeviceVerificationForTesting = 1$/security.disableDeviceVerificationForTesting = 0/' .env
+          sed -i 's/^security\.login_2fa_scope = off$/security.login_2fa_scope = admins/' .env
+          echo "cookie.secure = false" >> .env
+          php spark cache:clear
+          PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off -S 127.0.0.1:8080 -t public build/ci_dast_router.php > build/logs/dast-zap-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "Production-mode ZAP target healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat build/logs/dast-zap-server.log
+          exit 1
+
+      - name: OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: 'http://127.0.0.1:8080'
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a -I'
+          allow_issue_writing: false
+          fail_action: true
+
+      - name: Upload DAST and rate-limit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dast-and-rate-limit-reports
+          path: |
+            build/logs/rate-limit-report.txt
+            build/logs/dast-server.log
+            build/logs/dast-zap-server.log
+            report_html.html
+            report_md.md
+            report_json.json
+          if-no-files-found: ignore

@@ -1,0 +1,28 @@
+# OWASP ZAP Baseline Policy for ekklesiaONLINE (ephemeral CI HTTP 127.0.0.1:8080)
+# Format: <rule_id><TAB><FAIL|WARN|IGNORE><TAB><notes>
+
+# --- FAIL: Security headers, cookie flags, error/hash disclosure ---
+10038	FAIL	Content Security Policy (CSP) Header Not Set
+10021	FAIL	X-Content-Type-Options Header Missing
+10020	FAIL	Anti-clickjacking Header (X-Frame-Options)
+10010	FAIL	Cookie No HttpOnly Flag
+10054	FAIL	Cookie without SameSite Attribute
+10023	FAIL	Information Disclosure - Debug Error Messages
+90022	FAIL	Application Error Disclosure
+10097	FAIL	Hash Disclosure
+
+# --- WARN: Documented transitional concessions & CI built-in server ---
+10055	WARN	CSP (style-src-attr unsafe-inline documented in SECURITY.md; script-src-attr is none)
+10036	WARN	Server Leaks Version Information via Server Header (PHP CLI server in CI)
+10037	WARN	Server Leaks Information via X-Powered-By Header
+10017	WARN	Cross-Domain JavaScript Source File Inclusion (allowlisted CDNs)
+90003	WARN	Subresource Integrity (SRI) Attribute Missing
+10202	WARN	Absence of Anti-CSRF Tokens (GET search/filter forms)
+10027	WARN	Information Disclosure - Suspicious Comments
+
+# --- IGNORE: Plain-HTTP CI runner false positives (enforced in prod via HTTPS + AppSecureHeaders) ---
+10035	IGNORE	Strict-Transport-Security Header Not Set (requires HTTPS; enforced in prod)
+10011	IGNORE	Cookie Without Secure Flag (requires HTTPS; enforced in prod under CI_ENVIRONMENT=production)
+10049	IGNORE	Storable and Cacheable Content (static assets on local HTTP runner)
+10096	IGNORE	Timestamp Disclosure - Unix
+10109	IGNORE	Modern Web Application
