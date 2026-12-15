@@ -88,6 +88,14 @@
                     $clergyParishId = 0;
                 }
             }
+            if ($clergyParishId <= 0) {
+                try {
+                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId((int) auth()->id());
+                    $clergyParishId = (int) ($appointedParishId ?? 0);
+                } catch (\Throwable $e) {
+                    $clergyParishId = 0;
+                }
+            }
             $dashboardHref = $clergyParishId > 0 ? 'parish/worship' : 'clergy/dashboard';
             $dashboardActive = (uri_string() == 'parish/worship' || uri_string() == 'clergy/dashboard');
         } elseif ($isWorshipCoordSidebar) {
@@ -100,11 +108,14 @@
             $dashboardHref = 'parish/volunteers';
             $dashboardActive = (uri_string() == 'parish/volunteers');
         }
+        $dashboardLabel = $dashboardHref === 'parish/worship'
+            ? lang('Dashboard.parishWorshipDashboard')
+            : lang('App.navDashboard');
         ?>
         <ul class="nav flex-column">
             <li class="nav-item">
                 <a class="nav-link <?= $dashboardActive ? 'active' : '' ?>" href="<?= base_url($dashboardHref) ?>">
-                    <i class="bi bi-speedometer2" aria-hidden="true"></i> <?= lang('App.navDashboard') ?>
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i> <?= esc($dashboardLabel) ?>
                 </a>
             </li>
 

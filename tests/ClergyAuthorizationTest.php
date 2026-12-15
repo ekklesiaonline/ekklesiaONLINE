@@ -7,8 +7,11 @@ namespace Tests;
 use App\Services\ClergyAuthorizationService;
 use App\Services\ClergyReviewService;
 use App\Services\DeaneryService;
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use Config\Services;
 
 final class ClergyAuthorizationTest extends CIUnitTestCase
 {
@@ -19,6 +22,13 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
 
     /** @var array<string, list<int>> */
     private array $created = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        helper('auth');
+        Services::reset(true);
+    }
 
     protected function tearDown(): void
     {
@@ -35,6 +45,7 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
             }
         }
         $this->created = [];
+        Services::reset(true);
         parent::tearDown();
     }
 
@@ -219,6 +230,84 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
         self::assertSame(0, $review->activePositiveStandingCount($personB, $dioceseA));
     }
 
+    public function testSidebarUsesAppointedParishForClergyWithoutAffiliationOrProfileParish(): void
+    {
+        [$dioceseA, , $parishA] = $this->places();
+        [$user, $person] = $this->personUser();
+        $this->order($person, 'priest');
+        $this->standing($person, $dioceseA);
+        $position = $this->position($user, $person, 'parish', $parishA, 'rector');
+        $this->grant($user, $position, 'pastoral.parish.view', 'parish', $parishA);
+
+        self::assertSame(0, $this->db->table('parish_affiliation')->where('linked_user_id', $user)->countAllResults());
+        $profile = $this->db->table('profile')->where('user_id', $user)->get()->getRowArray();
+        self::assertSame(0, (int) ($profile['parish_id'] ?? 0));
+
+        $fakeUser = new class($user) extends User {
+            public function __construct(private int $userId)
+            {
+                parent::__construct([
+                    'id' => $userId,
+                    'username' => 'clergy.sidebar.integration',
+                    'email' => 'clergy.sidebar@example.invalid',
+                ]);
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                return in_array('clergy', $groups, true);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                foreach ($permissions as $permission) {
+                    if ($permission !== 'pastoral.parish.view') {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $user) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $userId)
+            {
+                parent::__construct($config);
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): ?int
+            {
+                return $this->userId;
+            }
+
+            public function user(): ?User
+            {
+                return $this->fakeUser;
+            }
+        };
+        Services::injectMock('auth', $auth);
+
+        $html = (string) view('partials/sidebar');
+        $worshipHref = base_url('parish/worship');
+
+        self::assertSame(1, substr_count($html, 'href="' . $worshipHref . '"'));
+        self::assertStringContainsString(
+            '<i class="bi bi-speedometer2" aria-hidden="true"></i> ' . lang('Dashboard.parishWorshipDashboard'),
+            $html
+        );
+    }
+
     private function service(): ClergyAuthorizationService
     {
         // Coarse Shield permission is mocked true to prove the independent scope gate.
@@ -269,7 +358,7 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
         return $this->row('leadership_position', [
             'user_id' => $user, 'person_id' => $person, 'scope_type' => $scope,
             $scope . '_id' => $id, 'role_code' => $role, 'title' => $role,
-            'active' => 1, 'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'role_category' => 'clergy', 'active' => 1, 'started_at' => date('Y-m-d', strtotime('-1 month')),
             'approved_by_user_id' => 77, 'approved_at' => date('Y-m-d H:i:s'),
             'approval_evidence_reference' => 'diocesan-appointment-register',
         ]);
