@@ -713,9 +713,10 @@ Do **not** install `build/cron_sync_church_people.sh` (dead — command removed)
 
 **Log rotation on shared hosting:** High-frequency cron logs (`events_publish_cron.log`,
 `sms_process_cron.log`, `clergy_reconcile_grants_cron.log`) append continuously
-and are not rotated by CI4. Periodically trim or rotate `writable/logs/*_cron.log`
-(e.g., via a monthly cron or logrotate-equivalent truncation keeping the tail) so
-disk quota is never exhausted.
+and are not rotated by CI4. `build/rotate_cron_logs.sh` trims `*_cron.log` and
+`backup-cron.log` to the last 2,000 lines (copy-truncate, safe for open cron
+redirects) and prunes dated `log-*.log` / `monitoring-*.log` files older than
+90 days. Schedule it monthly in cPanel Cron Jobs (`0 4 1 * *`).
 
 ---
 
@@ -810,10 +811,10 @@ on the database (`LOCK TABLES` is required by `mysqldump`'s default `--add-locks
 `CREATE ROUTINE`/`ALTER ROUTINE` cover `--routines`).
 
 **Off-host backup replication:** `build/backup_database.sh` writes to
-`~/ekklesia/writable/backups/` on the same HostGator disk. Before go-live,
-confirm either automated off-host pull of `writable/backups/*.sql.gz` over SSH/SFTP
-or HostGator cPanel/JetBackup off-server retention covering both MySQL and
-`~/ekklesia/.env` + `writable/uploads/`.
+`~/ekklesia/writable/backups/` on the same HostGator disk. Use
+`build/offhost_backup_pull.sh` (scheduled via macOS `launchd` or an off-host
+cron) to pull `writable/backups/*.sql.gz`, `.env` (mode `600`), and
+`writable/uploads/` over SSH/rsync and verify `gzip -t` + SHA-256 checksums.
 
 ---
 

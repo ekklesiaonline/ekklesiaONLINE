@@ -1,0 +1,98 @@
+<?php
+
+namespace Tests\Unit;
+
+use CodeIgniter\Test\CIUnitTestCase;
+
+/**
+ * Verifies build/rotate_cron_logs.sh and build/offhost_backup_pull.sh safety
+ * guards, dry-run behavior, and log trimming invariants.
+ */
+final class BackupAndLogRotationScriptsTest extends CIUnitTestCase
+{
+    public function testRotateCronLogsDryRunAndTrim(): void
+    {
+        $logDir = WRITEPATH . 'cache/rotate-test-' . bin2hex(random_bytes(4));
+        mkdir($logDir, 0775, true);
+
+        $bigLog   = $logDir . '/sms_process_cron.log';
+        $smallLog = $logDir . '/volunteers_remind_cron.log';
+
+        try {
+            $lines = [];
+            for ($i = 1; $i <= 2500; $i++) {
+                $lines[] = 'line-' . $i;
+            }
+            file_put_contents($bigLog, implode("\n", $lines) . "\n");
+            file_put_contents($smallLog, "small-1\nsmall-2\n");
+
+            $dryOut = [];
+            $dryRc  = 0;
+            exec(sprintf('LOG_DIR=%s KEEP_LINES=2000 bash %s --dry-run 2>&1', escapeshellarg($logDir), escapeshellarg(ROOTPATH . 'build/rotate_cron_logs.sh')), $dryOut, $dryRc);
+            $this->assertSame(0, $dryRc, implode("\n", $dryOut));
+            $this->assertStringContainsString('DRY-RUN: would trim', implode("\n", $dryOut));
+            $this->assertCount(2500, file($bigLog, FILE_IGNORE_NEW_LINES));
+
+            $runOut = [];
+            $runRc  = 0;
+            exec(sprintf('LOG_DIR=%s KEEP_LINES=2000 bash %s 2>&1', escapeshellarg($logDir), escapeshellarg(ROOTPATH . 'build/rotate_cron_logs.sh')), $runOut, $runRc);
+            $this->assertSame(0, $runRc, implode("\n", $runOut));
+
+            $trimmed = file($bigLog, FILE_IGNORE_NEW_LINES);
+            $this->assertCount(2000, $trimmed);
+            $this->assertSame('line-501', $trimmed[0]);
+            $this->assertSame('line-2500', $trimmed[1999]);
+            $this->assertCount(2, file($smallLog, FILE_IGNORE_NEW_LINES));
+        } finally {
+            @unlink($bigLog);
+            @unlink($smallLog);
+            @rmdir($logDir);
+        }
+    }
+
+    public function testOffhostBackupPullRejectsRepoOrTmpDestination(): void
+    {
+        $script = ROOTPATH . 'build/offhost_backup_pull.sh';
+
+        foreach ([ROOTPATH . 'writable/backups', '/tmp/ekk-test-bad'] as $badDest) {
+            $out = [];
+            $rc  = 0;
+            exec(sprintf('HOSTGATOR_SSH=user@example OFFHOST_BACKUP_DIR=%s bash %s --dry-run 2>&1', escapeshellarg($badDest), escapeshellarg($script)), $out, $rc);
+            $this->assertNotSame(0, $rc, 'Expected non-zero exit for ' . $badDest);
+        }
+    }
+
+    public function testOffhostBackupPullDryRunWithStubbedTools(): void
+    {
+        $base     = rtrim(sys_get_temp_dir(), '/') . '/ekk-offhost-test-' . bin2hex(random_bytes(4));
+        $binDir   = WRITEPATH . 'cache/offhost-bin-' . bin2hex(random_bytes(4));
+        mkdir($binDir, 0775, true);
+
+        file_put_contents($binDir . '/ssh', "#!/usr/bin/env bash\nexit 0\n");
+        file_put_contents($binDir . '/rsync', "#!/usr/bin/env bash\nprintf 'rsync %s\\n' \"\$*\"\n");
+        chmod($binDir . '/ssh', 0755);
+        chmod($binDir . '/rsync', 0755);
+
+        try {
+            $out = [];
+            $rc  = 0;
+            $cmd = sprintf(
+                'PATH=%s HOSTGATOR_SSH=user@example OFFHOST_BACKUP_DIR=%s bash %s --dry-run 2>&1',
+                escapeshellarg($binDir . PATH_SEPARATOR . getenv('PATH')),
+                escapeshellarg($base),
+                escapeshellarg(ROOTPATH . 'build/offhost_backup_pull.sh')
+            );
+            exec($cmd, $out, $rc);
+            $this->assertSame(0, $rc, implode("\n", $out));
+            $this->assertStringContainsString('Dry run complete; no off-host files were modified.', implode("\n", $out));
+        } finally {
+            @unlink($binDir . '/ssh');
+            @unlink($binDir . '/rsync');
+            @rmdir($binDir);
+            @rmdir($base . '/db');
+            @rmdir($base . '/env');
+            @rmdir($base . '/uploads');
+            @rmdir($base);
+        }
+    }
+}

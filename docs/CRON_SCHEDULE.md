@@ -49,6 +49,7 @@ after sign-off; verify the first run of each job in its log.
 */30 * * * * cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark sms:process >> writable/logs/sms_process_cron.log 2>&1
 15 * * * *   PHP_BIN=/opt/cpanel/ea-php85/root/usr/bin/php bash /path/to/ekklesiaONLINE/build/clergy_reconcile_grants_cron.sh
 15 6 * * *   cd /path/to/ekklesiaONLINE && /opt/cpanel/ea-php85/root/usr/bin/php spark encryption:audit --email >> writable/logs/encryption_audit_cron.log 2>&1
+0 4 1 * *    bash /path/to/ekklesiaONLINE/build/rotate_cron_logs.sh >> /path/to/ekklesiaONLINE/writable/logs/log_rotation_cron.log 2>&1
 ```
 
 ## Job matrix
