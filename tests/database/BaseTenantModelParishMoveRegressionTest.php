@@ -304,6 +304,43 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
         $this->assertStringNotContainsString('Household A', (string) $soleResp->getBody());
     }
 
+    public function testDetachedParishAdminDoesNotInheritAccessViaSecondaryVisitorLink(): void
+    {
+        $provinceId = $this->insertProvince('Visitor Link Province');
+        $dioceseId  = $this->insertDiocese($provinceId, 'Visitor Link Diocese');
+        $parishA    = $this->insertParish($dioceseId, 'Former Admin Parish A');
+        $parishB    = $this->insertParish($dioceseId, 'Secondary Visitor Parish B');
+
+        $staffId = $this->insertUser('visitor.link.admin');
+        $this->insertProfile($staffId, $parishA, $dioceseId, 'Visitor', 'Admin');
+        $profileRow = $this->db->table('profile')->where('user_id', $staffId)->get()->getRowArray();
+        $profileId  = (int) ($profileRow['id'] ?? 0);
+
+        $this->insertAffiliation($staffId, $parishA, 'member', 1, null);
+        $this->insertAffiliation($staffId, $parishB, 'visitor', 0, null);
+        $this->injectParishStaffAuth($staffId, ['family.view']);
+
+        $familyB = $this->insertFamily($parishB, 'Household B');
+
+        // Detach the admin from their primary parish A while the self-service
+        // secondary visitor affiliation in parish B remains active.
+        $service = new \App\Services\MemberAffiliationService($this->db);
+        $this->assertNull($service->detachFromParish($staffId, $parishA, $profileId, $provinceId, $dioceseId));
+
+        foreach ([
+            [],
+            ['selected_parish_id' => $parishA],
+            ['selected_parish_id' => $parishB],
+        ] as $sessionData) {
+            $resp = $this->withSession($sessionData)
+                ->get('families/view/' . $familyB);
+            $resp->assertRedirect();
+            $this->assertStringNotContainsString('Household B', (string) $resp->getBody());
+        }
+
+        $this->assertNull(model(\App\Models\FamilyModel::class)->getFamilyWithMembers($familyB));
+    }
+
     private function withCsrfHeaders(array $headers): array
     {
         $headers[csrf_header()] = csrf_hash();

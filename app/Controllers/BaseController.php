@@ -387,12 +387,20 @@ abstract class BaseController extends Controller
             $db = db_connect();
             $today = date('Y-m-d');
             $hasEndDate = false;
+            $hasIsMember = false;
+            $hasMembershipStatus = false;
 
             if ($userId > 0) {
                 try {
-                    $hasEndDate = $db->tableExists('parish_affiliation') && $db->fieldExists('end_date', 'parish_affiliation');
+                    if ($db->tableExists('parish_affiliation')) {
+                        $hasEndDate          = $db->fieldExists('end_date', 'parish_affiliation');
+                        $hasIsMember         = $db->fieldExists('is_member', 'parish_affiliation');
+                        $hasMembershipStatus = $db->fieldExists('membership_status', 'parish_affiliation');
+                    }
                 } catch (\Throwable $e) {
-                    $hasEndDate = false;
+                    $hasEndDate          = false;
+                    $hasIsMember         = false;
+                    $hasMembershipStatus = false;
                 }
 
                 try {
@@ -406,6 +414,20 @@ abstract class BaseController extends Controller
                             ->where('end_date IS NULL', null, false)
                             ->orWhere('end_date >', $today)
                             ->groupEnd();
+                    }
+
+                    if ($hasIsMember) {
+                        $builder->groupStart()
+                            ->where('is_primary', 1)
+                            ->orWhere('is_member', 1)
+                            ->groupEnd();
+                    } elseif ($hasMembershipStatus) {
+                        $builder->groupStart()
+                            ->where('is_primary', 1)
+                            ->orWhereIn('membership_status', ['member', 'inactive'])
+                            ->groupEnd();
+                    } else {
+                        $builder->where('is_primary', 1);
                     }
 
                     $affiliation = $builder

@@ -298,18 +298,20 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
             'parish_id' => $parishA,
         ]);
         $this->db->table('parish_affiliation')->insert([
-            'parish_id'      => $parishA,
-            'linked_user_id' => $userId,
-            'is_primary'     => 1,
-            'end_date'       => date('Y-m-d'),
-            'updated_at'     => date('Y-m-d H:i:s'),
+            'parish_id'         => $parishA,
+            'linked_user_id'    => $userId,
+            'membership_status' => 'visitor',
+            'is_primary'        => 1,
+            'end_date'          => date('Y-m-d'),
+            'updated_at'        => date('Y-m-d H:i:s'),
         ]);
         $this->db->table('parish_affiliation')->insert([
-            'parish_id'      => $parishB,
-            'linked_user_id' => $userId,
-            'is_primary'     => 0,
-            'end_date'       => null,
-            'updated_at'     => date('Y-m-d H:i:s'),
+            'parish_id'         => $parishB,
+            'linked_user_id'    => $userId,
+            'membership_status' => 'member',
+            'is_primary'        => 0,
+            'end_date'          => null,
+            'updated_at'        => date('Y-m-d H:i:s'),
         ]);
 
         $teamA = $this->insertTeam($parishA, 'Team Parish A');
@@ -349,6 +351,45 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
 
         $teamModel = new TeamModel();
         $this->assertNull($teamModel->find($teamA));
+        $this->assertSame([], $teamModel->findAll());
+    }
+
+    public function testDetachedPrimaryAffiliationDoesNotPromoteSelfServiceSecondaryVisitorLink(): void
+    {
+        $parishA = $this->insertParish('Detached Primary Parish A');
+        $parishB = $this->insertParish('Self-Service Visitor Parish B');
+        $userId  = $this->insertUser('visitor_link_user', 'visitor.link@example.org');
+
+        $this->db->table('profile')->insert([
+            'user_id'   => $userId,
+            'parish_id' => $parishA,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'         => $parishA,
+            'linked_user_id'    => $userId,
+            'membership_status' => 'visitor',
+            'is_primary'        => 1,
+            'end_date'          => date('Y-m-d'),
+            'updated_at'        => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'         => $parishB,
+            'linked_user_id'    => $userId,
+            'membership_status' => 'visitor',
+            'is_primary'        => 0,
+            'end_date'          => null,
+            'updated_at'        => date('Y-m-d H:i:s'),
+        ]);
+
+        $teamA = $this->insertTeam($parishA, 'Team Parish A');
+        $teamB = $this->insertTeam($parishB, 'Team Parish B');
+
+        $this->injectMockAuthUser($userId, 'parishadmin');
+        session()->set('selected_parish_id', $parishA);
+
+        $teamModel = new TeamModel();
+        $this->assertNull($teamModel->find($teamA));
+        $this->assertNull($teamModel->find($teamB));
         $this->assertSame([], $teamModel->findAll());
     }
 
@@ -417,13 +458,14 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
         $forge->createTable('profile', true);
 
         $forge->addField([
-            'id'             => ['type' => 'INTEGER', 'auto_increment' => true],
-            'parish_id'      => ['type' => 'INTEGER'],
-            'linked_user_id' => ['type' => 'INTEGER', 'null' => true],
-            'is_primary'     => ['type' => 'INTEGER', 'default' => 0],
-            'end_date'       => ['type' => 'DATE', 'null' => true],
-            'updated_at'     => ['type' => 'DATETIME', 'null' => true],
-            'deleted_at'     => ['type' => 'DATETIME', 'null' => true],
+            'id'                => ['type' => 'INTEGER', 'auto_increment' => true],
+            'parish_id'         => ['type' => 'INTEGER'],
+            'linked_user_id'    => ['type' => 'INTEGER', 'null' => true],
+            'membership_status' => ['type' => 'VARCHAR', 'constraint' => 30, 'default' => 'member'],
+            'is_primary'        => ['type' => 'INTEGER', 'default' => 0],
+            'end_date'          => ['type' => 'DATE', 'null' => true],
+            'updated_at'        => ['type' => 'DATETIME', 'null' => true],
+            'deleted_at'        => ['type' => 'DATETIME', 'null' => true],
         ]);
         $forge->addKey('id', true);
         $forge->createTable('parish_affiliation', true);
