@@ -82,6 +82,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 chmod 600 "$ENV_SNAP" 2>/dev/null || true
+# Stamp local capture time so rsync -a preserving an old remote mtime never ages out today's snapshot.
+touch "$ENV_SNAP" 2>/dev/null || true
 find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' -exec chmod 600 {} +
 
 LATEST_GZ="$(ls -t "$DEST_DIR/db/"*.sql.gz 2>/dev/null | head -n 1 || true)"
@@ -97,6 +99,17 @@ elif command -v sha256sum >/dev/null 2>&1; then
 fi
 
 find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
-find "$DEST_DIR/env" -maxdepth 1 -type f -name '.env.*' -mtime +"$RETENTION_DAYS" -delete
+
+cutoff_date="$(date -v-"${RETENTION_DAYS}"d +%Y%m%d 2>/dev/null || date -d "-${RETENTION_DAYS} days" +%Y%m%d)"
+shopt -s nullglob
+for env_file in "$DEST_DIR/env"/.env.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do
+    [ -f "$env_file" ] || continue
+    [ "$env_file" = "$ENV_SNAP" ] && continue
+    snap_date="${env_file##*.env.}"
+    if [ "$snap_date" -lt "$cutoff_date" ]; then
+        rm -f "$env_file"
+    fi
+done
+shopt -u nullglob
 
 echo "Off-host backup pull complete."

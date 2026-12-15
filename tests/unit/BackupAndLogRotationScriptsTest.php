@@ -95,4 +95,101 @@ final class BackupAndLogRotationScriptsTest extends CIUnitTestCase
             @rmdir($base);
         }
     }
+
+    public function testOffhostBackupPullRetainsFreshSnapshotOfOldEnvAndPrunesExpiredSnapshots(): void
+    {
+        $tmpRoot   = rtrim(sys_get_temp_dir(), '/');
+        $remoteDir = $tmpRoot . '/ekk-remote-fixture-' . bin2hex(random_bytes(4));
+        $destDir   = $tmpRoot . '/ekk-offhost-dest-' . bin2hex(random_bytes(4));
+        $binDir    = WRITEPATH . 'cache/offhost-ret-bin-' . bin2hex(random_bytes(4));
+
+        mkdir($remoteDir . '/writable/backups', 0775, true);
+        mkdir($remoteDir . '/writable/uploads', 0775, true);
+        mkdir($destDir . '/env', 0700, true);
+        mkdir($binDir, 0775, true);
+
+        $oldRemoteEnv = $remoteDir . '/.env';
+        file_put_contents($oldRemoteEnv, "CI_ENVIRONMENT = production\n");
+        touch($oldRemoteEnv, time() - 90 * 86400);
+
+        $dbDump = $remoteDir . '/writable/backups/test_20261214.sql.gz';
+        file_put_contents($dbDump, gzencode("-- dump\n"));
+
+        $todaySnap     = $destDir . '/env/.env.' . gmdate('Ymd');
+        $yesterdaySnap = $destDir . '/env/.env.' . gmdate('Ymd', strtotime('-1 day'));
+        $expiredSnap   = $destDir . '/env/.env.20200101';
+        file_put_contents($yesterdaySnap, "yesterday\n");
+        file_put_contents($expiredSnap, "expired\n");
+
+        // Stub rsync to preserve source mtime (cp -p) like `rsync -a` does on unchanged .env
+        $rsyncStub = <<<BASH
+#!/usr/bin/env bash
+set -e
+src=""
+dst=""
+for arg in "\$@"; do
+  case "\$arg" in
+    -*) ;;
+    *)
+      if [ -z "\$src" ]; then
+        src="\$arg"
+      else
+        dst="\$arg"
+      fi
+      ;;
+  esac
+done
+case "\$src" in
+  *:*/writable/backups/)
+    cp -p "{$remoteDir}/writable/backups/"*.sql.gz "\$dst"
+    ;;
+  *:*/.env)
+    cp -p "{$oldRemoteEnv}" "\$dst"
+    ;;
+  *:*/writable/uploads/)
+    mkdir -p "\$dst"
+    ;;
+esac
+BASH;
+        file_put_contents($binDir . '/ssh', "#!/usr/bin/env bash\nexit 0\n");
+        file_put_contents($binDir . '/rsync', $rsyncStub);
+        chmod($binDir . '/ssh', 0755);
+        chmod($binDir . '/rsync', 0755);
+
+        try {
+            $out = [];
+            $rc  = 0;
+            $cmd = sprintf(
+                'TZ=UTC PATH=%s HOSTGATOR_SSH=user@example OFFHOST_BACKUP_DIR=%s OFFHOST_RETENTION_DAYS=60 bash %s 2>&1',
+                escapeshellarg($binDir . PATH_SEPARATOR . getenv('PATH')),
+                escapeshellarg($destDir),
+                escapeshellarg(ROOTPATH . 'build/offhost_backup_pull.sh')
+            );
+            exec($cmd, $out, $rc);
+            $this->assertSame(0, $rc, implode("\n", $out));
+            $this->assertFileExists($todaySnap);
+            $this->assertFileExists($yesterdaySnap);
+            $this->assertFileDoesNotExist($expiredSnap);
+        } finally {
+            @unlink($binDir . '/ssh');
+            @unlink($binDir . '/rsync');
+            @rmdir($binDir);
+            foreach (glob($destDir . '/db/*') ?: [] as $f) {
+                @unlink($f);
+            }
+            foreach (glob($destDir . '/env/.env.*') ?: [] as $f) {
+                @unlink($f);
+            }
+            @rmdir($destDir . '/db');
+            @rmdir($destDir . '/env');
+            @rmdir($destDir . '/uploads');
+            @rmdir($destDir);
+            @unlink($oldRemoteEnv);
+            @unlink($dbDump);
+            @rmdir($remoteDir . '/writable/backups');
+            @rmdir($remoteDir . '/writable/uploads');
+            @rmdir($remoteDir . '/writable');
+            @rmdir($remoteDir);
+        }
+    }
 }
