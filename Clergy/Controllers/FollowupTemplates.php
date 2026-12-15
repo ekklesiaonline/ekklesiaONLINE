@@ -337,18 +337,10 @@ class FollowupTemplates extends BaseController
         }
 
         $parishId = (int) $this->getOperationalParishId();
+        $template = $this->findTemplateInScope($id, $parishId);
 
-        $template = $this->templateModel->find($id);
-
-        if (!$template) {
+        if ($template === null) {
             return redirect()->to('followup-workflow/templates')->with('error', 'Template not found.');
-        }
-
-        // Scope guard: parish-owned templates may only be previewed by their
-        // own parish (upstream/global templates are shared).
-        $templateParishId = (int) ($template['parish_id'] ?? 0);
-        if ($templateParishId !== 0 && $templateParishId !== $parishId) {
-            return redirect()->to('followup-workflow/templates')->with('error', lang('App.errorUnauthorized'));
         }
 
         // Decode stored variables JSON to show available tags in the UI
@@ -403,15 +395,10 @@ class FollowupTemplates extends BaseController
         $visitorId    = (int) $this->request->getPost('visitor_id');
         $parishId   = (int) $this->getOperationalParishId();
 
-        // Load template and guard ownership
-        $template = $this->templateModel->find($templateId);
-        if (! $template) {
+        // Load template scoped to the operational parish (or shared upstream).
+        $template = $this->findTemplateInScope($templateId, $parishId);
+        if ($template === null) {
             return $this->jsonResponse(['success' => false, 'message' => 'Template not found.'], 404);
-        }
-
-        $tplParishId = (int) ($template['parish_id'] ?? 0);
-        if ($tplParishId !== 0 && $tplParishId !== $parishId) {
-            return $this->jsonResponse(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
         $parsed = $this->buildParsedPreview($template, $parishId, $visitorId);
@@ -440,15 +427,10 @@ class FollowupTemplates extends BaseController
         }
 
         $parishId = (int) $this->getOperationalParishId();
-        $template = $this->templateModel->find($id);
+        $template = $this->findTemplateInScope($id, $parishId);
 
-        if (! $template) {
+        if ($template === null) {
             return $this->response->setStatusCode(404)->setBody('Template not found.');
-        }
-
-        $tplParishId = (int) ($template['parish_id'] ?? 0);
-        if ($tplParishId !== 0 && $tplParishId !== $parishId) {
-            return $this->response->setStatusCode(403)->setBody('Forbidden.');
         }
 
         $mode = trim((string) ($this->request->getGet('mode') ?? ''));
@@ -521,6 +503,29 @@ class FollowupTemplates extends BaseController
             ->setHeader('Cache-Control', 'no-store')
             ->setContentType('text/html', 'utf-8')
             ->setBody($htmlDoc);
+    }
+
+    /**
+     * Fetch a template only if it belongs to the operational parish or is a
+     * shared upstream template (parish_id IS NULL).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function findTemplateInScope(int $id, int $parishId): ?array
+    {
+        if ($id <= 0 || $parishId <= 0) {
+            return null;
+        }
+
+        $row = $this->templateModel
+            ->where('id', $id)
+            ->groupStart()
+            ->where('parish_id', $parishId)
+            ->orWhere('parish_id IS NULL', null, false)
+            ->groupEnd()
+            ->first();
+
+        return is_array($row) ? $row : null;
     }
 
     /**

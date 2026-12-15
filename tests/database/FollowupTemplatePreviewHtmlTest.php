@@ -108,8 +108,18 @@ final class FollowupTemplatePreviewHtmlTest extends CIUnitTestCase
         $this->assertStringNotContainsString('<img src=x onerror=alert(1)>', $body);
         $this->assertStringNotContainsString('{csp-script-nonce}', $body);
 
-        // Cross-parish template preview must be forbidden.
-        $this->get('followup-workflow/templates/preview-html/' . $otherTemplateId)->assertStatus(403);
+        // Cross-parish template preview must return 404 (not-in-scope).
+        $this->get('followup-workflow/templates/preview-html/' . $otherTemplateId)->assertStatus(404);
+
+        // Shared upstream template (parish_id = NULL) remains previewable.
+        $sharedTemplateId = $this->insertTemplate(
+            null,
+            'Global Welcome',
+            '<p style="color: green;">Shared Template</p>'
+        );
+        $sharedResp = $this->get('followup-workflow/templates/preview-html/' . $sharedTemplateId);
+        $sharedResp->assertOK();
+        $this->assertStringContainsString('<p style="color: green;">Shared Template</p>', (string) $sharedResp->getBody());
 
         // previewParsed() returns preview_html_url pointing to the sandboxed endpoint.
         $parsedResp = $this->withHeaders([
@@ -276,7 +286,7 @@ final class FollowupTemplatePreviewHtmlTest extends CIUnitTestCase
         return $personId;
     }
 
-    private function insertTemplate(int $parishId, string $subject, string $bodyHtml): int
+    private function insertTemplate(?int $parishId, string $subject, string $bodyHtml): int
     {
         $this->db->table('followup_template')->insert([
             'parish_id'  => $parishId,
