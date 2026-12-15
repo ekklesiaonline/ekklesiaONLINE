@@ -64,7 +64,7 @@ final class BackupAndLogRotationScriptsTest extends CIUnitTestCase
 
     public function testOffhostBackupPullDryRunWithStubbedTools(): void
     {
-        $base     = rtrim(sys_get_temp_dir(), '/') . '/ekk-offhost-test-' . bin2hex(random_bytes(4));
+        $base     = $this->externalTempBase() . '/ekk-offhost-test-' . bin2hex(random_bytes(4));
         $binDir   = WRITEPATH . 'cache/offhost-bin-' . bin2hex(random_bytes(4));
         mkdir($binDir, 0775, true);
 
@@ -98,7 +98,7 @@ final class BackupAndLogRotationScriptsTest extends CIUnitTestCase
 
     public function testOffhostBackupPullRetainsFreshSnapshotOfOldEnvAndPrunesExpiredSnapshots(): void
     {
-        $tmpRoot   = rtrim(sys_get_temp_dir(), '/');
+        $tmpRoot   = $this->externalTempBase();
         $remoteDir = $tmpRoot . '/ekk-remote-fixture-' . bin2hex(random_bytes(4));
         $destDir   = $tmpRoot . '/ekk-offhost-dest-' . bin2hex(random_bytes(4));
         $binDir    = WRITEPATH . 'cache/offhost-ret-bin-' . bin2hex(random_bytes(4));
@@ -188,7 +188,7 @@ BASH;
 
     public function testOffhostBackupPullFailsWhenRemoteBackupDirectoryHasNoSqlGzArchives(): void
     {
-        $tmpRoot   = rtrim(sys_get_temp_dir(), '/');
+        $tmpRoot   = $this->externalTempBase();
         $remoteDir = $tmpRoot . '/ekk-remote-empty-' . bin2hex(random_bytes(4));
         $destDir   = $tmpRoot . '/ekk-offhost-empty-' . bin2hex(random_bytes(4));
         $binDir    = WRITEPATH . 'cache/offhost-empty-bin-' . bin2hex(random_bytes(4));
@@ -257,5 +257,15 @@ BASH;
             @rmdir($remoteDir . '/writable');
             @rmdir($remoteDir);
         }
+    }
+
+    private function externalTempBase(): string
+    {
+        $sysTmp = rtrim(sys_get_temp_dir(), '/');
+        if ($sysTmp === '/tmp' || str_starts_with($sysTmp, '/tmp/') || $sysTmp === '/private/tmp') {
+            return dirname(rtrim(ROOTPATH, '/'));
+        }
+
+        return $sysTmp;
     }
 }
