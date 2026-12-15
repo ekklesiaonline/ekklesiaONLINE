@@ -69,6 +69,9 @@ function makeElement(tagName, attrs = {}, id = '') {
         setAttribute(name, val) {
             attributes[name] = String(val);
         },
+        removeAttribute(name) {
+            delete attributes[name];
+        },
         hasAttribute(name) {
             return Object.prototype.hasOwnProperty.call(attributes, name);
         },
@@ -374,13 +377,15 @@ function testFollowupTemplatePreviewAndErrors() {
             subject: '<b>Sub</b>',
             body_text: '<b>Txt</b>',
             body_html: '<img src=x onerror=alert(1)>',
+            preview_html_url: '/followup-workflow/templates/preview-html/7?visitor_id=12',
         },
     });
     vm.runInContext(prevSnippet, prevCtx);
 
     assert.strictEqual(subjectOut.textContent, '<b>Sub</b>');
     assert.strictEqual(bodyTextOut.textContent, '<b>Txt</b>');
-    assert.strictEqual(bodyHtmlOut.srcdoc, '<img src=x onerror=alert(1)>');
+    assert.strictEqual(bodyHtmlOut.getAttribute('src'), '/followup-workflow/templates/preview-html/7?visitor_id=12');
+    assert.strictEqual(bodyHtmlRaw.textContent, '<img src=x onerror=alert(1)>');
     assert.deepStrictEqual(bodyHtmlOut._innerHtmlWrites, []);
 }
 

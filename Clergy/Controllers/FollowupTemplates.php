@@ -429,13 +429,123 @@ class FollowupTemplates extends BaseController
             return $this->jsonResponse(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
+        $parsed = $this->buildParsedPreview($template, $parishId, $visitorId);
+
+        return $this->jsonResponse([
+            'success'          => true,
+            'subject'          => $parsed['subject'],
+            'body_text'        => $parsed['body_text'],
+            'body_html'        => $parsed['body_html'],
+            'preview_html_url' => base_url('followup-workflow/templates/preview-html/' . $templateId)
+                . ($visitorId > 0 ? '?visitor_id=' . $visitorId : ''),
+        ]);
+    }
+
+    /**
+     * Serve a standalone sandboxed HTML document for email template previews.
+     *
+     * Uses a dedicated restrictive CSP that permits inline email CSS while
+     * blocking all scripts, forms, and outbound network requests so the main
+     * application can continue enforcing `style-src-attr 'none'`.
+     */
+    public function previewHtml(int $id)
+    {
+        if ($redirect = $this->requirePermission('followup.view')) {
+            return $redirect;
+        }
+
+        $parishId = (int) $this->getOperationalParishId();
+        $template = $this->templateModel->find($id);
+
+        if (! $template) {
+            return $this->response->setStatusCode(404)->setBody('Template not found.');
+        }
+
+        $tplParishId = (int) ($template['parish_id'] ?? 0);
+        if ($tplParishId !== 0 && $tplParishId !== $parishId) {
+            return $this->response->setStatusCode(403)->setBody('Forbidden.');
+        }
+
+        $visitorId = (int) ($this->request->getGet('visitor_id') ?? 0);
+        $parsed    = $this->buildParsedPreview($template, $parishId, $visitorId);
+
+        // Strip CSP nonce placeholders so CI4's autoNonce cannot inject nonces
+        // into the isolated preview policy.
+        $safeBody = str_replace(
+            ['{csp-script-nonce}', '{csp-style-nonce}'],
+            '',
+            $parsed['body_html']
+        );
+
+        $htmlDoc = '<!doctype html><html><head><meta charset="utf-8">'
+            . '<title>' . esc((string) ($parsed['subject'] ?: ($template['name'] ?? 'Email Preview')), 'html') . '</title>'
+            . '</head><body>' . $safeBody . '</body></html>';
+
+        $csp = $this->response->getCSP();
+        foreach ([
+            'default-src',
+            'base-uri',
+            'child-src',
+            'connect-src',
+            'font-src',
+            'form-action',
+            'frame-src',
+            'img-src',
+            'manifest-src',
+            'media-src',
+            'object-src',
+            'plugin-types',
+            'sandbox',
+            'script-src',
+            'script-src-elem',
+            'script-src-attr',
+            'style-src',
+            'style-src-elem',
+            'style-src-attr',
+            'worker-src',
+        ] as $directive) {
+            $csp->clearDirective($directive);
+        }
+
+        $csp->setDefaultSrc('none')
+            ->addBaseURI('none')
+            ->addScriptSrc('none')
+            ->addScriptSrcElem('none')
+            ->addScriptSrcAttr('none')
+            ->addStyleSrc('unsafe-inline')
+            ->addStyleSrcElem('unsafe-inline')
+            ->addStyleSrcAttr('unsafe-inline')
+            ->addImageSrc('data:')
+            ->addFontSrc('none')
+            ->addConnectSrc('none')
+            ->addMediaSrc('none')
+            ->addObjectSrc('none')
+            ->addChildSrc('none')
+            ->addFrameSrc('none')
+            ->addWorkerSrc('none')
+            ->addManifestSrc('none')
+            ->addFormAction('none')
+            ->addSandbox('');
+
+        return $this->response
+            ->setHeader('Cache-Control', 'no-store')
+            ->setContentType('text/html', 'utf-8')
+            ->setBody($htmlDoc);
+    }
+
+    /**
+     * @param array<string, mixed> $template
+     * @return array{subject: string, body_text: string, body_html: string}
+     */
+    private function buildParsedPreview(array $template, int $parishId, int $visitorId): array
+    {
         // Load the parish row
         $parish = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray() ?: null;
 
         // Load parish settings as a flat key→value map
-        $settingModel    = model('ParishSettingModel');
-        $settingsRows    = $settingModel->getParishSettings($parishId);   // rows with key, value
-        $parishSettings  = [];
+        $settingModel   = model('ParishSettingModel');
+        $settingsRows   = $settingModel->getParishSettings($parishId);   // rows with key, value
+        $parishSettings = [];
         foreach ($settingsRows as $row) {
             $parishSettings[(string) $row['key']] = (string) ($row['value'] ?? '');
         }
@@ -448,17 +558,16 @@ class FollowupTemplates extends BaseController
 
         if ($visitor === null) {
             $visitor = [
-                'first_name'  => 'María',
-                'last_name'   => 'García',
-                'visit_date'  => date('Y-m-d'),
-                'phone'       => '(555) 000-0000',
-                'interests'   => '{"children":true,"music":true}',
-                'parish_id'   => $parishId,
+                'first_name' => 'María',
+                'last_name'  => 'García',
+                'visit_date' => date('Y-m-d'),
+                'phone'      => '(555) 000-0000',
+                'interests'  => '{"children":true,"music":true}',
+                'parish_id'  => $parishId,
             ];
         }
 
         // Find next upcoming event for this parish
-        $nextEvent = null;
         $today     = date('Y-m-d H:i:s');
         $nextEvent = db_connect()
             ->table('event')
@@ -473,16 +582,15 @@ class FollowupTemplates extends BaseController
         // Apply token substitution via the helper
         helper('followup_template');
         $vars = parse_template_vars($visitor, $parishSettings, $parish, $nextEvent);
-        // body_html is rendered via innerHTML in the preview modal — escape
-        // substituted values so visitor-supplied fields can't inject markup.
+        // body_html is rendered in a sandboxed preview — escape substituted
+        // values so visitor-supplied fields can't inject markup.
         $htmlVars = array_map(static fn ($v) => esc((string) $v, 'html'), $vars);
 
-        return $this->jsonResponse([
-            'success'   => true,
-            'subject'   => str_replace(array_keys($vars), array_values($vars), (string) ($template['subject']   ?? '')),
+        return [
+            'subject'   => str_replace(array_keys($vars), array_values($vars), (string) ($template['subject'] ?? '')),
             'body_text' => str_replace(array_keys($vars), array_values($vars), (string) ($template['body_text'] ?? '')),
             'body_html' => str_replace(array_keys($htmlVars), array_values($htmlVars), (string) ($template['body_html'] ?? '')),
-        ]);
+        ];
     }
 
 

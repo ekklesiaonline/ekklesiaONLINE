@@ -209,6 +209,18 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertTrue($previewFrame->hasAttribute('sandbox'));
         $this->assertSame('', $previewFrame->getAttribute('sandbox'));
 
+        $fullPreviewView = (string) file_get_contents(ROOTPATH . 'Clergy/Views/FollowupWorkflow/preview_template.php');
+        libxml_use_internal_errors(true);
+        $previewDom = new \DOMDocument();
+        $previewDom->loadHTML($fullPreviewView);
+        libxml_clear_errors();
+        $fullFrame = $previewDom->getElementById('htmlPreviewFrame');
+        $this->assertNotNull($fullFrame, 'htmlPreviewFrame element must exist.');
+        $this->assertSame('iframe', strtolower($fullFrame->tagName));
+        $this->assertTrue($fullFrame->hasAttribute('sandbox'));
+        $this->assertSame('', $fullFrame->getAttribute('sandbox'));
+        $this->assertStringNotContainsString('doc.write(', $fullPreviewView);
+
         if (! function_exists('shell_exec') || ! function_exists('exec')) {
             $this->markTestSkipped('shell_exec and exec are required for the Node DOM XSS harness.');
         }

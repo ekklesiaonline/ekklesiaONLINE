@@ -548,11 +548,12 @@ $channelBadge = [
                     bodyTextOut.textContent = data.body_text ?? '';
 
                     // HTML
-                    if (data.body_html) {
-                        bodyHtmlOut.srcdoc = String(data.body_html ?? '');
+                    if (data.body_html && data.preview_html_url) {
+                        bodyHtmlOut.setAttribute('src', String(data.preview_html_url));
                         bodyHtmlRaw.textContent = data.body_html;
                         bodyHtmlRow?.classList.remove('d-none');
                     } else {
+                        bodyHtmlOut.removeAttribute('src');
                         bodyHtmlRow?.classList.add('d-none');
                     }
                 })

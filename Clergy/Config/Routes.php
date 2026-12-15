@@ -242,6 +242,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
 
         // Templates – preview
         $routes->get('templates/preview/(:num)', '\\Clergy\\Controllers\\FollowupTemplates::preview_template/$1');
+        $routes->get('templates/preview-html/(:num)', '\\Clergy\\Controllers\\FollowupTemplates::previewHtml/$1');
 
         // Templates – live parsed preview (AJAX, uses real visitor data + parse_template helper)
         $routes->post('templates/preview-parsed', '\\Clergy\\Controllers\\FollowupTemplates::previewParsed');
