@@ -74,9 +74,10 @@ class Services extends BaseController
             return $redirect;
         }
 
-        $service = $this->serviceModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service  = $this->serviceModel->forParish($parishId)->find($id);
 
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        if (!$service || $service['parish_id'] != $parishId) {
             return redirect()->to('/services')->with('error', lang('Services.serviceNotFound'));
         }
 
@@ -189,13 +190,12 @@ class Services extends BaseController
             return $redirect;
         }
 
-        $service = $this->serviceModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service  = $this->serviceModel->forParish($parishId)->find($id);
 
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        if (!$service || $service['parish_id'] != $parishId) {
             return redirect()->to('/services')->with('error', lang('Services.serviceNotFound'));
         }
-
-        $parishId = $this->getOperationalParishId();
         $liturgicalSeasons = $this->serviceData->safeGetLiturgicalSeasons($parishId);
         $selectedLiturgicalSeason = (string) old('liturgical_season', '');
 
@@ -237,9 +237,10 @@ class Services extends BaseController
             return $redirect;
         }
 
-        $service = $this->serviceModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service  = $this->serviceModel->forParish($parishId)->find($id);
 
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        if (!$service || $service['parish_id'] != $parishId) {
             return redirect()->to('/services')->with('error', lang('Services.serviceNotFound'));
         }
 
@@ -252,12 +253,12 @@ class Services extends BaseController
             return redirect()->back()->withInput()->with('errors', $errors);
         }
 
-        $data = $this->serviceData->getCoreServiceData(false, $this->getOperationalParishId());
+        $data = $this->serviceData->getCoreServiceData(false, $parishId);
 
         $db = db_connect();
         $db->transStart();
 
-        $updated = $this->serviceModel->update($id, $data);
+        $updated = $this->serviceModel->forParish($parishId)->update($id, $data);
         if ($updated) {
             $this->serviceData->upsertRelatedServiceData((int) $id);
         }
@@ -301,13 +302,14 @@ class Services extends BaseController
             return $redirect;
         }
 
-        $service = $this->serviceModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service  = $this->serviceModel->forParish($parishId)->find($id);
 
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        if (!$service || $service['parish_id'] != $parishId) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Services.serviceNotFound')], 404);
         }
 
-        if ($this->serviceModel->delete($id)) {
+        if ($this->serviceModel->forParish($parishId)->delete($id)) {
             $this->audit()->log('service.delete', [
                 'parish_id' => (int) ($this->getOperationalParishId() ?? 0),
                 'entity_type' => 'service',

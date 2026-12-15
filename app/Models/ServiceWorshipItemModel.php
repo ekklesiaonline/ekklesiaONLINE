@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class ServiceWorshipItemModel extends Model
+class ServiceWorshipItemModel extends BaseTenantModel
 {
     protected $table            = 'service_worship_item';
     protected $primaryKey       = 'id';

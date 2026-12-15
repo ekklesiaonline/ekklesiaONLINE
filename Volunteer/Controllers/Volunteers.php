@@ -192,9 +192,10 @@ class Volunteers extends BaseController
             return $redirect;
         }
 
-        $team = $this->volunteerTeamModel->find($id);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($id);
 
-        if (!$team || $team['parish_id'] != $this->getOperationalParishId()) {
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return redirect()->to('/volunteers')->with('error', lang('Volunteer.teamNotFound'));
         }
 
@@ -240,14 +241,16 @@ class Volunteers extends BaseController
         $userId = (int) $this->request->getPost('user_id');
         $role = (string) ($this->request->getPost('role') ?: 'member');
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
         // Verify team belongs to parish
-        $team = $this->volunteerTeamModel->find($teamId);
-        if (!$team || $team['parish_id'] != $this->getOperationalParishId()) {
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($teamId);
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return $this->jsonResponse($this->apiErrorPayload(lang('Volunteer.invalidTeam'), 403, 'TEAM_NOT_FOUND_IN_SCOPE'), 403);
         }
 
         $isAffiliated = $this->getMemberParishAffiliationModel()
-            ->isUserAffiliatedWithParish($userId, (int) ($this->getOperationalParishId() ?? 0), true);
+            ->isUserAffiliatedWithParish($userId, $parishId, true);
         if (!$isAffiliated) {
             return $this->jsonResponse($this->apiErrorPayload(lang('Volunteer.memberOutsideScope'), 403, 'MEMBER_OUTSIDE_SCOPE'), 403);
         }
@@ -315,9 +318,11 @@ class Volunteers extends BaseController
             return $this->jsonResponse($this->apiErrorPayload(lang('Volunteer.memberNotFound'), 404, 'TEAM_MEMBER_NOT_FOUND'), 404);
         }
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
         // Verify team belongs to parish
-        $team = $this->volunteerTeamModel->find($member['team_id']);
-        if (!$team || $team['parish_id'] != $this->getOperationalParishId()) {
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($member['team_id']);
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             if (!$this->request->isAJAX()) {
                 return redirect()->back()->with('error', lang('App.errorUnauthorized'));
             }

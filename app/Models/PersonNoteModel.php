@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
 /**
  * PersonNoteModel
  *
@@ -11,7 +9,7 @@ use CodeIgniter\Model;
  * Displayed in the visitor record's Notes feed alongside intake-form
  * notes (person_visit.notes) and follow-up outcome notes.
  */
-class PersonNoteModel extends Model
+class PersonNoteModel extends BaseTenantModel
 {
     protected $table            = 'person_note';
     protected $primaryKey       = 'id';

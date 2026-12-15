@@ -43,7 +43,7 @@ class CallTaskSyncService
      */
     public function materializeForLog(int $logId, string $status = 'pending', ?string $notes = null): ?int
     {
-        $existing = $this->tasks->where('log_id', $logId)->first();
+        $existing = $this->tasks->withoutTenantScope()->where('log_id', $logId)->first();
         if (is_array($existing)) {
             return (int) $existing['id'];
         }
@@ -73,7 +73,7 @@ class CallTaskSyncService
      */
     public function resolveForLog(int $logId, string $status, ?string $notes = null): void
     {
-        $task = $this->tasks->where('log_id', $logId)->first();
+        $task = $this->tasks->withoutTenantScope()->where('log_id', $logId)->first();
 
         if (! is_array($task)) {
             $this->materializeForLog($logId, $status, $notes);
@@ -84,14 +84,16 @@ class CallTaskSyncService
             return;
         }
 
+        $taskParishId = (int) ($task['parish_id'] ?? 0);
+
         if ($status === 'completed') {
-            $this->tasks->markCompleted((int) $task['id']);
+            $this->tasks->forParish($taskParishId)->markCompleted((int) $task['id']);
         } else {
-            $this->tasks->markCancelled((int) $task['id']);
+            $this->tasks->forParish($taskParishId)->markCancelled((int) $task['id']);
         }
 
         if ($notes !== null && $notes !== '') {
-            $this->tasks->update((int) $task['id'], ['notes' => $notes]);
+            $this->tasks->forParish($taskParishId)->update((int) $task['id'], ['notes' => $notes]);
         }
     }
 

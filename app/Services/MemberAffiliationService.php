@@ -72,6 +72,7 @@ class MemberAffiliationService
             ->where('linked_user_id', $userId)
             ->where('is_member', 1)
             ->update(MembershipStatusService::fieldsForStatus('visitor') + [
+                'is_primary' => 0,
                 'end_date'   => date('Y-m-d'),
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
@@ -351,10 +352,21 @@ class MemberAffiliationService
      */
     public function syncProfileParishMirror(int $profileId, int $userId, ?int $fallbackProvinceId = null, ?int $fallbackDioceseId = null): bool
     {
-        $affiliation = $this->db->table('parish_affiliation')
+        $builder = $this->db->table('parish_affiliation')
             ->select('parish_id')
             ->where('linked_user_id', $userId)
             ->where('is_member', 1)
+            ->where('deleted_at', null);
+
+        if ($this->db->fieldExists('end_date', 'parish_affiliation')) {
+            $today = date('Y-m-d');
+            $builder->groupStart()
+                ->where('end_date IS NULL', null, false)
+                ->orWhere('end_date >', $today)
+                ->groupEnd();
+        }
+
+        $affiliation = $builder
             ->orderBy('is_primary', 'DESC')
             ->orderBy('updated_at', 'DESC')
             ->get()

@@ -79,51 +79,145 @@ class BaseTenantModel extends Model
     protected function currentParishId(): int
     {
         $selected = session()->get('selected_parish_id');
-
-        if (is_numeric($selected) && (int) $selected > 0 && $this->isActiveParish((int) $selected)) {
-            return (int) $selected;
-        }
+        $selectedParishId = (is_numeric($selected) && (int) $selected > 0 && $this->isActiveParish((int) $selected))
+            ? (int) $selected
+            : 0;
 
         if (! auth()->loggedIn()) {
-            return 0;
+            return $selectedParishId;
         }
 
+        $user = auth()->user();
         $userId = (int) auth()->id();
-        if ($userId <= 0) {
-            return 0;
+        $isElevated = $user !== null
+            && ($user->inGroup('systemadmin') || $user->inGroup('provinceadmin') || $user->inGroup('dioceseadmin'));
+
+        if ($isElevated && $selectedParishId > 0) {
+            return $selectedParishId;
+        }
+
+        if ($userId > 0) {
+            $homeParishId = $this->resolveHomeParishIdForUser($userId);
+            if ($homeParishId > 0) {
+                return $homeParishId;
+            }
+
+            if ($isElevated) {
+                $defaultParishId = session()->get('default_parish_id');
+                if (is_numeric($defaultParishId) && (int) $defaultParishId > 0
+                    && $this->isActiveParish((int) $defaultParishId)) {
+                    return (int) $defaultParishId;
+                }
+            }
+
+            if ($user !== null && $user->inGroup('clergy')) {
+                try {
+                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                    if ($appointedParishId !== null && $appointedParishId > 0 && $this->isActiveParish($appointedParishId)) {
+                        return $appointedParishId;
+                    }
+                } catch (\Throwable $e) {
+                    // Fall through.
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    private function resolveHomeParishIdForUser(int $userId): int
+    {
+        $db = db_connect();
+        $today = date('Y-m-d');
+        $hasEndDate          = false;
+        $hasIsMember         = false;
+        $hasMembershipStatus = false;
+
+        try {
+            if ($db->tableExists('parish_affiliation')) {
+                $hasEndDate          = $db->fieldExists('end_date', 'parish_affiliation');
+                $hasIsMember         = $db->fieldExists('is_member', 'parish_affiliation');
+                $hasMembershipStatus = $db->fieldExists('membership_status', 'parish_affiliation');
+            }
+        } catch (\Throwable $e) {
+            $hasEndDate          = false;
+            $hasIsMember         = false;
+            $hasMembershipStatus = false;
         }
 
         try {
-            $profile = db_connect()->table('profile')
+            $builder = $db->table('parish_affiliation')
+                ->select('parish_id')
+                ->where('linked_user_id', $userId)
+                ->where('deleted_at IS NULL', null, false);
+
+            if ($hasEndDate) {
+                $builder->groupStart()
+                    ->where('end_date IS NULL', null, false)
+                    ->orWhere('end_date >', $today)
+                    ->groupEnd();
+            }
+
+            if ($hasIsMember) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhere('is_member', 1)
+                    ->groupEnd();
+            } elseif ($hasMembershipStatus) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhereIn('membership_status', ['member', 'inactive'])
+                    ->groupEnd();
+            } else {
+                $builder->where('is_primary', 1);
+            }
+
+            $affiliation = $builder
+                ->orderBy('is_primary', 'DESC')
+                ->orderBy('updated_at', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            $affiliationParishId = (int) ($affiliation['parish_id'] ?? 0);
+            if ($affiliationParishId > 0 && $this->isActiveParish($affiliationParishId)) {
+                return $affiliationParishId;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to profile lookup for minimal test schemas.
+        }
+
+        try {
+            $profile = $db->table('profile')
+                ->select('parish_id')
                 ->where('user_id', $userId)
                 ->get()
                 ->getRowArray();
-        } catch (\Throwable $e) {
-            $profile = null;
-        }
 
-        $parishId = ! empty($profile['parish_id']) ? (int) $profile['parish_id'] : 0;
+            $profileParishId = (int) ($profile['parish_id'] ?? 0);
+            if ($profileParishId > 0 && $hasEndDate) {
+                $endedRow = $db->table('parish_affiliation')
+                    ->select('id')
+                    ->where('linked_user_id', $userId)
+                    ->where('parish_id', $profileParishId)
+                    ->where('deleted_at IS NULL', null, false)
+                    ->where('end_date IS NOT NULL', null, false)
+                    ->where('end_date <=', $today)
+                    ->get()
+                    ->getRowArray();
 
-        if ($parishId <= 0) {
-            $defaultParishId = session()->get('default_parish_id');
-            if (is_numeric($defaultParishId) && (int) $defaultParishId > 0
-                && $this->isActiveParish((int) $defaultParishId)) {
-                $parishId = (int) $defaultParishId;
-            }
-        }
-
-        if ($parishId <= 0 && auth()->user()?->inGroup('clergy')) {
-            try {
-                $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
-                if ($appointedParishId !== null && $appointedParishId > 0) {
-                    $parishId = $appointedParishId;
+                if ($endedRow !== null) {
+                    $profileParishId = 0;
                 }
-            } catch (\Throwable $e) {
-                // Fall through to 0.
             }
+
+            if ($profileParishId > 0 && $this->isActiveParish($profileParishId)) {
+                return $profileParishId;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to 0.
         }
 
-        return $this->isActiveParish($parishId) ? $parishId : 0;
+        return 0;
     }
 
     private function isActiveParish(int $parishId): bool

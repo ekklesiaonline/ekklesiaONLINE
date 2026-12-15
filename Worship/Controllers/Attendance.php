@@ -50,9 +50,10 @@ class Attendance extends BaseController
             return $redirect;
         }
 
-        $service = $this->serviceModel->find($serviceId);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service = $this->serviceModel->forParish($parishId)->find($serviceId);
 
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        if (!$service || (int) ($service['parish_id'] ?? 0) !== $parishId) {
             return redirect()->to('/services')->with('error', lang('Services.serviceNotFound'));
         }
 
@@ -84,14 +85,16 @@ class Attendance extends BaseController
             $communicant = false;
         }
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
         // Verify service belongs to parish
-        $service = $this->serviceModel->find($serviceId);
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        $service = $this->serviceModel->forParish($parishId)->find($serviceId);
+        if (!$service || (int) ($service['parish_id'] ?? 0) !== $parishId) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Services.invalidService')], 404);
         }
 
         $isAffiliated = $this->getMemberParishAffiliationModel()
-            ->isRecordableMember((int) $userId, (int) ($this->getOperationalParishId() ?? 0));
+            ->isRecordableMember((int) $userId, $parishId);
         if (!$isAffiliated) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Services.invalidMemberSelection')], 422);
         }
@@ -134,14 +137,16 @@ class Attendance extends BaseController
         $attendedUsers = $this->request->getPost('attended') ?? [];
         $communicants = $this->request->getPost('communicant') ?? [];
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
         // Verify service belongs to parish
-        $service = $this->serviceModel->find($serviceId);
-        if (!$service || $service['parish_id'] != $this->getOperationalParishId()) {
+        $service = $this->serviceModel->forParish($parishId)->find($serviceId);
+        if (!$service || (int) ($service['parish_id'] ?? 0) !== $parishId) {
             return redirect()->back()->with('error', lang('Services.invalidService'));
         }
 
         // Get active members for this parish via affiliation records.
-        $members = $this->getMemberParishAffiliationModel()->getParishMembers((int) $this->getOperationalParishId(), 'active');
+        $members = $this->getMemberParishAffiliationModel()->getParishMembers($parishId, 'active');
 
         $db = \Config\Database::connect();
         $db->transStart();

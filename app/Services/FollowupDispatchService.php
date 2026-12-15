@@ -201,7 +201,7 @@ class FollowupDispatchService
         // to this log (any status) means the work is queued or was resolved
         // manually; never create a duplicate.
         if ($logId > 0) {
-            $existing = $this->callTaskModel->where('log_id', $logId)->first();
+            $existing = $this->callTaskModel->forParish($parishId)->where('log_id', $logId)->first();
             if (is_array($existing)) {
                 return [
                     'success'  => true,
@@ -253,7 +253,7 @@ class FollowupDispatchService
         // Same dedupe as dispatchCall — tasks are materialized at schedule
         // time, so dispatch only inserts when no task exists yet.
         if ($logId > 0) {
-            $existing = $this->callTaskModel->where('log_id', $logId)->first();
+            $existing = $this->callTaskModel->forParish($parishId)->where('log_id', $logId)->first();
             if (is_array($existing)) {
                 return [
                     'success'  => true,

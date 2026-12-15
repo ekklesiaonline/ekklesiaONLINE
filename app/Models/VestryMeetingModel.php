@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class VestryMeetingModel extends Model
+class VestryMeetingModel extends BaseTenantModel
 {
     protected $table            = 'vestry_meeting';
     protected $primaryKey       = 'id';
@@ -38,7 +36,8 @@ class VestryMeetingModel extends Model
      */
     public function getParishMeetings(int $parishId, int $limit = 20): array
     {
-        return $this->where('parish_id', $parishId)
+        return $this->forParish($parishId)
+            ->where('parish_id', $parishId)
             ->orderBy('meeting_date', 'DESC')
             ->limit($limit)
             ->findAll();
@@ -69,7 +68,8 @@ class VestryMeetingModel extends Model
      */
     public function getScopedMeeting(int $meetingId, int $parishId): ?array
     {
-        return $this->where('id', $meetingId)
+        return $this->forParish($parishId)
+            ->where('id', $meetingId)
             ->where('parish_id', $parishId)
             ->first();
     }
