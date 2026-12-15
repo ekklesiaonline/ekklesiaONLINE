@@ -9,8 +9,14 @@ use App\Models\VestryMeetingModel;
 use App\Models\VolunteerTeamModel;
 use App\Models\WorshipSongModel;
 use App\Services\CallTaskSyncService;
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Authentication\Authenticators\Session as SessionAuthenticator;
+use CodeIgniter\Shield\Authentication\AuthenticatorInterface;
+use CodeIgniter\Shield\Entities\User;
+use CodeIgniter\Shield\Result;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use Config\Services;
 
 /**
  * Regression suite for Wave 2 BaseTenantModel migration across Worship,
@@ -36,6 +42,7 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
         session()->remove('selected_parish_id');
         session()->remove('default_parish_id');
         auth()->logout();
+        Services::reset(true);
         parent::tearDown();
     }
 
@@ -220,6 +227,66 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
         $this->assertSame('Completed via CLI', $updated['notes']);
     }
 
+    public function testNonElevatedUserHomeParishOverridesStaleSessionParish(): void
+    {
+        $parishA = $this->insertParish('Old Home Parish A');
+        $parishB = $this->insertParish('New Home Parish B');
+        $userId  = $this->insertUser('moved_staff', 'moved.staff@example.org');
+
+        $this->db->table('profile')->insert([
+            'user_id'   => $userId,
+            'parish_id' => $parishB,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'      => $parishB,
+            'linked_user_id' => $userId,
+            'is_primary'     => 1,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+
+        $teamA = $this->insertTeam($parishA, 'Team Parish A');
+        $teamB = $this->insertTeam($parishB, 'Team Parish B');
+
+        $this->injectMockAuthUser($userId, 'parishadmin');
+        session()->set('selected_parish_id', $parishA);
+
+        $teamModel = new TeamModel();
+        $foundB    = $teamModel->find($teamB);
+        $this->assertIsArray($foundB);
+        $this->assertSame($teamB, (int) $foundB['id']);
+        $this->assertNull($teamModel->find($teamA));
+    }
+
+    public function testElevatedAdminSessionParishOverridesHomeParish(): void
+    {
+        $parishA = $this->insertParish('Selected Session Parish A');
+        $parishB = $this->insertParish('Home Parish B');
+        $userId  = $this->insertUser('diocese_admin_user', 'diocese.admin@example.org');
+
+        $this->db->table('profile')->insert([
+            'user_id'   => $userId,
+            'parish_id' => $parishB,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'      => $parishB,
+            'linked_user_id' => $userId,
+            'is_primary'     => 1,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+
+        $teamA = $this->insertTeam($parishA, 'Team Parish A');
+        $teamB = $this->insertTeam($parishB, 'Team Parish B');
+
+        $this->injectMockAuthUser($userId, 'dioceseadmin');
+        session()->set('selected_parish_id', $parishA);
+
+        $teamModel = new TeamModel();
+        $foundA    = $teamModel->find($teamA);
+        $this->assertIsArray($foundA);
+        $this->assertSame($teamA, (int) $foundA['id']);
+        $this->assertNull($teamModel->find($teamB));
+    }
+
     private function rebuildSchema(): void
     {
         $forge = \Config\Database::forge();
@@ -234,6 +301,7 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
             'service_worship_item',
             'service',
             'worship_song',
+            'parish_affiliation',
             'profile',
             'person',
             'users',
@@ -282,6 +350,17 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
         ]);
         $forge->addKey('id', true);
         $forge->createTable('profile', true);
+
+        $forge->addField([
+            'id'             => ['type' => 'INTEGER', 'auto_increment' => true],
+            'parish_id'      => ['type' => 'INTEGER'],
+            'linked_user_id' => ['type' => 'INTEGER', 'null' => true],
+            'is_primary'     => ['type' => 'INTEGER', 'default' => 0],
+            'updated_at'     => ['type' => 'DATETIME', 'null' => true],
+            'deleted_at'     => ['type' => 'DATETIME', 'null' => true],
+        ]);
+        $forge->addKey('id', true);
+        $forge->createTable('parish_affiliation', true);
 
         $forge->addField([
             'id'            => ['type' => 'INTEGER', 'auto_increment' => true],
@@ -503,5 +582,70 @@ final class BaseTenantModelWave2IsolationTest extends CIUnitTestCase
             'scheduled_date' => date('Y-m-d'),
         ]);
         return (int) $this->db->insertID();
+    }
+
+    private function injectMockAuthUser(int $userId, string $group): void
+    {
+        $fakeUser = new class($userId, $group) extends User {
+            public function __construct(private int $testUserId, private string $groupForTest)
+            {
+                parent::__construct([
+                    'id'       => $testUserId,
+                    'username' => 'wave2.user.' . $testUserId,
+                    'email'    => 'wave2.user.' . $testUserId . '@example.org',
+                ]);
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                return in_array($this->groupForTest, $groups, true);
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $testUserId)
+            {
+                parent::__construct($config);
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): int
+            {
+                return $this->testUserId;
+            }
+
+            public function user(): ?User
+            {
+                return $this->fakeUser;
+            }
+
+            public function getAuthenticator(): AuthenticatorInterface
+            {
+                return new class($this->fakeUser) extends SessionAuthenticator {
+                    public function __construct(private User $fakeUser) {}
+
+                    public function loggedIn(): bool
+                    {
+                        return true;
+                    }
+
+                    public function getUser(): ?User
+                    {
+                        return $this->fakeUser;
+                    }
+
+                    public function check(array $credentials): Result
+                    {
+                        return new Result(['success' => false, 'reason' => 'not-used-in-test']);
+                    }
+                };
+            }
+        };
+
+        Services::injectMock('auth', $auth);
     }
 }

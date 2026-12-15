@@ -123,6 +123,7 @@ class WorshipPlanning extends BaseController
 
             if ($songId > 0 && $itemType === 'song') {
                 $song = $this->worshipSongModel
+                    ->forParish($parishId)
                     ->where('id', $songId)
                     ->where('parish_id', $parishId)
                     ->first();
@@ -306,9 +307,11 @@ class WorshipPlanning extends BaseController
             'lyrics' => trim((string) ($this->request->getPost('lyrics') ?? '')) ?: null,
         ];
 
-        if ($this->worshipSongModel->update((int) $songId, $payload)) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
+        if ($this->worshipSongModel->forParish($parishId)->update((int) $songId, $payload)) {
             $this->audit()->log('worship_song.update', [
-                'parish_id' => (int) ($this->getOperationalParishId() ?? 0),
+                'parish_id' => $parishId,
                 'entity_type' => 'worship_song',
                 'entity_id' => (int) $songId,
                 'old_values' => [
@@ -346,9 +349,11 @@ class WorshipPlanning extends BaseController
             return redirect()->to('/worship-planning/songs')->with('error', lang('Worship.songAlreadyInactive'));
         }
 
-        if ($this->worshipSongModel->update((int) $songId, ['is_active' => 0])) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
+        if ($this->worshipSongModel->forParish($parishId)->update((int) $songId, ['is_active' => 0])) {
             $this->audit()->log('worship_song.deactivate', [
-                'parish_id' => (int) ($this->getOperationalParishId() ?? 0),
+                'parish_id' => $parishId,
                 'entity_type' => 'worship_song',
                 'entity_id' => (int) $songId,
                 'meta' => ['title' => (string) ($song['title'] ?? '')],
@@ -379,9 +384,11 @@ class WorshipPlanning extends BaseController
             return redirect()->to('/worship-planning/songs')->with('error', lang('Worship.songAlreadyActive'));
         }
 
-        if ($this->worshipSongModel->update((int) $songId, ['is_active' => 1])) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
+        if ($this->worshipSongModel->forParish($parishId)->update((int) $songId, ['is_active' => 1])) {
             $this->audit()->log('worship_song.reactivate', [
-                'parish_id' => (int) ($this->getOperationalParishId() ?? 0),
+                'parish_id' => $parishId,
                 'entity_type' => 'worship_song',
                 'entity_id' => (int) $songId,
                 'meta' => ['title' => (string) ($song['title'] ?? '')],
@@ -408,9 +415,11 @@ class WorshipPlanning extends BaseController
             return redirect()->to('/worship-planning/songs')->with('error', lang('Worship.songNotFound'));
         }
 
-        if ($this->worshipSongModel->delete((int) $songId)) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+
+        if ($this->worshipSongModel->forParish($parishId)->delete((int) $songId)) {
             $this->audit()->log('worship_song.delete', [
-                'parish_id' => (int) ($this->getOperationalParishId() ?? 0),
+                'parish_id' => $parishId,
                 'entity_type' => 'worship_song',
                 'entity_id' => (int) $songId,
                 'meta' => ['title' => (string) ($song['title'] ?? '')],
@@ -447,12 +456,13 @@ class WorshipPlanning extends BaseController
 
     private function getParishScopedService(int $serviceId): ?array
     {
-        $service = $this->serviceModel->find($serviceId);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service = $this->serviceModel->forParish($parishId)->find($serviceId);
         if (!is_array($service)) {
             return null;
         }
 
-        if ((int) ($service['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        if ((int) ($service['parish_id'] ?? 0) !== $parishId) {
             return null;
         }
 
@@ -461,12 +471,13 @@ class WorshipPlanning extends BaseController
 
     private function getParishScopedSong(int $songId): ?array
     {
-        $song = $this->worshipSongModel->find($songId);
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $song = $this->worshipSongModel->forParish($parishId)->find($songId);
         if (!is_array($song)) {
             return null;
         }
 
-        if ((int) ($song['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        if ((int) ($song['parish_id'] ?? 0) !== $parishId) {
             return null;
         }
 

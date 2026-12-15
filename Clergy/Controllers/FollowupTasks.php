@@ -240,8 +240,9 @@ class FollowupTasks extends BaseController
         }
 
         /** @var \App\Models\CallTaskModel $model */
-        $model = model('CallTaskModel');
-        $task  = $model->find($id);
+        $model    = model('CallTaskModel');
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $task     = $model->forParish($parishId)->find($id);
 
         if (!$task) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Visitors.taskNotFound')], 404);
@@ -251,7 +252,6 @@ class FollowupTasks extends BaseController
         // belong to the operational parish and its person must still be in
         // the visitor domain there. person_id falls back to the linked log
         // for drifted rows; log_id is always set per the follow-up schema.
-        $parishId  = $this->getOperationalParishId();
         $personId  = (int) ($task['person_id'] ?? 0);
         if ($personId <= 0 && !empty($task['log_id'])) {
             $logRow   = $this->logModel->find((int) $task['log_id']);
@@ -264,10 +264,10 @@ class FollowupTasks extends BaseController
 
         $notes = (string) ($this->request->getPost('notes') ?? '');
         if ($notes !== '') {
-            $model->update($id, ['notes' => $notes]);
+            $model->forParish($parishId)->update($id, ['notes' => $notes]);
         }
 
-        if (!$model->markCompleted($id)) {
+        if (!$model->forParish($parishId)->markCompleted($id)) {
             return $this->jsonResponse(['success' => false, 'message' => 'Update failed.'], 500);
         }
 

@@ -544,7 +544,7 @@ class Events extends BaseController
         $audienceFamilyId = (int) ($this->request->getPost('audience_family_id') ?? 0);
 
         if ($visibility === 'volunteers') {
-            $team = $audienceTeamId > 0 ? $this->teamModel->find($audienceTeamId) : null;
+            $team = $audienceTeamId > 0 ? $this->teamModel->forParish($parishId)->find($audienceTeamId) : null;
             if (!is_array($team) || (int) ($team['parish_id'] ?? 0) !== $parishId) {
                 throw new \RuntimeException(lang('Events.errorAudienceTeamRequired'));
             }
@@ -553,7 +553,7 @@ class Events extends BaseController
         }
 
         if ($visibility === 'household') {
-            $family = $audienceFamilyId > 0 ? $this->familyModel->find($audienceFamilyId) : null;
+            $family = $audienceFamilyId > 0 ? $this->familyModel->forParish($parishId)->find($audienceFamilyId) : null;
             if (!is_array($family) || (int) ($family['parish_id'] ?? 0) !== $parishId) {
                 throw new \RuntimeException(lang('Events.errorAudienceFamilyRequired'));
             }

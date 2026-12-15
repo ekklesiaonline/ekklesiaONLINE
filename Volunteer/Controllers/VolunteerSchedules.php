@@ -207,16 +207,17 @@ class VolunteerSchedules extends Volunteers
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
         $teamId = (int) $this->request->getPost('team_id');
 
         // Verify team belongs to parish
-        $team = $this->volunteerTeamModel->find($teamId);
-        if (!$team || (int) ($team['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($teamId);
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return redirect()->back()->withInput()->with('error', lang('Volunteer.invalidTeam'));
         }
 
         $isAffiliated = $this->getMemberParishAffiliationModel()
-            ->isUserAffiliatedWithParish((int) $this->request->getPost('user_id'), (int) ($this->getOperationalParishId() ?? 0), true);
+            ->isUserAffiliatedWithParish((int) $this->request->getPost('user_id'), $parishId, true);
         if (!$isAffiliated) {
             return redirect()->back()->withInput()->with('error', lang('Volunteer.memberOutsideScope'));
         }
@@ -323,15 +324,16 @@ class VolunteerSchedules extends Volunteers
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
         $teamId = (int) $this->request->getPost('team_id');
-        $team = $this->volunteerTeamModel->find($teamId);
-        if (!$team || (int) ($team['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($teamId);
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return redirect()->back()->withInput()->with('error', lang('Volunteer.invalidTeam'));
         }
 
         $userId = (int) $this->request->getPost('user_id');
         $isAffiliated = $this->getMemberParishAffiliationModel()
-            ->isUserAffiliatedWithParish($userId, (int) ($this->getOperationalParishId() ?? 0), true);
+            ->isUserAffiliatedWithParish($userId, $parishId, true);
         if (!$isAffiliated) {
             return redirect()->back()->withInput()->with('error', lang('Volunteer.memberOutsideScope'));
         }
@@ -481,7 +483,7 @@ class VolunteerSchedules extends Volunteers
             return [];
         }
 
-        $team = $this->volunteerTeamModel->find($teamId);
+        $team = $this->volunteerTeamModel->forParish($parishId)->find($teamId);
         if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return [];
         }
@@ -497,8 +499,9 @@ class VolunteerSchedules extends Volunteers
             return null;
         }
 
-        $team = $this->volunteerTeamModel->find((int) ($schedule['team_id'] ?? 0));
-        if (!$team || (int) ($team['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $team = $this->volunteerTeamModel->forParish($parishId)->find((int) ($schedule['team_id'] ?? 0));
+        if (!$team || (int) ($team['parish_id'] ?? 0) !== $parishId) {
             return null;
         }
 
@@ -537,8 +540,9 @@ class VolunteerSchedules extends Volunteers
             return null;
         }
 
-        $service = model('ServiceModel')->select('id, parish_id, service_date')->find($serviceId);
-        if (!$service || (int) ($service['parish_id'] ?? 0) !== (int) ($this->getOperationalParishId() ?? 0)) {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $service = model('ServiceModel')->forParish($parishId)->select('id, parish_id, service_date')->find($serviceId);
+        if (!$service || (int) ($service['parish_id'] ?? 0) !== $parishId) {
             throw new \RuntimeException(lang('Volunteer.invalidLinkedService'));
         }
 

@@ -79,51 +79,94 @@ class BaseTenantModel extends Model
     protected function currentParishId(): int
     {
         $selected = session()->get('selected_parish_id');
-
-        if (is_numeric($selected) && (int) $selected > 0 && $this->isActiveParish((int) $selected)) {
-            return (int) $selected;
-        }
+        $selectedParishId = (is_numeric($selected) && (int) $selected > 0 && $this->isActiveParish((int) $selected))
+            ? (int) $selected
+            : 0;
 
         if (! auth()->loggedIn()) {
-            return 0;
+            return $selectedParishId;
         }
 
+        $user = auth()->user();
         $userId = (int) auth()->id();
-        if ($userId <= 0) {
-            return 0;
+        $isElevated = $user !== null
+            && ($user->inGroup('systemadmin') || $user->inGroup('provinceadmin') || $user->inGroup('dioceseadmin'));
+
+        if ($isElevated && $selectedParishId > 0) {
+            return $selectedParishId;
+        }
+
+        if ($userId > 0) {
+            $homeParishId = $this->resolveHomeParishIdForUser($userId);
+            if ($homeParishId > 0) {
+                return $homeParishId;
+            }
+
+            if ($isElevated) {
+                $defaultParishId = session()->get('default_parish_id');
+                if (is_numeric($defaultParishId) && (int) $defaultParishId > 0
+                    && $this->isActiveParish((int) $defaultParishId)) {
+                    return (int) $defaultParishId;
+                }
+            }
+
+            if ($user !== null && $user->inGroup('clergy')) {
+                try {
+                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                    if ($appointedParishId !== null && $appointedParishId > 0 && $this->isActiveParish($appointedParishId)) {
+                        return $appointedParishId;
+                    }
+                } catch (\Throwable $e) {
+                    // Fall through.
+                }
+            }
+        }
+
+        if (! $isElevated && $selectedParishId > 0) {
+            return $selectedParishId;
+        }
+
+        return 0;
+    }
+
+    private function resolveHomeParishIdForUser(int $userId): int
+    {
+        $db = db_connect();
+
+        try {
+            $affiliation = $db->table('parish_affiliation')
+                ->select('parish_id')
+                ->where('linked_user_id', $userId)
+                ->where('deleted_at IS NULL', null, false)
+                ->orderBy('is_primary', 'DESC')
+                ->orderBy('updated_at', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            $affiliationParishId = (int) ($affiliation['parish_id'] ?? 0);
+            if ($affiliationParishId > 0 && $this->isActiveParish($affiliationParishId)) {
+                return $affiliationParishId;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to profile lookup for minimal test schemas.
         }
 
         try {
-            $profile = db_connect()->table('profile')
+            $profile = $db->table('profile')
+                ->select('parish_id')
                 ->where('user_id', $userId)
                 ->get()
                 ->getRowArray();
+
+            $profileParishId = (int) ($profile['parish_id'] ?? 0);
+            if ($profileParishId > 0 && $this->isActiveParish($profileParishId)) {
+                return $profileParishId;
+            }
         } catch (\Throwable $e) {
-            $profile = null;
+            // Fall through to 0.
         }
 
-        $parishId = ! empty($profile['parish_id']) ? (int) $profile['parish_id'] : 0;
-
-        if ($parishId <= 0) {
-            $defaultParishId = session()->get('default_parish_id');
-            if (is_numeric($defaultParishId) && (int) $defaultParishId > 0
-                && $this->isActiveParish((int) $defaultParishId)) {
-                $parishId = (int) $defaultParishId;
-            }
-        }
-
-        if ($parishId <= 0 && auth()->user()?->inGroup('clergy')) {
-            try {
-                $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
-                if ($appointedParishId !== null && $appointedParishId > 0) {
-                    $parishId = $appointedParishId;
-                }
-            } catch (\Throwable $e) {
-                // Fall through to 0.
-            }
-        }
-
-        return $this->isActiveParish($parishId) ? $parishId : 0;
+        return 0;
     }
 
     private function isActiveParish(int $parishId): bool
