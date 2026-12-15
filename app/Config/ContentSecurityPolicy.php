@@ -102,15 +102,17 @@ class ContentSecurityPolicy extends BaseConfig
 
     /**
      * Specifies valid sources for stylesheets inline
-     * style attributes and `<style>` elements.
+     * style attributes.
      *
-     * NOTE: 'unsafe-inline' is required here — nonces cannot authorize
-     * style="" attributes, which are used pervasively in views.
-     * <style> blocks themselves are authorized by nonce instead.
+     * All inline style="..." attributes in web views have been migrated to
+     * Bootstrap utilities, public/assets/css/ui-utilities.css, and CSP-safe
+     * CSSOM data-attribute hydration (public/assets/js/ui-delegates.js), so
+     * inline style attributes are strictly disallowed. <style> blocks
+     * themselves are authorized by per-request nonce instead.
      *
      * @var list<string>|string
      */
-    public array|string $styleSrcAttr = 'unsafe-inline';
+    public array|string $styleSrcAttr = 'none';
 
     /**
      * Defines the origins from which images can be loaded.

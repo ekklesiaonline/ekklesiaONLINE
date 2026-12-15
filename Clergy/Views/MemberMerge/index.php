@@ -25,7 +25,7 @@
 
     <?php if (empty($pairs)): ?>
         <div class="card-body text-center text-muted py-5">
-            <i class="bi bi-check-circle text-success" style="font-size: 3rem;" aria-hidden="true"></i>
+            <i class="bi bi-check-circle text-success ui-icon-3r" aria-hidden="true"></i>
             <p class="mt-3 mb-0"><?= lang('Members.dedupNoDuplicates') ?></p>
         </div>
     <?php else: ?>
@@ -41,7 +41,7 @@
                         <tr>
                             <th scope="col">
                                 <?= lang('Members.dedupColPersonA') ?>
-                                <span class="badge text-bg-success ms-1 fw-normal" style="font-size:.7em"><?= lang('Members.dedupSuggestedCanonical') ?></span>
+                                <span class="badge text-bg-success ms-1 fw-normal ui-fs-2xs"><?= lang('Members.dedupSuggestedCanonical') ?></span>
                             </th>
                             <th scope="col"><?= lang('Members.dedupColPersonB') ?></th>
                             <th scope="col" class="text-center"><?= lang('Members.dedupColMatchReason') ?></th>

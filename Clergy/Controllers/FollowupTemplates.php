@@ -337,30 +337,11 @@ class FollowupTemplates extends BaseController
         }
 
         $parishId = (int) $this->getOperationalParishId();
+        $template = $this->findTemplateInScope($id, $parishId);
 
-        $template = $this->templateModel->find($id);
-
-        if (!$template) {
+        if ($template === null) {
             return redirect()->to('followup-workflow/templates')->with('error', 'Template not found.');
         }
-
-        // Scope guard: parish-owned templates may only be previewed by their
-        // own parish (upstream/global templates are shared).
-        $templateParishId = (int) ($template['parish_id'] ?? 0);
-        if ($templateParishId !== 0 && $templateParishId !== $parishId) {
-            return redirect()->to('followup-workflow/templates')->with('error', lang('App.errorUnauthorized'));
-        }
-
-        $parish   = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray();
-
-        $sampleVars = [
-            '{first_name}'  => 'Maria',
-            '{last_name}'   => 'García',
-            '{parish_name}' => $parish['name'] ?? 'Grace Parish',
-            '{visit_date}'  => date('F j, Y'),
-            '{clergy_name}' => 'Clergy Juan',
-            '{phone}'       => '(555) 000-0000',
-        ];
 
         // Decode stored variables JSON to show available tags in the UI
         $definedVars = [];
@@ -371,18 +352,14 @@ class FollowupTemplates extends BaseController
             }
         }
 
-        $preview = [
-            'subject'   => $this->applyTemplateVars((string) ($template['subject'] ?? ''), $sampleVars),
-            'body_text' => $this->applyTemplateVars((string) ($template['body_text'] ?? ''), $sampleVars),
-            'body_html' => $this->applyTemplateVars((string) ($template['body_html'] ?? ''), $sampleVars),
-        ];
+        $sample = $this->buildSamplePreview($template, $parishId);
 
         return view('Clergy\Views\FollowupWorkflow/preview_template', array_merge(
             $this->getCommonViewData(lang('Visitors.pageTitlePreviewTemplate')),
             [
                 'template'    => $template,
-                'preview'     => $preview,
-                'sampleVars'  => $sampleVars,
+                'preview'     => $sample['preview'],
+                'sampleVars'  => $sample['sampleVars'],
                 'definedVars' => $definedVars,
             ]
         ));
@@ -418,24 +395,184 @@ class FollowupTemplates extends BaseController
         $visitorId    = (int) $this->request->getPost('visitor_id');
         $parishId   = (int) $this->getOperationalParishId();
 
-        // Load template and guard ownership
-        $template = $this->templateModel->find($templateId);
-        if (! $template) {
+        // Load template scoped to the operational parish (or shared upstream).
+        $template = $this->findTemplateInScope($templateId, $parishId);
+        if ($template === null) {
             return $this->jsonResponse(['success' => false, 'message' => 'Template not found.'], 404);
         }
 
-        $tplParishId = (int) ($template['parish_id'] ?? 0);
-        if ($tplParishId !== 0 && $tplParishId !== $parishId) {
-            return $this->jsonResponse(['success' => false, 'message' => 'Forbidden.'], 403);
+        $parsed = $this->buildParsedPreview($template, $parishId, $visitorId);
+
+        return $this->jsonResponse([
+            'success'          => true,
+            'subject'          => $parsed['subject'],
+            'body_text'        => $parsed['body_text'],
+            'body_html'        => $parsed['body_html'],
+            'preview_html_url' => base_url('followup-workflow/templates/preview-html/' . $templateId)
+                . ($visitorId > 0 ? '?visitor_id=' . $visitorId : ''),
+        ]);
+    }
+
+    /**
+     * Serve a standalone sandboxed HTML document for email template previews.
+     *
+     * Uses a dedicated restrictive CSP that permits inline email CSS while
+     * blocking all scripts, forms, and outbound network requests so the main
+     * application can continue enforcing `style-src-attr 'none'`.
+     */
+    public function previewHtml(int $id)
+    {
+        if ($redirect = $this->requirePermission('followup.view')) {
+            return $redirect;
         }
 
+        $parishId = (int) $this->getOperationalParishId();
+        $template = $this->findTemplateInScope($id, $parishId);
+
+        if ($template === null) {
+            return $this->response->setStatusCode(404)->setBody('Template not found.');
+        }
+
+        $mode = trim((string) ($this->request->getGet('mode') ?? ''));
+        if ($mode === 'sample') {
+            $parsed = $this->buildSamplePreview($template, $parishId)['preview'];
+        } else {
+            $visitorId = (int) ($this->request->getGet('visitor_id') ?? 0);
+            $parsed    = $this->buildParsedPreview($template, $parishId, $visitorId);
+        }
+
+        // Strip CSP nonce placeholders so CI4's autoNonce cannot inject nonces
+        // into the isolated preview policy.
+        $safeBody = str_replace(
+            ['{csp-script-nonce}', '{csp-style-nonce}'],
+            '',
+            $parsed['body_html']
+        );
+
+        $htmlDoc = '<!doctype html><html><head><meta charset="utf-8">'
+            . '<title>' . esc((string) ($parsed['subject'] ?: ($template['name'] ?? 'Email Preview')), 'html') . '</title>'
+            . '</head><body>' . $safeBody . '</body></html>';
+
+        $csp = $this->response->getCSP();
+        foreach ([
+            'default-src',
+            'base-uri',
+            'child-src',
+            'connect-src',
+            'font-src',
+            'form-action',
+            'frame-src',
+            'img-src',
+            'manifest-src',
+            'media-src',
+            'object-src',
+            'plugin-types',
+            'sandbox',
+            'script-src',
+            'script-src-elem',
+            'script-src-attr',
+            'style-src',
+            'style-src-elem',
+            'style-src-attr',
+            'worker-src',
+        ] as $directive) {
+            $csp->clearDirective($directive);
+        }
+
+        $csp->setDefaultSrc('none')
+            ->addBaseURI('none')
+            ->addScriptSrc('none')
+            ->addScriptSrcElem('none')
+            ->addScriptSrcAttr('none')
+            ->addStyleSrc('unsafe-inline')
+            ->addStyleSrcElem('unsafe-inline')
+            ->addStyleSrcAttr('unsafe-inline')
+            ->addImageSrc('data:')
+            ->addFontSrc('none')
+            ->addConnectSrc('none')
+            ->addMediaSrc('none')
+            ->addObjectSrc('none')
+            ->addChildSrc('none')
+            ->addFrameSrc('none')
+            ->addWorkerSrc('none')
+            ->addManifestSrc('none')
+            ->addFormAction('none')
+            ->addSandbox('');
+
+        return $this->response
+            ->setHeader('Cache-Control', 'no-store')
+            ->setContentType('text/html', 'utf-8')
+            ->setBody($htmlDoc);
+    }
+
+    /**
+     * Fetch a template only if it belongs to the operational parish or is a
+     * shared upstream template (parish_id IS NULL).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function findTemplateInScope(int $id, int $parishId): ?array
+    {
+        if ($id <= 0 || $parishId <= 0) {
+            return null;
+        }
+
+        $row = $this->templateModel
+            ->where('id', $id)
+            ->groupStart()
+            ->where('parish_id', $parishId)
+            ->orWhere('parish_id IS NULL', null, false)
+            ->groupEnd()
+            ->first();
+
+        return is_array($row) ? $row : null;
+    }
+
+    /**
+     * Build the static sample-mode preview shared by preview_template() and
+     * previewHtml()?mode=sample so the HTML source tab and rendered iframe match.
+     *
+     * @param array<string, mixed> $template
+     * @return array{sampleVars: array<string, string>, preview: array{subject: string, body_text: string, body_html: string}}
+     */
+    private function buildSamplePreview(array $template, int $parishId): array
+    {
+        $parish = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray();
+
+        $sampleVars = [
+            '{first_name}'  => 'Maria',
+            '{last_name}'   => 'García',
+            '{parish_name}' => (string) ($parish['name'] ?? 'Grace Parish'),
+            '{visit_date}'  => date('F j, Y'),
+            '{clergy_name}' => 'Clergy Juan',
+            '{phone}'       => '(555) 000-0000',
+        ];
+
+        $htmlSampleVars = array_map(static fn ($v) => esc((string) $v, 'html'), $sampleVars);
+
+        return [
+            'sampleVars' => $sampleVars,
+            'preview'    => [
+                'subject'   => $this->applyTemplateVars((string) ($template['subject'] ?? ''), $sampleVars),
+                'body_text' => $this->applyTemplateVars((string) ($template['body_text'] ?? ''), $sampleVars),
+                'body_html' => $this->applyTemplateVars((string) ($template['body_html'] ?? ''), $htmlSampleVars),
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $template
+     * @return array{subject: string, body_text: string, body_html: string}
+     */
+    private function buildParsedPreview(array $template, int $parishId, int $visitorId): array
+    {
         // Load the parish row
         $parish = db_connect()->table('parish')->where('id', $parishId)->get()->getRowArray() ?: null;
 
         // Load parish settings as a flat key→value map
-        $settingModel    = model('ParishSettingModel');
-        $settingsRows    = $settingModel->getParishSettings($parishId);   // rows with key, value
-        $parishSettings  = [];
+        $settingModel   = model('ParishSettingModel');
+        $settingsRows   = $settingModel->getParishSettings($parishId);   // rows with key, value
+        $parishSettings = [];
         foreach ($settingsRows as $row) {
             $parishSettings[(string) $row['key']] = (string) ($row['value'] ?? '');
         }
@@ -448,17 +585,16 @@ class FollowupTemplates extends BaseController
 
         if ($visitor === null) {
             $visitor = [
-                'first_name'  => 'María',
-                'last_name'   => 'García',
-                'visit_date'  => date('Y-m-d'),
-                'phone'       => '(555) 000-0000',
-                'interests'   => '{"children":true,"music":true}',
-                'parish_id'   => $parishId,
+                'first_name' => 'María',
+                'last_name'  => 'García',
+                'visit_date' => date('Y-m-d'),
+                'phone'      => '(555) 000-0000',
+                'interests'  => '{"children":true,"music":true}',
+                'parish_id'  => $parishId,
             ];
         }
 
         // Find next upcoming event for this parish
-        $nextEvent = null;
         $today     = date('Y-m-d H:i:s');
         $nextEvent = db_connect()
             ->table('event')
@@ -473,16 +609,15 @@ class FollowupTemplates extends BaseController
         // Apply token substitution via the helper
         helper('followup_template');
         $vars = parse_template_vars($visitor, $parishSettings, $parish, $nextEvent);
-        // body_html is rendered via innerHTML in the preview modal — escape
-        // substituted values so visitor-supplied fields can't inject markup.
+        // body_html is rendered in a sandboxed preview — escape substituted
+        // values so visitor-supplied fields can't inject markup.
         $htmlVars = array_map(static fn ($v) => esc((string) $v, 'html'), $vars);
 
-        return $this->jsonResponse([
-            'success'   => true,
-            'subject'   => str_replace(array_keys($vars), array_values($vars), (string) ($template['subject']   ?? '')),
+        return [
+            'subject'   => str_replace(array_keys($vars), array_values($vars), (string) ($template['subject'] ?? '')),
             'body_text' => str_replace(array_keys($vars), array_values($vars), (string) ($template['body_text'] ?? '')),
             'body_html' => str_replace(array_keys($htmlVars), array_values($htmlVars), (string) ($template['body_html'] ?? '')),
-        ]);
+        ];
     }
 
 

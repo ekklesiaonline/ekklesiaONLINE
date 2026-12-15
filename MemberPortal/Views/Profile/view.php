@@ -120,11 +120,11 @@ $adminParishNames = $hasAdminScope
                         <?= esc($statusBadgeLabel) ?>
                     </span>
                 </div>
-                <div class="flex-shrink-0 text-center" style="min-width: 160px;">
+                <div class="flex-shrink-0 text-center ui-min-w-160px">
                     <div class="completion-pct text-<?= $completionColor ?>"><?= $completionPct ?>%</div>
                     <div class="text-muted small mb-2"><?= lang('Profile.profileCompletion') ?></div>
                     <div class="completion-bar">
-                        <div class="completion-bar-fill bg-<?= $completionColor ?>" style="width: <?= $completionPct ?>%"></div>
+                        <div class="completion-bar-fill bg-<?= $completionColor ?>" data-progress-width="<?= $completionPct ?>"></div>
                     </div>
                 </div>
             </div>

@@ -59,8 +59,8 @@
                 <label for="person_search" class="form-label"><?= lang('Clergy.linkExistingPerson') ?></label>
                 <input type="text" class="form-control" id="person_search" autocomplete="off" placeholder="<?= esc(lang('Clergy.linkExistingPersonHelp')) ?>">
                 <input type="hidden" id="person_id" name="person_id" value="<?= esc(old('person_id')) ?>">
-                <div id="person_results" class="list-group mt-1" style="display:none;"></div>
-                <div id="person_selected" class="mt-1" style="display:none;"></div>
+                <div id="person_results" class="list-group mt-1 ui-hidden"></div>
+                <div id="person_selected" class="mt-1 ui-hidden"></div>
             </div>
 
             <button type="submit" class="btn btn-primary"><i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.btnSendInvitation') ?></button>

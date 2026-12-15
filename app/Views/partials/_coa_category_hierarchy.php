@@ -25,7 +25,7 @@ $selectedCategoryId = (string) old('category_id', (string) ($selected_category_i
     <div class="mt-3 small" id="category-hierarchy-reference">
         <?php foreach (($account_categories ?? []) as $category): ?>
             <?php $depth = substr_count((string) $category['category_key'], '.'); ?>
-            <div class="py-1" data-account-type="<?= esc($category['account_type']) ?>" data-category-reference="<?= (int) $category['id'] ?>" style="padding-left: <?= $depth * 1.25 ?>rem">
+            <div class="py-1 ui-indent-<?= min(8, max(0, (int) $depth)) ?>" data-account-type="<?= esc($category['account_type']) ?>" data-category-reference="<?= (int) $category['id'] ?>">
                 <?= esc($category['label']) ?><?= empty($category['is_selectable']) ? ' — ' . esc(lang('ChartAccounts.categoryGroup')) : '' ?>
             </div>
         <?php endforeach; ?>

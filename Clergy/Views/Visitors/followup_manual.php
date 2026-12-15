@@ -138,10 +138,10 @@ $canEdit = auth()->user()->can('visitor.edit');
                         <small class="text-muted"><?= lang('Visitors.followupProgressLabel') ?></small>
                         <small id="progressRatio" class="text-muted"><?= $doneActions ?>/<?= $totalActions ?></small>
                     </div>
-                    <div class="progress" style="height: 6px;" role="progressbar"
+                    <div class="progress ui-h-6px" role="progressbar"
                         aria-label="<?= esc(lang('Visitors.followupProgressLabel'), 'attr') ?>"
                         aria-valuenow="<?= $progressPct ?>" aria-valuemin="0" aria-valuemax="100">
-                        <div id="progressBar" class="progress-bar bg-success" style="width: <?= $progressPct ?>%"></div>
+                        <div id="progressBar" class="progress-bar bg-success" data-progress-width="<?= $progressPct ?>"></div>
                     </div>
                 <?php endif; ?>
             </div>
@@ -499,7 +499,7 @@ $canEdit = auth()->user()->can('visitor.edit');
                 </div>
                 <div class="modal-body">
                     <!-- Preview -->
-                    <div class="border rounded p-3 mb-3" id="printLabelPreview" style="font-family: monospace; font-size: 0.95rem; white-space: pre-wrap; min-height: 80px;">
+                    <div class="border rounded p-3 mb-3 font-monospace ui-fs-095 ui-pre-wrap ui-min-h-80px" id="printLabelPreview">
                         <strong><?= esc($visitor['first_name'] . ' ' . $visitor['last_name']) ?></strong>
                         <?php if (!empty($visitor['address'])): ?>
                             <br><?= nl2br((string) esc($visitor['address'])) ?>

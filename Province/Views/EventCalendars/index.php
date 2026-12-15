@@ -24,7 +24,7 @@
                         <?php foreach ($calendars as $calendar): ?>
                             <tr>
                                 <td><?= esc($calendar['name']) ?></td>
-                                <td><span class="badge" style="background-color: <?= esc($calendar['color_hex'], 'attr') ?>;"><?= esc($calendar['color_hex']) ?></span></td>
+                                <td><span class="badge" data-bg-color="<?= esc($calendar['color_hex'], 'attr') ?>"><?= esc($calendar['color_hex']) ?></span></td>
                                 <td><?= $calendar['is_active'] ? lang('App.active') : lang('App.inactive') ?></td>
                                 <td><?= (int) $calendar['sort_order'] ?></td>
                                 <td class="text-end">

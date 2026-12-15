@@ -93,13 +93,13 @@ $statusBadgeMap = [
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 8%;"><?= lang('Finance.periodNumber') ?></th>
-                        <th scope="col" style="width: 25%;"><?= lang('Finance.periodName') ?></th>
-                        <th scope="col" style="width: 12%;"><?= lang('Finance.fiscalYear') ?></th>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.periodStartDate') ?></th>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.periodEndDate') ?></th>
-                        <th scope="col" style="width: 10%;"><?= lang('Finance.periodStatus') ?></th>
-                        <th scope="col" class="text-end" style="width: 15%;"><?= lang('App.colActions') ?></th>
+                        <th scope="col" class="ui-w-8"><?= lang('Finance.periodNumber') ?></th>
+                        <th scope="col" class="ui-w-25"><?= lang('Finance.periodName') ?></th>
+                        <th scope="col" class="ui-w-12"><?= lang('Finance.fiscalYear') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.periodStartDate') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.periodEndDate') ?></th>
+                        <th scope="col" class="ui-w-10"><?= lang('Finance.periodStatus') ?></th>
+                        <th scope="col" class="text-end ui-w-15"><?= lang('App.colActions') ?></th>
                     </tr>
                 </thead>
                 <tbody>

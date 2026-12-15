@@ -81,12 +81,12 @@ $isBalanced = abs(((float) ($entry['total_debit'] ?? 0.0)) - ((float) ($entry['t
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 5%;">#</th>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colAccountCode') ?></th>
-                        <th scope="col" style="width: 35%;"><?= lang('Finance.colAccountName') ?></th>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colAccountType') ?></th>
-                        <th scope="col" class="text-end" style="width: 15%;"><?= lang('Finance.colDebit') ?></th>
-                        <th scope="col" class="text-end" style="width: 15%;"><?= lang('Finance.colCredit') ?></th>
+                        <th scope="col" class="ui-w-5">#</th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colAccountCode') ?></th>
+                        <th scope="col" class="ui-w-35"><?= lang('Finance.colAccountName') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colAccountType') ?></th>
+                        <th scope="col" class="text-end ui-w-15"><?= lang('Finance.colDebit') ?></th>
+                        <th scope="col" class="text-end ui-w-15"><?= lang('Finance.colCredit') ?></th>
                     </tr>
                 </thead>
                 <tbody>

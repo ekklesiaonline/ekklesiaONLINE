@@ -9,6 +9,7 @@
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="<?= base_url('assets/css/ui-utilities.css') ?>">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
 
@@ -36,14 +37,14 @@
 
 <body class="d-flex flex-column align-items-center justify-content-start py-5 px-3">
 
-    <div class="w-100" style="max-width: 520px;">
+    <div class="w-100 ui-max-w-520px">
 
         <?= $this->renderSection('content') ?>
 
     </div>
 
     <!-- Toast container -->
-    <div class="toast-container position-fixed top-0 end-0 p-3" id="appToastContainer" style="z-index: 1100;"></div>
+    <div class="toast-container position-fixed top-0 end-0 p-3 ui-z-toast" id="appToastContainer"></div>
 
     <!-- Bootstrap 5 JS -->
     <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>

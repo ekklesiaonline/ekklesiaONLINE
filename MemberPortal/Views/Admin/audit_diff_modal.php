@@ -105,10 +105,10 @@ function showAuditDiff(oldValues, newValues) {
     let html = '<div class="table-responsive">';
     html += '<table class="table table-sm table-hover align-middle mb-0">';
     html += '<thead><tr>';
-    html += '<th scope="col" style="width: 28%;"><?= esc($colFieldLabel) ?></th>';
-    html += '<th scope="col" style="width: 32%;"><?= esc(lang('App.oldValues') ?? 'Old Value') ?></th>';
-    html += '<th scope="col" style="width: 32%;"><?= esc(lang('App.newValues') ?? 'New Value') ?></th>';
-    html += '<th scope="col" style="width: 8%;" class="text-center"><?= esc($colChangeLabel) ?></th>';
+    html += '<th scope="col" class="ui-w-28"><?= esc($colFieldLabel) ?></th>';
+    html += '<th scope="col" class="ui-w-32"><?= esc(lang('App.oldValues') ?? 'Old Value') ?></th>';
+    html += '<th scope="col" class="ui-w-32"><?= esc(lang('App.newValues') ?? 'New Value') ?></th>';
+    html += '<th scope="col" class="ui-w-8 text-center"><?= esc($colChangeLabel) ?></th>';
     html += '</tr></thead>';
     html += '<tbody>';
     
@@ -180,7 +180,7 @@ function formatValue(value, isRemoved = false, isAdded = false) {
             json = json.slice(0, 5000);
             truncated = true;
         }
-        return '<pre class="mb-0 small p-2 rounded bg-body-tertiary border text-break font-monospace" style="max-height: 250px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;">'
+        return '<pre class="mb-0 small p-2 rounded bg-body-tertiary border text-break font-monospace ui-max-h-250px overflow-y-auto ui-pre-wrap-break-all">'
             + escapeHtml(json)
             + (truncated ? '\n... (truncated)' : '')
             + '</pre>';

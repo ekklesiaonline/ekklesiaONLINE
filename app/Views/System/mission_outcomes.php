@@ -142,7 +142,7 @@ $renderDelta = static function ($delta, bool $float = false): string {
         <div class="card h-100">
             <div class="card-header"><strong><?= lang('System.networkAttendanceTrend') ?></strong></div>
             <div class="card-body">
-                <div style="height: 320px;">
+                <div class="ui-h-320px">
                     <canvas id="networkAttendanceTrendChart"></canvas>
                 </div>
             </div>
@@ -152,7 +152,7 @@ $renderDelta = static function ($delta, bool $float = false): string {
         <div class="card h-100">
             <div class="card-header"><strong><?= lang('System.provinceAttendanceComparison') ?></strong></div>
             <div class="card-body">
-                <div style="height: 320px;">
+                <div class="ui-h-320px">
                     <canvas id="provinceAttendanceComparisonChart"></canvas>
                 </div>
             </div>
@@ -162,7 +162,7 @@ $renderDelta = static function ($delta, bool $float = false): string {
         <div class="card h-100">
             <div class="card-header"><strong><?= lang('System.affiliationTrend') ?></strong></div>
             <div class="card-body">
-                <div style="height: 320px;">
+                <div class="ui-h-320px">
                     <canvas id="affiliationTrendChart"></canvas>
                 </div>
             </div>
@@ -172,7 +172,7 @@ $renderDelta = static function ($delta, bool $float = false): string {
         <div class="card h-100">
             <div class="card-header"><strong><?= lang('System.provinceActiveMembersComparison') ?></strong></div>
             <div class="card-body">
-                <div style="height: 320px;">
+                <div class="ui-h-320px">
                     <canvas id="provinceActiveMembersComparisonChart"></canvas>
                 </div>
             </div>

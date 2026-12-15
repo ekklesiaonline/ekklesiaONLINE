@@ -119,7 +119,7 @@ $emailRecipient = trim((string) (old('recipient_email', $summary['report_prepare
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
     <form method="get" action="<?= base_url('parochial-report') ?>" class="d-flex align-items-center gap-2">
         <label for="yearSelect" class="form-label mb-0 fw-semibold"><?= lang('App.reportYear') ?>:</label>
-        <select id="yearSelect" name="year" class="form-select form-select-sm" style="width:auto" data-auto-submit="1">
+        <select id="yearSelect" name="year" class="form-select form-select-sm w-auto" data-auto-submit="1">
             <?php foreach ($years as $yr): ?>
                 <option value="<?= $yr ?>" <?= (int) $yr === (int) $year ? 'selected' : '' ?>><?= $yr ?></option>
             <?php endforeach; ?>
@@ -137,7 +137,7 @@ $emailRecipient = trim((string) (old('recipient_email', $summary['report_prepare
                 <input type="hidden" name="recompute" value="1">
             <?php endif; ?>
             <label for="parochialPaperSize" class="form-label mb-0 small fw-semibold">Paper</label>
-            <select id="parochialPaperSize" name="paper_size" class="form-select form-select-sm" style="width:auto">
+            <select id="parochialPaperSize" name="paper_size" class="form-select form-select-sm w-auto">
                 <option value="letter">Letter</option>
                 <option value="a4">A4</option>
             </select>
@@ -160,13 +160,12 @@ $emailRecipient = trim((string) (old('recipient_email', $summary['report_prepare
                 id="parochialEmailRecipient"
                 type="email"
                 name="recipient_email"
-                class="form-control form-control-sm"
-                style="width:15rem"
+                class="form-control form-control-sm ui-w-15r"
                 value="<?= esc($emailRecipient) ?>"
                 placeholder="<?= esc(lang('App.prEmailPdfRecipientPlaceholder')) ?>"
                 required>
             <label for="parochialEmailPaperSize" class="form-label mb-0 small fw-semibold">Paper</label>
-            <select id="parochialEmailPaperSize" name="paper_size" class="form-select form-select-sm" style="width:auto">
+            <select id="parochialEmailPaperSize" name="paper_size" class="form-select form-select-sm w-auto">
                 <option value="letter">Letter</option>
                 <option value="a4">A4</option>
             </select>

@@ -145,7 +145,7 @@ $rotatedUrl   = session('card_token_rotated');
 
                     <div id="csvImportErrors" class="alert alert-danger d-none mb-3"></div>
                     <div id="csvImportProgress" class="d-none mb-3">
-                        <div class="progress" style="height: 6px;">
+                        <div class="progress ui-h-6px">
                             <div class="progress-bar progress-bar-striped progress-bar-animated w-100"></div>
                         </div>
                         <p class="text-muted small mt-2 mb-0"><?= lang('Visitors.importUploading') ?></p>
@@ -174,13 +174,12 @@ $rotatedUrl   = session('card_token_rotated');
                 <!-- QR code image – served from the server-side proxy route -->
                 <img src="<?= base_url('visitors/import/qr') ?>"
                     alt="<?= esc(lang('Visitors.importQrAlt', [$parish['name']])) ?>"
-                    class="img-fluid mb-3 border rounded p-2"
-                    style="max-width: 220px;"
+                    class="img-fluid mb-3 border rounded p-2 ui-max-w-220px"
                     id="qrCodeImg">
 
                 <div class="d-flex flex-column gap-2 align-items-center">
                     <!-- Copy link button -->
-                    <div class="input-group" style="max-width: 340px;">
+                    <div class="input-group ui-max-w-340px">
                         <input type="text" class="form-control form-control-sm font-monospace"
                             id="cardUrlInput"
                             value="<?= esc($cardUrl) ?>"

@@ -33,7 +33,7 @@
                         <label for="member_search" class="form-label"><?= lang('Attendance.memberSearchLabel') ?></label>
                         <input type="text" id="member_search" class="form-control" autocomplete="off" placeholder="<?= esc(lang('Attendance.memberSearchPlaceholder')) ?>" required>
                         <input type="hidden" id="user_id" name="user_id" required>
-                        <div id="member_results" class="list-group position-absolute w-100 mt-1 shadow-sm d-none" style="z-index: 10; max-height: 260px; overflow-y: auto;"></div>
+                        <div id="member_results" class="list-group position-absolute w-100 mt-1 shadow-sm d-none ui-z-dropdown ui-max-h-260px overflow-y-auto"></div>
                     </div>
 
                     <div class="row g-3 mb-3">

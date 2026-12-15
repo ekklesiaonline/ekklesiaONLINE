@@ -57,7 +57,7 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
             <div class="card-body">
                 <?php if (!empty($event['cover_path'])): ?>
                     <div class="mb-3">
-                        <img src="<?= base_url('media/event-cover/' . (int) ($event['id'] ?? 0)) ?>" alt="<?= esc(lang('App.eventCover')) ?>" class="img-thumbnail w-100" style="max-height: 280px; object-fit: cover;">
+                        <img src="<?= base_url('media/event-cover/' . (int) ($event['id'] ?? 0)) ?>" alt="<?= esc(lang('App.eventCover')) ?>" class="img-thumbnail w-100 ui-cover-280">
                     </div>
                 <?php endif; ?>
 
@@ -80,7 +80,7 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
                     <span class="badge border border-info text-info-emphasis fw-normal"><?= esc(ucfirst((string) ($event['event_type'] ?? 'general'))) ?></span>
                     <?php if (!empty($event['calendar_name'])): ?>
                         <?php // Border carries the calendar color; text stays theme-aware so white/light colors remain readable. ?>
-                        <span class="badge border ms-1 fw-normal text-body" style="border-color: <?= esc($calendarColor) ?>;">
+                        <span class="badge border ms-1 fw-normal text-body" data-border-color="<?= esc($calendarColor, 'attr') ?>">
                             <?= esc((string) $event['calendar_name']) ?>
                         </span>
                     <?php endif; ?>
@@ -177,7 +177,7 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
                                             <?php if (auth()->user()->can('event.checkin') && !empty($registration['can_manage'])): ?>
                                                 <form method="post" action="<?= base_url('events/registrations/' . (int) $registration['id'] . '/status') ?>" class="d-flex gap-1 align-items-center">
                                                     <?= csrf_field() ?>
-                                                    <select name="status" class="form-select form-select-sm" style="max-width: 140px;">
+                                                    <select name="status" class="form-select form-select-sm ui-max-w-140px">
                                                         <option value="registered" <?= ($registration['status'] ?? '') === 'registered' ? 'selected' : '' ?>><?= lang('Events.statusRegistered') ?></option>
                                                         <option value="checked_in" <?= ($registration['status'] ?? '') === 'checked_in' ? 'selected' : '' ?>><?= lang('Events.statusCheckedIn') ?></option>
                                                         <option value="cancelled" <?= ($registration['status'] ?? '') === 'cancelled' ? 'selected' : '' ?>><?= lang('Events.statusCancelled') ?></option>

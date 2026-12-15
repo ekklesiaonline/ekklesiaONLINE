@@ -10,7 +10,7 @@
     </div>
 
     <div class="card-body p-5">
-        <div class="mb-4" style="font-size: 3.5rem; line-height: 1;">
+        <div class="mb-4 ui-icon-3r5">
             🙏
         </div>
         <h3 class="fw-bold mb-2"><?= lang('Visitors.ccThanksTitle') ?></h3>

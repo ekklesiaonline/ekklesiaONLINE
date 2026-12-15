@@ -1,10 +1,73 @@
 /**
- * Shared CSP-safe delegated UI event handlers.
- * Replaces inline onchange/onsubmit/onclick/onerror attributes across views so
- * Content-Security-Policy can enforce `script-src-attr 'none'`.
+ * Shared CSP-safe delegated UI event handlers and CSSOM style hydrator.
+ * Replaces inline onchange/onsubmit/onclick/onerror and style="..." attributes
+ * across views so Content-Security-Policy can enforce `script-src-attr 'none'`
+ * and `style-src-attr 'none'`.
  */
 (function () {
     'use strict';
+
+    var HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+
+    function isValidHexColor(val) {
+        return typeof val === 'string' && HEX_COLOR_RE.test(val.trim());
+    }
+
+    function hydrateDynamicStyles(root) {
+        var scope = root && root.querySelectorAll ? root : document;
+        if (!scope || !scope.querySelectorAll) {
+            return;
+        }
+
+        var selector = '[data-progress-width],[data-bg-color],[data-text-color],[data-border-color],[data-css-var-event-color],[data-css-var-agenda-color]';
+        var nodes = scope.querySelectorAll(selector);
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            if (!el || !el.style || !el.dataset) {
+                continue;
+            }
+
+            if (el.dataset.progressWidth !== undefined) {
+                var rawWidth = String(el.dataset.progressWidth);
+                if (/^\s*\d+(?:\.\d+)?\s*$/.test(rawWidth)) {
+                    var num = parseFloat(rawWidth);
+                    if (Number.isFinite(num)) {
+                        var clamped = Math.max(0, Math.min(100, num));
+                        el.style.width = clamped + '%';
+                    }
+                }
+            }
+
+            if (isValidHexColor(el.dataset.bgColor)) {
+                el.style.backgroundColor = el.dataset.bgColor.trim();
+            }
+
+            if (isValidHexColor(el.dataset.textColor)) {
+                el.style.color = el.dataset.textColor.trim();
+            }
+
+            if (isValidHexColor(el.dataset.borderColor)) {
+                var borderHex = el.dataset.borderColor.trim();
+                if (el.dataset.borderImportant === '1' && typeof el.style.setProperty === 'function') {
+                    el.style.setProperty('border-color', borderHex, 'important');
+                } else {
+                    el.style.borderColor = borderHex;
+                }
+            }
+
+            if (isValidHexColor(el.dataset.cssVarEventColor) && typeof el.style.setProperty === 'function') {
+                el.style.setProperty('--event-color', el.dataset.cssVarEventColor.trim());
+            }
+
+            if (isValidHexColor(el.dataset.cssVarAgendaColor) && typeof el.style.setProperty === 'function') {
+                el.style.setProperty('--agenda-color', el.dataset.cssVarAgendaColor.trim());
+            }
+        }
+    }
+
+    if (typeof window !== 'undefined') {
+        window.hydrateDynamicStyles = hydrateDynamicStyles;
+    }
 
     function applyImgFallback(img) {
         if (!img) {
@@ -35,6 +98,8 @@
     }, true);
 
     document.addEventListener('DOMContentLoaded', function () {
+        hydrateDynamicStyles(document);
+
         var imgs = document.querySelectorAll('img[data-img-fallback], img[data-img-fallback-id]');
         for (var i = 0; i < imgs.length; i++) {
             var img = imgs[i];

@@ -161,14 +161,14 @@ $statusColorMap = [
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 14%;"><?= lang('Finance.colEntryNumber') ?></th>
-                        <th scope="col" style="width: 11%;"><?= lang('Finance.colEntryDate') ?></th>
-                        <th scope="col" style="width: 11%;"><?= lang('Finance.colSource') ?></th>
-                        <th scope="col" style="width: 26%;"><?= lang('Finance.colMemo') ?></th>
-                        <th scope="col" class="text-center" style="width: 8%;"><?= lang('Finance.colLineCount') ?></th>
-                        <th scope="col" class="text-end" style="width: 11%;"><?= lang('Finance.colDebit') ?></th>
-                        <th scope="col" class="text-end" style="width: 11%;"><?= lang('Finance.colCredit') ?></th>
-                        <th scope="col" style="width: 8%;"><?= lang('Finance.colStatus') ?></th>
+                        <th scope="col" class="ui-w-14"><?= lang('Finance.colEntryNumber') ?></th>
+                        <th scope="col" class="ui-w-11"><?= lang('Finance.colEntryDate') ?></th>
+                        <th scope="col" class="ui-w-11"><?= lang('Finance.colSource') ?></th>
+                        <th scope="col" class="ui-w-26"><?= lang('Finance.colMemo') ?></th>
+                        <th scope="col" class="text-center ui-w-8"><?= lang('Finance.colLineCount') ?></th>
+                        <th scope="col" class="text-end ui-w-11"><?= lang('Finance.colDebit') ?></th>
+                        <th scope="col" class="text-end ui-w-11"><?= lang('Finance.colCredit') ?></th>
+                        <th scope="col" class="ui-w-8"><?= lang('Finance.colStatus') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -200,7 +200,7 @@ $statusColorMap = [
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="text-truncate" style="max-width: 320px;" title="<?= esc($entry['memo'] ?? '') ?>">
+                                    <div class="text-truncate ui-max-w-320px" title="<?= esc($entry['memo'] ?? '') ?>">
                                         <?= esc($entry['memo'] ?: '—') ?>
                                     </div>
                                 </td>
@@ -278,10 +278,10 @@ $statusColorMap = [
                         <table class="table table-sm align-middle mb-0">
                             <thead>
                                 <tr>
-                                    <th scope="col" style="width: 20%;"><?= lang('Finance.colAccountCode') ?></th>
-                                    <th scope="col" style="width: 40%;"><?= lang('Finance.colAccountName') ?></th>
-                                    <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colDebit') ?></th>
-                                    <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colCredit') ?></th>
+                                    <th scope="col" class="ui-w-20"><?= lang('Finance.colAccountCode') ?></th>
+                                    <th scope="col" class="ui-w-40"><?= lang('Finance.colAccountName') ?></th>
+                                    <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colDebit') ?></th>
+                                    <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colCredit') ?></th>
                                 </tr>
                             </thead>
                             <tbody id="modalLinesBody"></tbody>

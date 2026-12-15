@@ -340,11 +340,11 @@ $kpiTile = static function (
                                             <?= esc(trim(($ct['first_name'] ?? '') . ' ' . ($ct['last_name'] ?? ''))) ?>
                                         </div>
                                         <?php if ($ctIsManual && !empty($ct['title'])): ?>
-                                            <div class="text-muted" style="font-size:.75rem;">
+                                            <div class="text-muted ui-fs-xs">
                                                 <?= esc($ct['title']) ?>
                                             </div>
                                         <?php endif; ?>
-                                        <div class="text-muted" style="font-size:.75rem;">
+                                        <div class="text-muted ui-fs-xs">
                                             <?= esc($ct['scheduled_date'] ?? '') ?>
                                         </div>
                                     </div>

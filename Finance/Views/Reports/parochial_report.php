@@ -131,9 +131,9 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colParochialLine') ?></th>
-                        <th scope="col" style="width: 65%;"><?= lang('Finance.colDescription') ?></th>
-                        <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colParochialLine') ?></th>
+                        <th scope="col" class="ui-w-65"><?= lang('Finance.colDescription') ?></th>
+                        <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -168,9 +168,9 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colParochialLine') ?></th>
-                        <th scope="col" style="width: 65%;"><?= lang('Finance.colDescription') ?></th>
-                        <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colParochialLine') ?></th>
+                        <th scope="col" class="ui-w-65"><?= lang('Finance.colDescription') ?></th>
+                        <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -255,9 +255,9 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colParochialLine') ?></th>
-                        <th scope="col" style="width: 65%;"><?= lang('Finance.colDescription') ?></th>
-                        <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colParochialLine') ?></th>
+                        <th scope="col" class="ui-w-65"><?= lang('Finance.colDescription') ?></th>
+                        <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -321,9 +321,9 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colParochialLine') ?></th>
-                        <th scope="col" style="width: 65%;"><?= lang('Finance.colDescription') ?></th>
-                        <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colParochialLine') ?></th>
+                        <th scope="col" class="ui-w-65"><?= lang('Finance.colDescription') ?></th>
+                        <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -394,9 +394,9 @@ $badgeColor = $isSurplus ? 'success' : 'danger';
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colParochialLine') ?></th>
-                        <th scope="col" style="width: 65%;"><?= lang('Finance.colDescription') ?></th>
-                        <th scope="col" class="text-end" style="width: 20%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colParochialLine') ?></th>
+                        <th scope="col" class="ui-w-65"><?= lang('Finance.colDescription') ?></th>
+                        <th scope="col" class="text-end ui-w-20"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>

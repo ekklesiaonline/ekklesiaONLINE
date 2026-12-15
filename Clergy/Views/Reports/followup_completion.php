@@ -78,7 +78,7 @@
             <small class="text-muted ms-auto"><?= lang('Visitors.rptCompletionChartNote') ?></small>
         </div>
         <div class="card-body">
-            <div style="height: 340px;">
+            <div class="ui-h-340px">
                 <canvas id="completionChart" aria-label="<?= esc(lang('Visitors.rptCompletionChartAria')) ?>" role="img"></canvas>
             </div>
         </div>
@@ -99,7 +99,7 @@
                         <th scope="col" class="text-end"><?= lang('Visitors.rptColCompleted') ?></th>
                         <th scope="col" class="text-end"><?= lang('Visitors.rptColMissed') ?></th>
                         <th scope="col" class="text-end"><?= lang('Visitors.rptColCompletionPct') ?></th>
-                        <th scope="col" style="min-width:140px;"><?= lang('Visitors.rptColProgress') ?></th>
+                        <th scope="col" class="ui-min-w-140px"><?= lang('Visitors.rptColProgress') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -117,10 +117,10 @@
                             <td class="text-end text-danger"><?= $missed ?></td>
                             <td class="text-end fw-semibold"><?= $pct ?>%</td>
                             <td>
-                                <div class="progress" style="height:10px;" title="<?= $pct ?>%">
+                                <div class="progress ui-h-10px" title="<?= $pct ?>%">
                                     <div class="progress-bar <?= $barClass ?>"
                                         role="progressbar"
-                                        style="width:<?= $pct ?>%"
+                                        data-progress-width="<?= $pct ?>"
                                         aria-valuenow="<?= $pct ?>"
                                         aria-valuemin="0"
                                         aria-valuemax="100"></div>

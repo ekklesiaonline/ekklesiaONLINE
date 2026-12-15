@@ -83,9 +83,8 @@
                                                             <span><?= esc(($participant['first_name'] ?? '') . ' ' . ($participant['last_name'] ?? '')) ?></span>
                                                             <?php if (auth()->user()->can('member.edit')): ?>
                                                                 <div class="d-flex gap-1 align-items-center">
-                                                                    <select class="form-select form-select-sm participant-role-select"
-                                                                        data-participant-id="<?= (int) ($participant['id'] ?? 0) ?>"
-                                                                        style="width: auto; min-width: 110px;">
+                                                                    <select class="form-select form-select-sm participant-role-select w-auto ui-min-w-110px"
+                                                                        data-participant-id="<?= (int) ($participant['id'] ?? 0) ?>">
                                                                         <?php foreach (['Godparent', 'Sponsor', 'Witness', 'Celebrant', 'Parent', 'Spouse', 'Other'] as $role): ?>
                                                                             <option value="<?= $role ?>" <?= (($participant['participant_role'] ?? '') === $role) ? 'selected' : '' ?>><?= lang('Sacraments.participant' . $role) ?></option>
                                                                         <?php endforeach; ?>

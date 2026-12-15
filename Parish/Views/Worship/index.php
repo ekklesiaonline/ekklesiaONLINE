@@ -56,7 +56,7 @@ $formatLocalizedDate = static function (?string $value): string {
                 <h5 class="mb-0"><i class="bi bi-calendar-event" aria-hidden="true"></i> <?= lang('Dashboard.recentServices') ?></h5>
                 <a href="<?= base_url('services') ?>" class="btn btn-sm btn-outline-primary"><?= lang('App.viewAll') ?></a>
             </div>
-            <div class="card-body" style="min-height: 350px;">
+            <div class="card-body ui-min-h-350px">
                 <?php if (!empty($recent_services)): ?>
                     <div class="table-responsive">
                         <table class="table table-sm">
@@ -91,11 +91,11 @@ $formatLocalizedDate = static function (?string $value): string {
             <div class="card-header">
                 <h5 class="mb-0"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> <?= lang('Dashboard.parishSundayAttendanceTitle') ?></h5>
             </div>
-            <div class="card-body" style="min-height: 350px;">
+            <div class="card-body ui-min-h-350px">
                 <?php if (empty($sunday_attendance_has_data)): ?>
                     <div class="alert alert-light border small"><?= lang('Dashboard.diocesanSundayAttendanceNoDataForPeriod') ?></div>
                 <?php endif; ?>
-                <div style="height: 280px;">
+                <div class="ui-h-280px">
                     <canvas id="worshipAttendanceChart"></canvas>
                 </div>
             </div>

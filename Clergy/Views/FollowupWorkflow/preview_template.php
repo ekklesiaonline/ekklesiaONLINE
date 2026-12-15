@@ -91,7 +91,7 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
                     </p>
                     <hr>
                 <?php endif; ?>
-                <pre class="mb-0 small" style="white-space: pre-wrap; word-break: break-word;"><?= esc($preview['body_text']) ?></pre>
+                <pre class="mb-0 small ui-pre-wrap-break"><?= esc($preview['body_text']) ?></pre>
             </div>
         </div>
 
@@ -110,14 +110,13 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
                 <div class="card-body p-0">
                     <!-- Rendered view in sandboxed iframe -->
                     <iframe id="htmlPreviewFrame"
-                        sandbox="allow-same-origin"
-                        class="w-100 border-0 rounded-bottom"
-                        style="min-height: 260px;"
+                        sandbox=""
+                        src="<?= esc(base_url('followup-workflow/templates/preview-html/' . (int) $template['id']) . '?mode=sample', 'attr') ?>"
+                        class="w-100 border-0 rounded-bottom ui-min-h-260px"
                         title="<?= esc(lang('Visitors.tplHtmlPreviewLabel')) ?>"></iframe>
                     <!-- Raw source -->
                     <pre id="htmlPreviewSource"
-                        class="d-none mb-0 p-3 small"
-                        style="white-space: pre-wrap; word-break: break-word;"><?= esc($preview['body_html']) ?></pre>
+                        class="d-none mb-0 p-3 small ui-pre-wrap-break"><?= esc($preview['body_html']) ?></pre>
                 </div>
             </div>
         <?php endif; ?>
@@ -154,19 +153,8 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
 <?php if (!empty($htmlBody)): ?>
     <script {csp-script-nonce}>
         document.addEventListener('DOMContentLoaded', function() {
-            // Inject HTML into iframe once DOM is ready
             const frame = document.getElementById('htmlPreviewFrame');
             const source = document.getElementById('htmlPreviewSource');
-            const rawHtml = <?= json_encode($htmlBody) ?>;
-
-            if (frame) {
-                const doc = frame.contentDocument ?? frame.contentWindow?.document;
-                if (doc) {
-                    doc.open();
-                    doc.write(rawHtml);
-                    doc.close();
-                }
-            }
 
             // Toggle rendered / source
             document.getElementById('btnHtmlRendered')?.addEventListener('click', function() {

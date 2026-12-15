@@ -170,15 +170,15 @@ $exportFilterParams = array_filter([
             <div class="card-header d-flex justify-content-between align-items-center">
                 <div class="d-flex align-items-center">
                     <strong><?= lang('App.auditActivityChart') ?></strong>
-                    <span id="liveIndicator" class="badge bg-success ms-2" style="display: none;">
-                        <i class="bi bi-circle-fill" style="font-size: 8px;" aria-hidden="true"></i> <?= lang('App.auditLive') ?>
+                    <span id="liveIndicator" class="badge bg-success ms-2 ui-hidden">
+                        <i class="bi bi-circle-fill ui-fs-8px" aria-hidden="true"></i> <?= lang('App.auditLive') ?>
                     </span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
                     <button id="toggleLiveBtn" class="btn btn-sm btn-outline-secondary" data-enable-live="<?= lang('App.auditEnableLive') ?>" data-disable-live="<?= lang('App.auditDisableLive') ?>">
                         <i class="bi bi-play-circle" aria-hidden="true"></i> <?= lang('App.auditEnableLive') ?>
                     </button>
-                    <select id="timeRangeSelector" class="form-select form-select-sm" style="width: auto;">
+                    <select id="timeRangeSelector" class="form-select form-select-sm w-auto">
                         <option value="24h"><?= lang('App.auditLast24Hours') ?></option>
                         <option value="7d"><?= lang('App.auditLast7Days') ?></option>
                         <option value="30d"><?= lang('App.auditLast30Days') ?></option>
@@ -186,7 +186,7 @@ $exportFilterParams = array_filter([
                 </div>
             </div>
             <div class="card-body">
-                <div style="position: relative; height: 220px;">
+                <div class="position-relative ui-h-220px">
                     <canvas id="activityChart"></canvas>
                 </div>
             </div>

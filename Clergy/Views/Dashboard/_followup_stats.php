@@ -76,8 +76,8 @@
             <div class="card-header">
                 <h5 class="mb-0"><i class="bi bi-people" aria-hidden="true"></i> <?= lang('Dashboard.followupNewVisitorsPerWeek') ?></h5>
             </div>
-            <div class="card-body" style="min-height: 220px;">
-                <div style="height: 200px; max-height: 200px;">
+            <div class="card-body ui-min-h-220px">
+                <div class="ui-h-200px ui-max-h-200px">
                     <canvas id="newVisitorsPerWeekChart"></canvas>
                 </div>
             </div>

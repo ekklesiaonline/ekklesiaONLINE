@@ -148,7 +148,7 @@
                                         <?php $accountTypeLabelMap = ['income' => lang('Treasurer.accountTypeIncome'), 'expense' => lang('Treasurer.accountTypeExpense')]; ?>
                                         <span class="badge border border-<?= $accountType === 'income' ? 'success' : 'danger' ?> text-<?= $accountType === 'income' ? 'success' : 'danger' ?> fw-normal"><?= esc($accountTypeLabelMap[$accountType] ?? ucfirst($accountType)) ?></span>
                                     </td>
-                                    <td class="text-end" style="min-width: 180px;">
+                                    <td class="text-end ui-min-w-180px">
                                         <?php if ($canManageBudget): ?>
                                             <input type="number" step="0.01" min="0" class="form-control text-end" name="budget_amounts[<?= (int) $line['chart_account_id'] ?>]" value="<?= number_format((float) ($line['budget_amount'] ?? 0), 2, '.', '') ?>">
                                         <?php else: ?>

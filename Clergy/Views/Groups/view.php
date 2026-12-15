@@ -172,7 +172,7 @@ $dayLabel = ($group['meeting_day'] ?? '') !== '' ? lang($dayKey) : null;
                                             <form method="post" action="<?= base_url('groups/members/' . (int) $group['id'] . '/role') ?>" class="d-inline-flex gap-1 align-items-center">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="person_id" value="<?= (int) $member['person_id'] ?>">
-                                                <select name="role" class="form-select form-select-sm" style="width:auto;" aria-label="<?= esc(lang('Groups.role'), 'attr') ?>">
+                                                <select name="role" class="form-select form-select-sm w-auto" aria-label="<?= esc(lang('Groups.role'), 'attr') ?>">
                                                     <?php foreach (($roles ?? []) as $role): ?>
                                                         <option value="<?= esc($role) ?>" <?= $memberRole === $role ? 'selected' : '' ?>><?= lang($roleLabelKeys[$role] ?? 'Groups.roleMember') ?></option>
                                                     <?php endforeach; ?>

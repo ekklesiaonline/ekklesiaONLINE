@@ -51,10 +51,7 @@ and reach production through the standard deployment runbook
   against database-only leaks such as SQL dumps, backups, or SQL injection, not
   against full host compromise where both `.env` and database access are
   obtained together.)*
-- Findings from automated scanners without demonstrated impact, including
-  reports solely flagging the documented transitional
-  `script-src-attr 'unsafe-inline'` or `style-src-attr 'unsafe-inline'` CSP
-  attribute concessions without an injectable sink.
+- Findings from automated scanners without demonstrated impact.
 - Social-engineering attacks against staff or congregants.
 
 ### Priority Areas
@@ -167,11 +164,9 @@ mandatory acceptance criteria on every pull request (mirrored in
   CSRF (`tokenRandomize = true`, per-request regeneration, `csrfTokenHeader`
   rotation for `fetch()`), `SecureHeaders`, `ForceHTTPS` in production,
   `Honeypot`, and nonce-based CSP (`{csp-script-nonce}` / `{csp-style-nonce}`,
-  `docs/CONTENT_SECURITY_POLICY.md`, with `script-src-attr 'none'` and
-  `style-src-attr 'unsafe-inline'` retained only as a documented transitional
-  concession for inline `style="..."` attributes). All
-  rendered output uses `esc()`, and client JS uses `textContent` for
-  server-derived strings.
+  `docs/CONTENT_SECURITY_POLICY.md`, enforcing both `script-src-attr 'none'`
+  and `style-src-attr 'none'`). All rendered output uses `esc()`, and client
+  JS uses `textContent` for server-derived strings.
 - **Data protection & credential mail:** Sensitive PII, donation/fund amounts,
   and encrypted settings use authenticated encryption at rest (`AES-256-CTR` +
   `HMAC-SHA512`, `enc:v1:` envelope via `DataEncryption`) paired with keyed

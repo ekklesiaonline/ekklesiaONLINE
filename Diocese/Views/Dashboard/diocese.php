@@ -82,11 +82,11 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
                         <option value="custom" <?= $current_period === 'custom' ? 'selected' : '' ?>><?= lang('Dashboard.periodCustom') ?></option>
                     </select>
                 </div>
-                <div class="col-md-2" id="customDatesDiv" style="display: <?= $current_period === 'custom' ? 'block' : 'none' ?>;">
+                <div class="col-md-2 <?= $current_period === 'custom' ? '' : 'ui-hidden' ?>" id="customDatesDiv">
                     <label class="form-label"><?= lang('Dashboard.startDate') ?></label>
                     <input type="date" name="start_date" class="form-control" value="<?= esc($start_date) ?>">
                 </div>
-                <div class="col-md-2" id="customDatesDiv2" style="display: <?= $current_period === 'custom' ? 'block' : 'none' ?>;">
+                <div class="col-md-2 <?= $current_period === 'custom' ? '' : 'ui-hidden' ?>" id="customDatesDiv2">
                     <label class="form-label"><?= lang('Dashboard.endDate') ?></label>
                     <input type="date" name="end_date" class="form-control" value="<?= esc($end_date) ?>">
                 </div>
@@ -413,7 +413,7 @@ $buildSummaryPageUrl = static function (int $targetPage, int $targetPerPage) use
             <h6 class="mb-0"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> <?= lang('Dashboard.sundayAttendanceTrend') ?></h6>
         </div>
         <div class="card-body">
-            <canvas id="dioceseSundayChart" style="max-height: 320px;"></canvas>
+            <canvas id="dioceseSundayChart" class="ui-max-h-320px"></canvas>
         </div>
     </div>
 <?php endif; ?>
@@ -426,7 +426,7 @@ $buildSummaryPageUrl = static function (int $targetPage, int $targetPerPage) use
                 <h5 class="mb-0"><i class="bi bi-activity" aria-hidden="true"></i> <?= lang('Dashboard.systemOverviewNetworkActivity') ?></h5>
                 <a class="btn btn-sm btn-outline-secondary" href="<?= base_url('diocese/dashboard/recent-activity') ?>"><?= lang('App.viewAll') ?></a>
             </div>
-            <div class="card-body p-0" style="max-height: 420px; overflow-y: auto;">
+            <div class="card-body p-0 ui-max-h-420px overflow-y-auto">
                 <?php if (!empty($recent_activity)): ?>
                     <div class="list-group list-group-flush">
                         <?php foreach ($recent_activity as $activity): ?>
@@ -448,7 +448,7 @@ $buildSummaryPageUrl = static function (int $targetPage, int $targetPerPage) use
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <div class="d-flex align-items-center justify-content-center text-muted" style="min-height: 420px;">
+                    <div class="d-flex align-items-center justify-content-center text-muted ui-min-h-420px">
                         <?= lang('Dashboard.systemOverviewNoRecentActivity') ?>
                     </div>
                 <?php endif; ?>
@@ -470,7 +470,7 @@ $buildSummaryPageUrl = static function (int $targetPage, int $targetPerPage) use
                 </div>
             </div>
             <div class="card-body p-0">
-                <div class="list-group list-group-flush audit-log-list" style="max-height: 420px; overflow-y: auto;">
+                <div class="list-group list-group-flush audit-log-list ui-max-h-420px overflow-y-auto">
                     <?php if (!empty($recent_audit_logs)): ?>
                         <?php foreach ($recent_audit_logs as $log): ?>
                             <?php $isModerationLog = str_starts_with((string) ($log['action'] ?? ''), 'registration_'); ?>

@@ -43,13 +43,13 @@
                 <table class="table table-striped table-hover">
                     <thead>
                         <tr>
-                            <th scope="col" style="width: 50px;">
+                            <th scope="col" class="ui-w-50px">
                                 <input type="checkbox" id="checkAll">
                             </th>
                             <th scope="col"><?= lang('App.colName') ?></th>
                             <th scope="col"><?= lang('App.colEmail') ?></th>
                             <th scope="col"><?= lang('App.colPhone') ?></th>
-                            <th scope="col" style="width: 100px;"><?= lang('Services.colCommunion') ?></th>
+                            <th scope="col" class="ui-w-100px"><?= lang('Services.colCommunion') ?></th>
                         </tr>
                     </thead>
                     <tbody>

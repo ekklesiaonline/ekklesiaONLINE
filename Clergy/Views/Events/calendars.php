@@ -63,7 +63,7 @@
                                     <td><?= esc((string) ($calendar['name'] ?? '')) ?></td>
                                     <td><?= lang((string) ($calendar['scope_level'] ?? 'parish') === 'diocese' ? 'Events.scopeDiocese' : 'Events.scopeParish') ?></td>
                                     <td>
-                                        <span class="badge" style="background-color: <?= esc((string) ($calendar['color_hex'] ?? '#0d6efd')) ?>; color: #fff;">
+                                        <span class="badge text-white" data-bg-color="<?= esc((string) ($calendar['color_hex'] ?? '#0d6efd'), 'attr') ?>">
                                             <?= esc((string) ($calendar['color_hex'] ?? '#0d6efd')) ?>
                                         </span>
                                     </td>

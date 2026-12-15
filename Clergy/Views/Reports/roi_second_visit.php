@@ -169,7 +169,7 @@
         <small class="text-muted ms-auto"><?= lang('Visitors.rptConversionNote') ?></small>
     </div>
     <div class="card-body">
-        <div style="height: 300px;">
+        <div class="ui-h-300px">
             <canvas id="roiChart" aria-label="<?= esc(lang('Visitors.rptChartAria')) ?>" role="img"></canvas>
         </div>
     </div>
@@ -189,7 +189,7 @@
                     <th scope="col" class="text-end"><?= lang('Visitors.rptTotalVisitors') ?></th>
                     <th scope="col" class="text-end"><?= lang('Visitors.rptColConverted') ?></th>
                     <th scope="col" class="text-end"><?= lang('Visitors.rptColConversionRate') ?></th>
-                    <th scope="col" style="min-width:150px;"><?= lang('Visitors.rptColRateVisual') ?></th>
+                    <th scope="col" class="ui-min-w-150px"><?= lang('Visitors.rptColRateVisual') ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -202,10 +202,10 @@
                     <td class="text-end"><?= $wfConv ?></td>
                     <td class="text-end fw-semibold"><?= $wfPct ?>%</td>
                     <td>
-                        <div class="progress" style="height:10px;" title="<?= $wfPct ?>%">
+                        <div class="progress ui-h-10px" title="<?= $wfPct ?>%">
                             <div class="progress-bar bg-success"
                                 role="progressbar"
-                                style="width:<?= $wfPct ?>%"
+                                data-progress-width="<?= $wfPct ?>"
                                 aria-valuenow="<?= $wfPct ?>"
                                 aria-valuemin="0"
                                 aria-valuemax="100"></div>
@@ -221,10 +221,10 @@
                     <td class="text-end"><?= $nfConv ?></td>
                     <td class="text-end fw-semibold"><?= $nfPct ?>%</td>
                     <td>
-                        <div class="progress" style="height:10px;" title="<?= $nfPct ?>%">
+                        <div class="progress ui-h-10px" title="<?= $nfPct ?>%">
                             <div class="progress-bar bg-danger"
                                 role="progressbar"
-                                style="width:<?= $nfPct ?>%"
+                                data-progress-width="<?= $nfPct ?>"
                                 aria-valuenow="<?= $nfPct ?>"
                                 aria-valuemin="0"
                                 aria-valuemax="100"></div>

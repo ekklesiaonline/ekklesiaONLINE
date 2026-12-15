@@ -15,6 +15,13 @@ function makeClassList() {
     return {
         add(...cls) { cls.forEach((c) => set.add(c)); },
         remove(...cls) { cls.forEach((c) => set.delete(c)); },
+        toggle(c, force) {
+            if (force === true) { set.add(c); return true; }
+            if (force === false) { set.delete(c); return false; }
+            if (set.has(c)) { set.delete(c); return false; }
+            set.add(c);
+            return true;
+        },
         contains(c) { return set.has(c); },
     };
 }
@@ -44,7 +51,12 @@ function makeElement(tagName, attrs = {}, id = '') {
         complete: Boolean(attributes.complete),
         naturalWidth: Number(attributes.naturalWidth ?? 0),
         disabled: false,
-        style: {},
+        style: {
+            _props: {},
+            setProperty(name, value, priority) {
+                this._props[name] = priority ? `${value} !${priority}` : String(value);
+            },
+        },
         dataset,
         classList: makeClassList(),
         children,
@@ -56,6 +68,9 @@ function makeElement(tagName, attrs = {}, id = '') {
         },
         setAttribute(name, val) {
             attributes[name] = String(val);
+        },
+        removeAttribute(name) {
+            delete attributes[name];
         },
         hasAttribute(name) {
             return Object.prototype.hasOwnProperty.call(attributes, name);
@@ -362,20 +377,158 @@ function testFollowupTemplatePreviewAndErrors() {
             subject: '<b>Sub</b>',
             body_text: '<b>Txt</b>',
             body_html: '<img src=x onerror=alert(1)>',
+            preview_html_url: '/followup-workflow/templates/preview-html/7?visitor_id=12',
         },
     });
     vm.runInContext(prevSnippet, prevCtx);
 
     assert.strictEqual(subjectOut.textContent, '<b>Sub</b>');
     assert.strictEqual(bodyTextOut.textContent, '<b>Txt</b>');
-    assert.strictEqual(bodyHtmlOut.srcdoc, '<img src=x onerror=alert(1)>');
+    assert.strictEqual(bodyHtmlOut.getAttribute('src'), '/followup-workflow/templates/preview-html/7?visitor_id=12');
+    assert.strictEqual(bodyHtmlRaw.textContent, '<img src=x onerror=alert(1)>');
     assert.deepStrictEqual(bodyHtmlOut._innerHtmlWrites, []);
+}
+
+function testDynamicStyleHydration() {
+    const src = fs.readFileSync(path.join(rootPath, 'public/assets/js/ui-delegates.js'), 'utf8');
+    const bar = makeElement('div', { 'data-progress-width': '42.5' });
+    const clampedBar = makeElement('div', { 'data-progress-width': '150' });
+    const badBar = makeElement('div', { 'data-progress-width': '50%; background:red' });
+    const badge = makeElement('span', {
+        'data-bg-color': '#0d6efd',
+        'data-text-color': '#ffffff',
+        'data-border-color': '#198754',
+        'data-border-important': '1',
+    });
+    const ev = makeElement('a', {
+        'data-css-var-event-color': '#6610f2',
+        'data-css-var-agenda-color': '#dc3545',
+    });
+    const evil = makeElement('span', {
+        'data-bg-color': 'red; background-image: url(https://evil.test)',
+        'data-text-color': 'expression(alert(1))',
+        'data-border-color': 'javascript:alert(1)',
+        'data-css-var-event-color': '#123;color:red',
+    });
+
+    const listeners = {};
+    const doc = {
+        addEventListener(evt, fn) {
+            listeners[evt] = fn;
+        },
+        querySelectorAll(selector) {
+            if (selector.includes('data-progress-width')) {
+                return [bar, clampedBar, badBar, badge, ev, evil];
+            }
+            return [];
+        },
+    };
+    const win = {};
+    const ctx = vm.createContext({ document: doc, window: win });
+    vm.runInContext(src, ctx);
+
+    assert.strictEqual(typeof win.hydrateDynamicStyles, 'function');
+    win.hydrateDynamicStyles(doc);
+
+    assert.strictEqual(bar.style.width, '42.5%');
+    assert.strictEqual(clampedBar.style.width, '100%');
+    assert.strictEqual(badBar.style.width, undefined);
+    assert.strictEqual(badge.style.backgroundColor, '#0d6efd');
+    assert.strictEqual(badge.style.color, '#ffffff');
+    assert.strictEqual(badge.style._props['border-color'], '#198754 !important');
+    assert.strictEqual(ev.style._props['--event-color'], '#6610f2');
+    assert.strictEqual(ev.style._props['--agenda-color'], '#dc3545');
+    assert.strictEqual(evil.style.backgroundColor, undefined);
+    assert.strictEqual(evil.style.color, undefined);
+    assert.strictEqual(evil.style.borderColor, undefined);
+    assert.strictEqual(evil.style._props['--event-color'], undefined);
+}
+
+function testServiceOnlineFieldsVisibility(viewRelPath) {
+    const viewSrc = fs.readFileSync(path.join(rootPath, viewRelPath), 'utf8');
+    const marker = '// Format of Service: Show/hide online fields based on format selection';
+    const start = viewSrc.indexOf(marker);
+    const end = viewSrc.indexOf('</script>', start);
+    assert(start !== -1 && end !== -1, `Unable to locate online fields IIFE in ${viewRelPath}`);
+    const snippet = viewSrc.slice(start, end);
+
+    const radioInPerson = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'In-person', checked: true });
+    const radioHybrid = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'Hybrid' });
+    const radioOnline = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'Online' });
+    const radios = [radioInPerson, radioHybrid, radioOnline];
+
+    const liveViewsInput = makeElement('input', { name: 'online_live_views', value: '' });
+    const totalViewsInput = makeElement('input', { name: 'online_total_views', value: '' });
+    const platformInput = makeElement('input', { name: 'online_platform', value: '' });
+
+    const field1 = makeElement('div');
+    field1.classList.add('ui-hidden');
+    field1.querySelectorAll = (sel) => (sel === 'input' ? [liveViewsInput] : []);
+
+    const field2 = makeElement('div');
+    field2.classList.add('ui-hidden');
+    field2.querySelectorAll = (sel) => (sel === 'input' ? [totalViewsInput, platformInput] : []);
+
+    const fields = [field1, field2];
+
+    const doc = {
+        addEventListener() {},
+        getElementById() { return null; },
+        querySelectorAll(sel) {
+            if (sel === 'input[name="format_of_service"]') return radios;
+            if (sel === '.online-field') return fields;
+            return [];
+        },
+        querySelector(sel) {
+            if (sel === 'input[name="format_of_service"]:checked') {
+                return radios.find((r) => r.checked) || null;
+            }
+            return null;
+        },
+    };
+
+    const ctx = vm.createContext({ document: doc });
+    vm.runInContext(snippet, ctx);
+
+    // Initial In-person state keeps ui-hidden
+    assert.strictEqual(field1.classList.contains('ui-hidden'), true);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), true);
+
+    // Selecting Hybrid reveals all online metric containers
+    radioInPerson.checked = false;
+    radioHybrid.checked = true;
+    radioHybrid.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), false);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), false);
+
+    // Selecting Online keeps them visible
+    radioHybrid.checked = false;
+    radioOnline.checked = true;
+    radioOnline.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), false);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), false);
+
+    // Switching back to In-person hides containers and clears metric values
+    liveViewsInput.value = '45';
+    totalViewsInput.value = '120';
+    platformInput.value = 'YouTube';
+    radioOnline.checked = false;
+    radioInPerson.checked = true;
+    radioInPerson.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), true);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), true);
+    assert.strictEqual(liveViewsInput.value, '');
+    assert.strictEqual(totalViewsInput.value, '');
+    assert.strictEqual(platformInput.value, '');
 }
 
 Promise.all([
     testClergyPersonSearch('Diocese/Views/Clergy/create.php', ''),
     testClergyPersonSearch('Parish/Views/Clergy/index.php', 'request_'),
     Promise.resolve(testFollowupTemplatePreviewAndErrors()),
+    Promise.resolve(testDynamicStyleHydration()),
+    Promise.resolve(testServiceOnlineFieldsVisibility('Worship/Views/Services/create.php')),
+    Promise.resolve(testServiceOnlineFieldsVisibility('Worship/Views/Services/edit.php')),
 ])
     .then(() => {
         console.log('DOM_XSS_HARNESS_OK');

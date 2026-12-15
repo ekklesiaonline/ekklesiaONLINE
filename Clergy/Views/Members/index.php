@@ -193,7 +193,7 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
                     <thead>
                         <tr>
                             <?php if ($allowBulkSelection): ?>
-                                <th scope="col" style="width: 40px;">
+                                <th scope="col" class="ui-w-40px">
                                     <input type="checkbox" id="selectAllMembers" class="form-check-input">
                                 </th>
                             <?php endif; ?>

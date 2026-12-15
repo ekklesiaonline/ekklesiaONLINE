@@ -307,7 +307,7 @@
                                         <th scope="col"><?= lang('Treasurer.reportCategory') ?></th>
                                         <th scope="col" class="text-center"><?= lang('Treasurer.reportTransactions') ?></th>
                                         <th scope="col" class="text-end"><?= lang('Treasurer.reportAmount') ?></th>
-                                        <th scope="col" class="text-end" style="width: 140px;"><?= lang('Treasurer.reportPercentOfTotal') ?></th>
+                                        <th scope="col" class="text-end ui-w-140px"><?= lang('Treasurer.reportPercentOfTotal') ?></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -329,8 +329,8 @@
                                             <td class="text-end">
                                                 <div class="d-flex align-items-center justify-content-end gap-2">
                                                     <span><?= number_format((float) ($item['percentage'] ?? 0), 1) ?>%</span>
-                                                    <div class="progress flex-grow-1" style="height: 5px; max-width: 50px;">
-                                                        <div class="progress-bar bg-success" role="progressbar" style="width: <?= min(100, (float) ($item['percentage'] ?? 0)) ?>%" aria-valuenow="<?= (float) ($item['percentage'] ?? 0) ?>" aria-valuemin="0" aria-valuemax="100"></div>
+                                                    <div class="progress flex-grow-1 ui-h-5px ui-max-w-50px">
+                                                        <div class="progress-bar bg-success" role="progressbar" data-progress-width="<?= min(100, (float) ($item['percentage'] ?? 0)) ?>" aria-valuenow="<?= (float) ($item['percentage'] ?? 0) ?>" aria-valuemin="0" aria-valuemax="100"></div>
                                                     </div>
                                                 </div>
                                             </td>
@@ -369,7 +369,7 @@
                                         <th scope="col"><?= lang('Treasurer.reportCategory') ?></th>
                                         <th scope="col" class="text-center"><?= lang('Treasurer.reportTransactions') ?></th>
                                         <th scope="col" class="text-end"><?= lang('Treasurer.reportAmount') ?></th>
-                                        <th scope="col" class="text-end" style="width: 140px;"><?= lang('Treasurer.reportPercentOfTotal') ?></th>
+                                        <th scope="col" class="text-end ui-w-140px"><?= lang('Treasurer.reportPercentOfTotal') ?></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -391,8 +391,8 @@
                                             <td class="text-end">
                                                 <div class="d-flex align-items-center justify-content-end gap-2">
                                                     <span><?= number_format((float) ($item['percentage'] ?? 0), 1) ?>%</span>
-                                                    <div class="progress flex-grow-1" style="height: 5px; max-width: 50px;">
-                                                        <div class="progress-bar bg-danger" role="progressbar" style="width: <?= min(100, (float) ($item['percentage'] ?? 0)) ?>%" aria-valuenow="<?= (float) ($item['percentage'] ?? 0) ?>" aria-valuemin="0" aria-valuemax="100"></div>
+                                                    <div class="progress flex-grow-1 ui-h-5px ui-max-w-50px">
+                                                        <div class="progress-bar bg-danger" role="progressbar" data-progress-width="<?= min(100, (float) ($item['percentage'] ?? 0)) ?>" aria-valuenow="<?= (float) ($item['percentage'] ?? 0) ?>" aria-valuemin="0" aria-valuemax="100"></div>
                                                     </div>
                                                 </div>
                                             </td>

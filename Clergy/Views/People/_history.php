@@ -66,7 +66,7 @@
                         <h6 class="mb-0"><?= lang('Members.onboarding') ?></h6>
                     </div>
                     <div class="card-body">
-                        <pre class="bg-light p-2 rounded small" style="white-space: pre-wrap;"><?= esc(json_encode($onboarding, JSON_PRETTY_PRINT)) ?></pre>
+                        <pre class="bg-light p-2 rounded small ui-pre-wrap"><?= esc(json_encode($onboarding, JSON_PRETTY_PRINT)) ?></pre>
                     </div>
                 </div>
             <?php endif; ?>

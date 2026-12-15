@@ -174,7 +174,7 @@ $defaultIconClass = is_object($liturgicalIcons) && isset($liturgicalIcons->defau
                                 <td><?= esc($seasonLabels[$entry['season']] ?? $entry['season']) ?></td>
                                 <td><?= esc($typeLabels[$entry['observance_type']] ?? ucfirst($entry['observance_type'])) ?></td>
                                 <td>
-                                    <span class="badge fw-normal border" title="<?= esc($swatchLabel, 'attr') ?>" style="background-color: <?= esc($swatch, 'attr') ?>; color: <?= esc($colorText, 'attr') ?>; border-color: <?= esc($swatch, 'attr') ?> !important;">
+                                    <span class="badge fw-normal border" title="<?= esc($swatchLabel, 'attr') ?>" data-bg-color="<?= esc($swatch, 'attr') ?>" data-text-color="<?= esc($colorText, 'attr') ?>" data-border-color="<?= esc($swatch, 'attr') ?>" data-border-important="1">
                                         <?= esc($colorLabel) ?>
                                     </span>
                                 </td>

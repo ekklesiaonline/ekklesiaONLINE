@@ -69,7 +69,7 @@
                 <h6 class="mb-0"><?= lang('Attendance.recentAttendanceTitle') ?></h6>
             </div>
             <div class="card-body p-0">
-                <div class="table-responsive" style="max-height: 520px; overflow-y: auto;">
+                <div class="table-responsive ui-max-h-520px overflow-y-auto">
                     <table class="table table-sm mb-0 align-middle">
                         <thead class="sticky-top">
                             <tr>

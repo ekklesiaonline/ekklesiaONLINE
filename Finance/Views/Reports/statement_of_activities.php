@@ -115,9 +115,9 @@ $isSurplus = $netChange >= 0;
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" class="ps-3" style="width: 20%;"><?= lang('Finance.colAccountCode') ?></th>
-                        <th scope="col" style="width: 55%;"><?= lang('Finance.colAccountName') ?></th>
-                        <th scope="col" class="text-end pe-3" style="width: 25%;"><?= lang('Finance.colAmount') ?></th>
+                        <th scope="col" class="ps-3 ui-w-20"><?= lang('Finance.colAccountCode') ?></th>
+                        <th scope="col" class="ui-w-55"><?= lang('Finance.colAccountName') ?></th>
+                        <th scope="col" class="text-end pe-3 ui-w-25"><?= lang('Finance.colAmount') ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -135,15 +135,15 @@ $isSurplus = $netChange >= 0;
                     <?php else: ?>
                         <?php foreach ($statement['unrestricted_revenues'] as $acc): ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-success text-success fw-normal"><?= esc($acc['code']) ?></span></td>
-                                <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['amount'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-success text-success fw-normal"><?= esc($acc['code']) ?></span></td>
+                                <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['amount'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <tr class="fw-semibold border-top">
                         <td colspan="2" class="ps-3"><?= lang('Finance.totalUnrestrictedRevenues') ?></td>
-                        <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $statement['total_unrestricted_revenues'], 2) ?></td>
+                        <td class="text-end pe-3font-monospace">$<?= number_format((float) $statement['total_unrestricted_revenues'], 2) ?></td>
                     </tr>
 
                     <tr class="bg-body-secondary">
@@ -154,19 +154,19 @@ $isSurplus = $netChange >= 0;
                     <?php else: ?>
                         <?php foreach ($statement['restricted_revenues'] as $acc): ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-success text-success fw-normal"><?= esc($acc['code']) ?></span></td>
-                                <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['amount'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-success text-success fw-normal"><?= esc($acc['code']) ?></span></td>
+                                <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['amount'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <tr class="fw-semibold border-top">
                         <td colspan="2" class="ps-3"><?= lang('Finance.totalRestrictedRevenues') ?></td>
-                        <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $statement['total_restricted_revenues'], 2) ?></td>
+                        <td class="text-end pe-3font-monospace">$<?= number_format((float) $statement['total_restricted_revenues'], 2) ?></td>
                     </tr>
                     <tr class="fw-bold border-top border-success">
                         <td colspan="2" class="ps-3 py-2 fs-6 text-success"><?= lang('Finance.totalRevenuesHeading') ?></td>
-                        <td class="text-end pe-3 py-2 fs-6 text-success" style="font-family: monospace;">$<?= number_format((float) $statement['total_revenues'], 2) ?></td>
+                        <td class="text-end pe-3 py-2 fs-6 text-successfont-monospace">$<?= number_format((float) $statement['total_revenues'], 2) ?></td>
                     </tr>
 
                     <!-- EXPENSES -->
@@ -183,15 +183,15 @@ $isSurplus = $netChange >= 0;
                     <?php else: ?>
                         <?php foreach ($statement['outreach_expenses'] as $acc): ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
-                                <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['amount'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
+                                <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['amount'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <tr class="fw-semibold border-top">
                         <td colspan="2" class="ps-3"><?= lang('Finance.totalOutreachExpenses') ?></td>
-                        <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $statement['total_outreach_expenses'], 2) ?></td>
+                        <td class="text-end pe-3font-monospace">$<?= number_format((float) $statement['total_outreach_expenses'], 2) ?></td>
                     </tr>
 
                     <tr class="bg-body-secondary">
@@ -202,15 +202,15 @@ $isSurplus = $netChange >= 0;
                     <?php else: ?>
                         <?php foreach ($statement['ministry_expenses'] as $acc): ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
-                                <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['amount'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
+                                <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['amount'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <tr class="fw-semibold border-top">
                         <td colspan="2" class="ps-3"><?= lang('Finance.totalMinistryExpenses') ?></td>
-                        <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $statement['total_ministry_expenses'], 2) ?></td>
+                        <td class="text-end pe-3font-monospace">$<?= number_format((float) $statement['total_ministry_expenses'], 2) ?></td>
                     </tr>
 
                     <tr class="bg-body-secondary">
@@ -221,19 +221,19 @@ $isSurplus = $netChange >= 0;
                     <?php else: ?>
                         <?php foreach ($statement['operations_expenses'] as $acc): ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
-                                <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['amount'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-danger text-danger fw-normal"><?= esc($acc['code']) ?></span></td>
+                                <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['amount'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <tr class="fw-semibold border-top">
                         <td colspan="2" class="ps-3"><?= lang('Finance.totalOperationsExpenses') ?></td>
-                        <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $statement['total_operations_expenses'], 2) ?></td>
+                        <td class="text-end pe-3font-monospace">$<?= number_format((float) $statement['total_operations_expenses'], 2) ?></td>
                     </tr>
                     <tr class="fw-bold border-top border-danger">
                         <td colspan="2" class="ps-3 py-2 fs-6 text-danger"><?= lang('Finance.totalExpensesHeading') ?></td>
-                        <td class="text-end pe-3 py-2 fs-6 text-danger" style="font-family: monospace;">$<?= number_format((float) $statement['total_expenses'], 2) ?></td>
+                        <td class="text-end pe-3 py-2 fs-6 text-dangerfont-monospace">$<?= number_format((float) $statement['total_expenses'], 2) ?></td>
                     </tr>
                 </tbody>
 
@@ -241,7 +241,7 @@ $isSurplus = $netChange >= 0;
                 <tfoot>
                     <tr class="border-top border-3 border-dark fw-bold">
                         <td colspan="2" class="ps-3 py-3 fs-5"><?= lang('Finance.changeInNetAssetsHeading') ?></td>
-                        <td class="text-end pe-3 py-3 fs-5 <?= $isSurplus ? 'text-success' : 'text-danger' ?>" style="font-family: monospace;">
+                        <td class="text-end pe-3 py-3 fs-5 <?= $isSurplus ? 'text-success' : 'text-danger' ?>font-monospace">
                             <?= $isSurplus ? '+' : '' ?>$<?= number_format($netChange, 2) ?>
                         </td>
                     </tr>

@@ -94,7 +94,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
         <div class="card">
             <div class="card-body">
                 <div class="text-center mb-3">
-                    <i class="bi bi-person-circle text-primary" style="font-size: 80px;" aria-hidden="true"></i>
+                    <i class="bi bi-person-circle text-primary ui-icon-80px" aria-hidden="true"></i>
                 </div>
                 <h4 class="text-center"><?= esc($visitor['first_name'] . ' ' . $visitor['last_name']) ?></h4>
 
@@ -230,8 +230,8 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                         <?php if ($totalTimeline > 0): ?>
                             <div class="d-flex align-items-center justify-content-between mb-3">
                                 <small class="text-muted"><?= lang('Visitors.viewFollowupSummaryTitle') ?>: <?= $doneTimeline ?>/<?= $totalTimeline ?></small>
-                                <div class="progress flex-grow-1 mx-3" style="height:6px;">
-                                    <div class="progress-bar bg-success" style="width:<?= $totalTimeline > 0 ? round(($doneTimeline / $totalTimeline) * 100) : 0 ?>%"></div>
+                                <div class="progress flex-grow-1 mx-3 ui-h-6px">
+                                    <div class="progress-bar bg-success" data-progress-width="<?= $totalTimeline > 0 ? round(($doneTimeline / $totalTimeline) * 100) : 0 ?>"></div>
                                 </div>
                                 <a href="<?= base_url('visitors/followup-timeline/' . (int) $visitor['id']) ?>" class="btn btn-sm btn-outline-primary">
                                     <i class="bi bi-clock-history" aria-hidden="true"></i> <?= lang('Visitors.viewFollowupOpenTimeline') ?>

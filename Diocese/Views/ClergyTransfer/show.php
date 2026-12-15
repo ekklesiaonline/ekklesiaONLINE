@@ -145,7 +145,7 @@ $hasConsequences = ! empty($sending_consequences['clergy_offices'])
     <div class="card mb-4">
         <div class="card-header">Letters Dimissory</div>
         <div class="card-body">
-            <pre class="mb-0 small" style="white-space: pre-wrap;"><?= esc((string) $letters_text) ?></pre>
+            <pre class="mb-0 small ui-pre-wrap"><?= esc((string) $letters_text) ?></pre>
         </div>
     </div>
 <?php endif; ?>
@@ -154,7 +154,7 @@ $hasConsequences = ! empty($sending_consequences['clergy_offices'])
     <div class="card mb-4">
         <div class="card-header">Certificate of Canonical Transfer (Canon III.9.4.e)</div>
         <div class="card-body">
-            <pre class="mb-0 small" style="white-space: pre-wrap;"><?= esc((string) $certificate_text) ?></pre>
+            <pre class="mb-0 small ui-pre-wrap"><?= esc((string) $certificate_text) ?></pre>
         </div>
     </div>
 <?php endif; ?>

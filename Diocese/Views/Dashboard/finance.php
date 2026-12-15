@@ -73,11 +73,11 @@ $currentPeriodLabel = $periodLabels[$current_period] ?? $current_period;
                         <option value="custom" <?= $current_period === 'custom' ? 'selected' : '' ?>><?= lang('Dashboard.periodCustom') ?></option>
                     </select>
                 </div>
-                <div class="col-md-3" id="customDatesDiv" style="display: <?= $current_period === 'custom' ? 'block' : 'none' ?>;">
+                <div class="col-md-3 <?= $current_period === 'custom' ? '' : 'ui-hidden' ?>" id="customDatesDiv">
                     <label class="form-label"><?= lang('Dashboard.startDate') ?></label>
                     <input type="date" name="start_date" class="form-control" value="<?= esc($start_date) ?>">
                 </div>
-                <div class="col-md-3" id="customDatesDiv2" style="display: <?= $current_period === 'custom' ? 'block' : 'none' ?>;">
+                <div class="col-md-3 <?= $current_period === 'custom' ? '' : 'ui-hidden' ?>" id="customDatesDiv2">
                     <label class="form-label"><?= lang('Dashboard.endDate') ?></label>
                     <input type="date" name="end_date" class="form-control" value="<?= esc($end_date) ?>">
                 </div>
@@ -165,13 +165,13 @@ $currentPeriodLabel = $periodLabels[$current_period] ?? $current_period;
                     </strong>
                 </div>
                 <small id="financialNetStatus" class="text-muted d-block mb-2"><?= $net_amount >= 0 ? lang('Dashboard.surplusLabel') : lang('Dashboard.deficitLabel') ?></small>
-                <div class="progress" style="height: 30px;">
+                <div class="progress ui-h-30px">
                     <div id="financeProgressIncome" class="progress-bar bg-success" role="progressbar"
-                        style="width: <?= $total_income + $total_expenses > 0 ? ($total_income / ($total_income + $total_expenses) * 100) : 50 ?>%">
+                        data-progress-width="<?= $total_income + $total_expenses > 0 ? ($total_income / ($total_income + $total_expenses) * 100) : 50 ?>">
                         <?= lang('Dashboard.incomeLabel') ?>
                     </div>
                     <div id="financeProgressExpenses" class="progress-bar bg-danger" role="progressbar"
-                        style="width: <?= $total_income + $total_expenses > 0 ? ($total_expenses / ($total_income + $total_expenses) * 100) : 50 ?>%">
+                        data-progress-width="<?= $total_income + $total_expenses > 0 ? ($total_expenses / ($total_income + $total_expenses) * 100) : 50 ?>">
                         <?= lang('Dashboard.expenseLabel') ?>
                     </div>
                 </div>

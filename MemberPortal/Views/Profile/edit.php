@@ -127,9 +127,9 @@
                             accept="image/jpeg,image/jpg,image/png,image/gif">
                         <small class="text-muted d-block mt-2"><?= lang('Profile.acceptedFormats') ?></small>
 
-                        <div id="profile_preview" class="mt-3" style="display: none;">
+                        <div id="profile_preview" class="mt-3 ui-hidden">
                             <p class="small text-muted mb-2"><?= lang('Profile.preview') ?></p>
-                            <img id="profile_preview_img" src="" alt="<?= lang('Profile.preview') ?>" class="img-thumbnail" style="max-width: 200px; max-height: 200px; object-fit: cover;">
+                            <img id="profile_preview_img" src="" alt="<?= lang('Profile.preview') ?>" class="img-thumbnail ui-thumb-200">
                         </div>
                     </div>
                 </div>

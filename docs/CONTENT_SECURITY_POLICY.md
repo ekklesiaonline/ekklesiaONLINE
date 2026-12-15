@@ -12,7 +12,7 @@ environment (development, testing, production).
 | `script-src` / `script-src-elem` | `'self'` + per-request `'nonce-*'` + `cdn.jsdelivr.net`, `code.jquery.com` | CDN hosts cover Bootstrap, Chart.js, Select2, SweetAlert2, jQuery. |
 | `script-src-attr` | `'none'` | Inline event-handler attributes (`onclick=`, `onchange=`, `onsubmit=`, `onerror=`, `onload=`) are strictly blocked; all handlers use delegated `addEventListener` (`public/assets/js/ui-delegates.js` and nonced `<script>` blocks). |
 | `style-src` / `style-src-elem` | `'self'` + per-request `'nonce-*'` + `cdn.jsdelivr.net` | CDN host covers Bootstrap and bootstrap-icons CSS. |
-| `style-src-attr` | `'unsafe-inline'` | **Required**: `style="..."` attributes are used pervasively and cannot be nonced. `<style>` blocks are nonce-gated. |
+| `style-src-attr` | `'none'` | Inline `style="..."` attributes are strictly blocked; views use Bootstrap utilities, `public/assets/css/ui-utilities.css`, and CSSOM `data-*` hydration in `public/assets/js/ui-delegates.js`. `<style>` blocks are nonce-gated. (Follow-up email HTML previews are served separately at `GET /followup-workflow/templates/preview-html/{id}` inside a `sandbox=""` iframe with a dedicated restrictive policy: `default-src 'none'; script-src 'none'; style-src-attr 'unsafe-inline'; form-action 'none'; connect-src 'none'; frame-ancestors 'self'`). |
 | `img-src` | `'self' data:` | `data:` covers data-URI images. |
 | `font-src` | `'self' https://cdn.jsdelivr.net` | bootstrap-icons woff/woff2 served from jsDelivr. |
 | `connect-src` | `'self'` | XHR/fetch only same-origin. |

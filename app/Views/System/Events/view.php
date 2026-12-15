@@ -15,7 +15,7 @@
     <div class="card-body">
         <h4><?= esc((string) ($event['title'] ?? '')) ?></h4>
         <?php if (!empty($event['calendar_name'])): ?>
-            <span class="badge" style="background-color: <?= esc((string) ($event['calendar_color'] ?? '#0d6efd')) ?>; color: #fff;"><?= esc($event['calendar_name']) ?></span>
+            <span class="badge text-white" data-bg-color="<?= esc((string) ($event['calendar_color'] ?? '#0d6efd'), 'attr') ?>"><?= esc($event['calendar_name']) ?></span>
         <?php endif; ?>
         <span class="badge border border-secondary text-secondary fw-normal"><?= esc(ucfirst((string) ($event['status'] ?? 'published'))) ?></span>
 
@@ -50,7 +50,7 @@
             <?php if (!empty($event['cover_path'])): ?>
                 <div class="col-12">
                     <strong><?= lang('Events.coverImage') ?></strong>
-                    <img src="<?= base_url('media/event-cover/' . (int) ($event['id'] ?? 0)) ?>" alt="<?= esc(lang('App.eventCover')) ?>" class="img-fluid rounded mt-2" style="max-height: 320px; object-fit: cover;">
+                    <img src="<?= base_url('media/event-cover/' . (int) ($event['id'] ?? 0)) ?>" alt="<?= esc(lang('App.eventCover')) ?>" class="img-fluid rounded mt-2 ui-cover-320">
                 </div>
             <?php endif; ?>
         </div>

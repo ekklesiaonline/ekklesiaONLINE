@@ -43,6 +43,12 @@
             font-size: 12px;
         }
 
+        .print-w-4 { width: 4%; }
+        .print-w-12 { width: 12%; }
+        .print-w-34 { width: 34%; }
+        .print-w-18 { width: 18%; }
+        .print-empty { text-align: center; color: #777; }
+
         @media print {
             body {
                 margin: 0;
@@ -62,10 +68,10 @@
     <table>
         <thead>
             <tr>
-                <th scope="col" style="width: 4%;">#</th>
-                <th scope="col" style="width: 12%;"><?= lang('Worship.type') ?></th>
-                <th scope="col" style="width: 34%;"><?= lang('Worship.title') ?></th>
-                <th scope="col" style="width: 18%;"><?= lang('Worship.leader') ?></th>
+                <th scope="col" class="print-w-4">#</th>
+                <th scope="col" class="print-w-12"><?= lang('Worship.type') ?></th>
+                <th scope="col" class="print-w-34"><?= lang('Worship.title') ?></th>
+                <th scope="col" class="print-w-18"><?= lang('Worship.leader') ?></th>
                 <th scope="col"><?= lang('Worship.notes') ?></th>
             </tr>
         </thead>
@@ -99,7 +105,7 @@
                 <?php endforeach; ?>
             <?php else: ?>
                 <tr>
-                    <td colspan="5" style="text-align:center;color:#777;"><?= lang('Worship.noWorshipPlanItems') ?></td>
+                    <td colspan="5" class="print-empty"><?= lang('Worship.noWorshipPlanItems') ?></td>
                 </tr>
             <?php endif; ?>
         </tbody>

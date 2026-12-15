@@ -14,7 +14,7 @@
     <div class="card-body">
         <?php if (empty($families)): ?>
             <div class="text-center py-5">
-                <i class="bi bi-people text-muted mb-3" style="font-size: 3rem;" aria-hidden="true"></i>
+                <i class="bi bi-people text-muted mb-3 ui-icon-3r" aria-hidden="true"></i>
                 <h5 class="text-muted"><?= lang('Families.notFound') ?></h5>
                 <?php if (auth()->user()->can('family.manage')): ?>
                     <a href="<?= base_url('families/create') ?>" class="btn btn-primary mt-3">
