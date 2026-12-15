@@ -41,6 +41,8 @@ RETENTION_DAYS="${OFFHOST_RETENTION_DAYS:-60}"
 
 [ -n "$SSH_TARGET" ] || die 'Set HOSTGATOR_SSH=user@host'
 [ -n "$DEST_DIR" ] || die 'Set OFFHOST_BACKUP_DIR=/absolute/path/outside/repo'
+DEST_DIR="${DEST_DIR%/}"
+[ -n "$DEST_DIR" ] || die 'OFFHOST_BACKUP_DIR cannot be /'
 [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || die 'HOSTGATOR_SSH_PORT must be numeric'
 [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] || die 'OFFHOST_RETENTION_DAYS must be numeric'
 
@@ -95,7 +97,12 @@ gzip -t "$LATEST_GZ"
 [ "$(gzip -dc "$LATEST_GZ" | head -c 1 | wc -c)" -gt 0 ] || die "Latest database backup archive is empty: $LATEST_GZ"
 echo "Verified gzip integrity: $LATEST_GZ"
 
-find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' ! -path "$LATEST_GZ" -mtime +"$RETENTION_DAYS" -delete
+LATEST_BASE="$(basename -- "$LATEST_GZ")"
+find "$DEST_DIR/db" -maxdepth 1 -type f -name '*.sql.gz' -mtime +"$RETENTION_DAYS" -print0 | \
+    while IFS= read -r -d '' old_gz; do
+        [ "$(basename -- "$old_gz")" = "$LATEST_BASE" ] && continue
+        rm -f -- "$old_gz"
+    done
 [ -f "$LATEST_GZ" ] || die 'No verified database backup archive remains after retention pruning.'
 
 if command -v shasum >/dev/null 2>&1; then

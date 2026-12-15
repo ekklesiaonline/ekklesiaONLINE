@@ -259,6 +259,95 @@ BASH;
         }
     }
 
+    public function testOffhostBackupPullPreservesExpiredNewestDumpUnderBracketedDirectory(): void
+    {
+        $tmpRoot     = $this->externalTempBase();
+        $remoteDir   = $tmpRoot . '/ekk-remote-br-' . bin2hex(random_bytes(4));
+        $bracketRoot = $tmpRoot . '/ekk-brackets-' . bin2hex(random_bytes(4));
+        $destDir     = $bracketRoot . '/Backups/[Production]';
+        $binDir      = WRITEPATH . 'cache/offhost-br-bin-' . bin2hex(random_bytes(4));
+
+        mkdir($remoteDir . '/writable/backups', 0775, true);
+        mkdir($remoteDir . '/writable/uploads', 0775, true);
+        mkdir($binDir, 0775, true);
+
+        $remoteEnv = $remoteDir . '/.env';
+        file_put_contents($remoteEnv, "CI_ENVIRONMENT = production\n");
+
+        $newestExpired = $remoteDir . '/writable/backups/prod_newest.sql.gz';
+        $olderExpired  = $remoteDir . '/writable/backups/prod_older.sql.gz';
+        file_put_contents($newestExpired, gzencode("-- newest\n"));
+        file_put_contents($olderExpired, gzencode("-- older\n"));
+        touch($newestExpired, time() - 65 * 86400);
+        touch($olderExpired, time() - 90 * 86400);
+
+        $rsyncStub = <<<BASH
+#!/usr/bin/env bash
+set -e
+src=""
+for arg in "\$@"; do
+  case "\$arg" in
+    *:*) src="\$arg" ;;
+  esac
+done
+dst="\${@: -1}"
+case "\$src" in
+  *:*/writable/backups/)
+    cp -p "{$remoteDir}/writable/backups/"*.sql.gz "\$dst"
+    ;;
+  *:*/.env)
+    cp -p "{$remoteEnv}" "\$dst"
+    ;;
+  *:*/writable/uploads/)
+    mkdir -p "\$dst"
+    ;;
+esac
+BASH;
+        file_put_contents($binDir . '/ssh', "#!/usr/bin/env bash\nexit 0\n");
+        file_put_contents($binDir . '/rsync', $rsyncStub);
+        chmod($binDir . '/ssh', 0755);
+        chmod($binDir . '/rsync', 0755);
+
+        try {
+            $out = [];
+            $rc  = 0;
+            $cmd = sprintf(
+                'TZ=UTC PATH=%s HOSTGATOR_SSH=user@example OFFHOST_BACKUP_DIR=%s OFFHOST_RETENTION_DAYS=60 bash %s 2>&1',
+                escapeshellarg($binDir . PATH_SEPARATOR . getenv('PATH')),
+                escapeshellarg($destDir),
+                escapeshellarg(ROOTPATH . 'build/offhost_backup_pull.sh')
+            );
+            exec($cmd, $out, $rc);
+            $this->assertSame(0, $rc, implode("\n", $out));
+            $this->assertFileExists($destDir . '/db/prod_newest.sql.gz');
+            $this->assertFileDoesNotExist($destDir . '/db/prod_older.sql.gz');
+            $this->assertFileExists($destDir . '/db/SHA256SUMS');
+        } finally {
+            @unlink($binDir . '/ssh');
+            @unlink($binDir . '/rsync');
+            @rmdir($binDir);
+            foreach (glob($destDir . '/db/*') ?: [] as $f) {
+                @unlink($f);
+            }
+            foreach (glob($destDir . '/env/.env.*') ?: [] as $f) {
+                @unlink($f);
+            }
+            @rmdir($destDir . '/db');
+            @rmdir($destDir . '/env');
+            @rmdir($destDir . '/uploads');
+            @rmdir($destDir);
+            @rmdir($bracketRoot . '/Backups');
+            @rmdir($bracketRoot);
+            @unlink($remoteEnv);
+            @unlink($newestExpired);
+            @unlink($olderExpired);
+            @rmdir($remoteDir . '/writable/backups');
+            @rmdir($remoteDir . '/writable/uploads');
+            @rmdir($remoteDir . '/writable');
+            @rmdir($remoteDir);
+        }
+    }
+
     private function externalTempBase(): string
     {
         $sysTmp = rtrim(sys_get_temp_dir(), '/');
