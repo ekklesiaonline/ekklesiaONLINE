@@ -113,7 +113,7 @@ $eventsFiltersActive = trim((string) ($search ?? '')) !== '' || trim((string) ($
                                     <strong><?= esc((string) ($event['title'] ?? '')) ?></strong>
                                     <?php if (!empty($event['calendar_name'])): ?>
                                         <div class="mt-1">
-                                            <span class="badge" style="background-color: <?= esc((string) ($event['calendar_color'] ?? '#0d6efd')) ?>; color: #fff;">
+                                            <span class="badge text-white" data-bg-color="<?= esc((string) ($event['calendar_color'] ?? '#0d6efd'), 'attr') ?>">
                                                 <?= esc((string) $event['calendar_name']) ?>
                                             </span>
                                         </div>

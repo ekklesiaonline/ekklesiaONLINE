@@ -118,7 +118,7 @@ $staff_roles = $staff_roles ?? [];
         <div class="card-body border-bottom filter-panel-body">
             <form method="get" action="<?= base_url('members') ?>" class="d-flex align-items-center gap-2 flex-wrap">
                 <label class="form-label mb-0 text-nowrap fw-semibold small"><?= lang('Members.filterByDiocese') ?></label>
-                <select name="diocese_scope_id" class="form-select form-select-sm" style="min-width:220px;" data-auto-submit="1">
+                <select name="diocese_scope_id" class="form-select form-select-sm ui-min-w-220px" data-auto-submit="1">
                     <option value="">— <?= lang('Members.allDiocesesOption') ?> —</option>
                     <?php foreach ($dioceses_in_province as $dioRow): ?>
                         <option value="<?= (int) $dioRow['id'] ?>"

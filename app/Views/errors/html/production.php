@@ -9,6 +9,7 @@
 
     <style {csp-style-nonce}>
         <?= preg_replace('#[\r\n\t ]+#', ' ', file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . 'debug.css')) ?>
+        .prod-dash-link { margin-right: 10px; }
     </style>
 </head>
 
@@ -24,7 +25,7 @@
         <p><strong><?= esc(date('Y-m-d H:i:s')) ?> UTC</strong></p>
 
         <p>
-            <a href="<?= base_url('dashboard') ?>" style="margin-right: 10px;"><?= lang('Errors.goToDashboard') ?></a>
+            <a href="<?= base_url('dashboard') ?>" class="prod-dash-link"><?= lang('Errors.goToDashboard') ?></a>
             <a href="<?= base_url('/') ?>"><?= lang('Errors.goHome') ?></a>
         </p>
 

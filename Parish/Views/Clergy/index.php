@@ -63,8 +63,8 @@
                 <label for="request_person_search" class="form-label"><?= lang('ParishClergy.personLabel') ?></label>
                 <input type="text" class="form-control" id="request_person_search" autocomplete="off" placeholder="<?= esc(lang('ParishClergy.personSearchPlaceholder')) ?>">
                 <input type="hidden" id="request_person_id" name="person_id" value="<?= esc(old('person_id')) ?>">
-                <div id="request_person_results" class="list-group mt-1" style="display:none;"></div>
-                <div id="request_person_selected" class="mt-1" style="display:none;"></div>
+                <div id="request_person_results" class="list-group mt-1 ui-hidden"></div>
+                <div id="request_person_selected" class="mt-1 ui-hidden"></div>
             </div>
             <div class="col-md-4">
                 <label for="proposed_office" class="form-label"><?= lang('ParishClergy.officeLabel') ?></label>

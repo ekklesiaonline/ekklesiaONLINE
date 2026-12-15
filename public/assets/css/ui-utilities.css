@@ -1,0 +1,134 @@
+/* Shared CSP-safe UI utility classes replacing inline style="..." attributes. */
+
+/* Visibility (without !important so JS el.style.display / jQuery .show() works) */
+.ui-hidden { display: none; }
+
+/* Stacking */
+.ui-z-toast { z-index: 1100; }
+.ui-z-dropdown { z-index: 10; }
+
+/* Percentage widths */
+.ui-w-4 { width: 4%; }
+.ui-w-5 { width: 5%; }
+.ui-w-8 { width: 8%; }
+.ui-w-10 { width: 10%; }
+.ui-w-11 { width: 11%; }
+.ui-w-12 { width: 12%; }
+.ui-w-14 { width: 14%; }
+.ui-w-15 { width: 15%; }
+.ui-w-16 { width: 16%; }
+.ui-w-18 { width: 18%; }
+.ui-w-20 { width: 20%; }
+.ui-w-25 { width: 25%; }
+.ui-w-26 { width: 26%; }
+.ui-w-28 { width: 28%; }
+.ui-w-32 { width: 32%; }
+.ui-w-34 { width: 34%; }
+.ui-w-35 { width: 35%; }
+.ui-w-40 { width: 40%; }
+.ui-w-45 { width: 45%; }
+.ui-w-55 { width: 55%; }
+.ui-w-65 { width: 65%; }
+
+/* Fixed, min, and max widths */
+.ui-w-2r5 { width: 2.5rem; }
+.ui-w-15r { width: 15rem; }
+.ui-w-40px { width: 40px; }
+.ui-w-50px { width: 50px; }
+.ui-w-100px { width: 100px; }
+.ui-w-140px { width: 140px; }
+.ui-w-200px { width: 200px; }
+
+.ui-min-w-110px { min-width: 110px; }
+.ui-min-w-140px { min-width: 140px; }
+.ui-min-w-150px { min-width: 150px; }
+.ui-min-w-160px { min-width: 160px; }
+.ui-min-w-180px { min-width: 180px; }
+.ui-min-w-220px { min-width: 220px; }
+
+.ui-max-w-50px { max-width: 50px; }
+.ui-max-w-140px { max-width: 140px; }
+.ui-max-w-220px { max-width: 220px; }
+.ui-max-w-320px { max-width: 320px; }
+.ui-max-w-340px { max-width: 340px; }
+.ui-max-w-520px { max-width: 520px; }
+
+/* Heights, min-heights, and max-heights */
+.ui-h-5px { height: 5px; }
+.ui-h-6px { height: 6px; }
+.ui-h-8px { height: 8px; }
+.ui-h-10px { height: 10px; }
+.ui-h-18px { height: 18px; }
+.ui-h-30px { height: 30px; }
+.ui-h-180px { height: 180px; }
+.ui-h-200px { height: 200px; }
+.ui-h-220px { height: 220px; }
+.ui-h-260px { height: 260px; }
+.ui-h-280px { height: 280px; }
+.ui-h-300px { height: 300px; }
+.ui-h-320px { height: 320px; }
+.ui-h-340px { height: 340px; }
+
+.ui-min-h-80px { min-height: 80px; }
+.ui-min-h-2r375 { min-height: 2.375rem; }
+.ui-min-h-220px { min-height: 220px; }
+.ui-min-h-260px { min-height: 260px; }
+.ui-min-h-320px { min-height: 320px; }
+.ui-min-h-350px { min-height: 350px; }
+.ui-min-h-420px { min-height: 420px; }
+.ui-min-h-60vh { min-height: 60vh; }
+
+.ui-max-h-200px { max-height: 200px; }
+.ui-max-h-220px { max-height: 220px; }
+.ui-max-h-250px { max-height: 250px; }
+.ui-max-h-260px { max-height: 260px; }
+.ui-max-h-280px { max-height: 280px; }
+.ui-max-h-320px { max-height: 320px; }
+.ui-max-h-420px { max-height: 420px; }
+.ui-max-h-520px { max-height: 520px; }
+
+/* Avatars, thumbnails, and event covers */
+.ui-avatar-64 { width: 64px; height: 64px; }
+.ui-avatar-120 { width: 120px; height: 120px; }
+.ui-avatar-150 { width: 150px; height: 150px; }
+
+.ui-thumb-120 { max-width: 120px; max-height: 120px; object-fit: cover; }
+.ui-thumb-150 { max-width: 150px; max-height: 150px; object-fit: cover; }
+.ui-thumb-200 { max-width: 200px; max-height: 200px; object-fit: cover; }
+.ui-thumb-150-contain { max-width: 150px; max-height: 150px; object-fit: contain; }
+
+.ui-cover-220 { max-height: 220px; object-fit: cover; }
+.ui-cover-260 { max-height: 260px; object-fit: cover; }
+.ui-cover-280 { max-height: 280px; object-fit: cover; }
+.ui-cover-320 { max-height: 320px; object-fit: cover; }
+
+/* Typography, wrapping, icons, badges, links */
+.ui-pre-wrap { white-space: pre-wrap; }
+.ui-pre-wrap-break { white-space: pre-wrap; word-break: break-word; }
+.ui-pre-wrap-break-all { white-space: pre-wrap; word-break: break-all; }
+.ui-font-inherit { font-family: inherit; }
+
+.ui-fs-8px { font-size: 8px; }
+.ui-fs-2xs { font-size: 0.7em; }
+.ui-fs-xs { font-size: 0.75rem; }
+.ui-fs-095 { font-size: 0.95rem; }
+
+.ui-icon-2r5 { font-size: 2.5rem; }
+.ui-icon-3r { font-size: 3rem; }
+.ui-icon-3r5 { font-size: 3.5rem; line-height: 1; }
+.ui-icon-80px { font-size: 80px; }
+.ui-icon-muted { color: #ccc; }
+
+.ui-badge-pill-sm { min-width: 2rem; padding: 0.15rem 0.3rem; font-size: 0.75rem; }
+.ui-link-inherit { color: inherit; text-decoration: underline; font-weight: bold; }
+
+/* Hierarchy indents for COA category tree */
+.ui-indent-0 { padding-left: 0; }
+.ui-indent-1 { padding-left: 1.25rem; }
+.ui-indent-2 { padding-left: 2.5rem; }
+.ui-indent-3 { padding-left: 3.75rem; }
+.ui-indent-4 { padding-left: 5rem; }
+.ui-indent-5 { padding-left: 6.25rem; }
+.ui-indent-6 { padding-left: 7.5rem; }
+.ui-indent-7 { padding-left: 8.75rem; }
+.ui-indent-8 { padding-left: 10rem; }

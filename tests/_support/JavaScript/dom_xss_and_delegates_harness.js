@@ -44,7 +44,12 @@ function makeElement(tagName, attrs = {}, id = '') {
         complete: Boolean(attributes.complete),
         naturalWidth: Number(attributes.naturalWidth ?? 0),
         disabled: false,
-        style: {},
+        style: {
+            _props: {},
+            setProperty(name, value, priority) {
+                this._props[name] = priority ? `${value} !${priority}` : String(value);
+            },
+        },
         dataset,
         classList: makeClassList(),
         children,
@@ -372,10 +377,66 @@ function testFollowupTemplatePreviewAndErrors() {
     assert.deepStrictEqual(bodyHtmlOut._innerHtmlWrites, []);
 }
 
+function testDynamicStyleHydration() {
+    const src = fs.readFileSync(path.join(rootPath, 'public/assets/js/ui-delegates.js'), 'utf8');
+    const bar = makeElement('div', { 'data-progress-width': '42.5' });
+    const clampedBar = makeElement('div', { 'data-progress-width': '150' });
+    const badBar = makeElement('div', { 'data-progress-width': '50%; background:red' });
+    const badge = makeElement('span', {
+        'data-bg-color': '#0d6efd',
+        'data-text-color': '#ffffff',
+        'data-border-color': '#198754',
+        'data-border-important': '1',
+    });
+    const ev = makeElement('a', {
+        'data-css-var-event-color': '#6610f2',
+        'data-css-var-agenda-color': '#dc3545',
+    });
+    const evil = makeElement('span', {
+        'data-bg-color': 'red; background-image: url(https://evil.test)',
+        'data-text-color': 'expression(alert(1))',
+        'data-border-color': 'javascript:alert(1)',
+        'data-css-var-event-color': '#123;color:red',
+    });
+
+    const listeners = {};
+    const doc = {
+        addEventListener(evt, fn) {
+            listeners[evt] = fn;
+        },
+        querySelectorAll(selector) {
+            if (selector.includes('data-progress-width')) {
+                return [bar, clampedBar, badBar, badge, ev, evil];
+            }
+            return [];
+        },
+    };
+    const win = {};
+    const ctx = vm.createContext({ document: doc, window: win });
+    vm.runInContext(src, ctx);
+
+    assert.strictEqual(typeof win.hydrateDynamicStyles, 'function');
+    win.hydrateDynamicStyles(doc);
+
+    assert.strictEqual(bar.style.width, '42.5%');
+    assert.strictEqual(clampedBar.style.width, '100%');
+    assert.strictEqual(badBar.style.width, undefined);
+    assert.strictEqual(badge.style.backgroundColor, '#0d6efd');
+    assert.strictEqual(badge.style.color, '#ffffff');
+    assert.strictEqual(badge.style._props['border-color'], '#198754 !important');
+    assert.strictEqual(ev.style._props['--event-color'], '#6610f2');
+    assert.strictEqual(ev.style._props['--agenda-color'], '#dc3545');
+    assert.strictEqual(evil.style.backgroundColor, undefined);
+    assert.strictEqual(evil.style.color, undefined);
+    assert.strictEqual(evil.style.borderColor, undefined);
+    assert.strictEqual(evil.style._props['--event-color'], undefined);
+}
+
 Promise.all([
     testClergyPersonSearch('Diocese/Views/Clergy/create.php', ''),
     testClergyPersonSearch('Parish/Views/Clergy/index.php', 'request_'),
     Promise.resolve(testFollowupTemplatePreviewAndErrors()),
+    Promise.resolve(testDynamicStyleHydration()),
 ])
     .then(() => {
         console.log('DOM_XSS_HARNESS_OK');

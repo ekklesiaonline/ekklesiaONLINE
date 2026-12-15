@@ -69,9 +69,9 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                             : '';
                         ?>
                         <?php if ($profilePictureUrl !== ''): ?>
-                            <img src="<?= esc($profilePictureUrl) ?>" alt="" class="rounded-circle" style="width: 64px; height: 64px; object-fit: cover;">
+                            <img src="<?= esc($profilePictureUrl) ?>" alt="" class="rounded-circle ui-avatar-64 object-fit-cover">
                         <?php else: ?>
-                            <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center" style="width: 64px; height: 64px;">
+                            <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center ui-avatar-64">
                                 <i class="bi bi-person-fill fs-3" aria-hidden="true"></i>
                             </div>
                         <?php endif; ?>
@@ -156,7 +156,7 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                 <?php if (!empty($status_history)): ?>
                     <hr>
                     <h6 class="text-muted"><?= lang('Dashboard.statusHistory') ?></h6>
-                    <div class="list-group list-group-flush" style="max-height: 200px; overflow-y: auto;">
+                    <div class="list-group list-group-flush ui-max-h-200px overflow-y-auto">
                         <?php foreach (array_slice($status_history, 0, 10) as $entry): ?>
                             <div class="list-group-item px-0 py-2">
                                 <small class="text-muted d-block"><?= esc($formatLocalizedDate($entry['created_at'] ?? '', 'MMM d, y', $locale)) ?></small>
@@ -196,8 +196,8 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                         <small class="text-muted"><?= lang('Dashboard.communions') ?></small>
                     </div>
                 </div>
-                <div class="progress mb-3" style="height: 8px;">
-                    <div class="progress-bar bg-primary" role="progressbar" style="width: <?= min(100, $attendancePct) ?>%;" aria-valuenow="<?= $attendancePct ?>" aria-valuemin="0" aria-valuemax="100"></div>
+                <div class="progress mb-3 ui-h-8px">
+                    <div class="progress-bar bg-primary" role="progressbar" data-progress-width="<?= min(100, $attendancePct) ?>" aria-valuenow="<?= $attendancePct ?>" aria-valuemin="0" aria-valuemax="100"></div>
                 </div>
                 <small class="text-muted d-block mb-2"><?= lang('Dashboard.attendanceRate', [$attendancePct]) ?></small>
 

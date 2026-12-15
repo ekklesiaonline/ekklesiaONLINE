@@ -745,7 +745,7 @@ $canManageCalendars = (bool) ($can_manage_calendars ?? false);
             <span class="fw-semibold text-muted"><?= lang('Events.calendarLegend') ?>:</span>
             <?php foreach ($legend as $legendItem): ?>
                 <span class="events-calendar-legend-item">
-                    <span class="events-calendar-legend-swatch" style="background-color: <?= esc((string) ($legendItem['color'] ?? '#0d6efd')) ?>;"></span>
+                    <span class="events-calendar-legend-swatch" data-bg-color="<?= esc((string) ($legendItem['color'] ?? '#0d6efd'), 'attr') ?>"></span>
                     <?= esc((string) ($legendItem['name'] ?? '')) ?>
                 </span>
             <?php endforeach; ?>
@@ -774,7 +774,7 @@ $canManageCalendars = (bool) ($can_manage_calendars ?? false);
                                 <?php if (!empty($day['items'])): ?>
                                     <?php foreach ($day['items'] as $item): ?>
                                         <?php $itemStatus = (string) ($item['status'] ?? 'published'); ?>
-                                        <a href="<?= esc((string) ($item['view_url'] ?? '#')) ?>" class="events-month-item <?= esc($statusClasses[$itemStatus] ?? '') ?>" style="--event-color: <?= esc((string) ($item['calendar_color'] ?? '#0d6efd')) ?>;">
+                                        <a href="<?= esc((string) ($item['view_url'] ?? '#')) ?>" class="events-month-item <?= esc($statusClasses[$itemStatus] ?? '') ?>" data-css-var-event-color="<?= esc((string) ($item['calendar_color'] ?? '#0d6efd'), 'attr') ?>">
                                             <div class="events-month-item-meta">
                                                 <span><?= esc((string) ($item['time_label'] ?? '')) ?></span>
                                             </div>
@@ -837,7 +837,7 @@ $canManageCalendars = (bool) ($can_manage_calendars ?? false);
                                 }
                                 ?>
                                 <span class="badge events-agenda-scope-badge"><?= esc($agendaScopeLabel) ?></span>
-                                <span class="events-agenda-calendar-chip" style="--agenda-color: <?= esc((string) ($item['calendar_color'] ?? '#0d6efd')) ?>;"><?= esc((string) ($item['calendar_name'] ?? '')) ?></span>
+                                <span class="events-agenda-calendar-chip" data-css-var-agenda-color="<?= esc((string) ($item['calendar_color'] ?? '#0d6efd'), 'attr') ?>"><?= esc((string) ($item['calendar_name'] ?? '')) ?></span>
                             </div>
                         </div>
                     </div>

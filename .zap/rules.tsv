@@ -12,7 +12,7 @@
 10097	FAIL	Hash Disclosure
 
 # --- WARN: Documented transitional concessions & CI built-in server ---
-10055	WARN	CSP (style-src-attr unsafe-inline documented in SECURITY.md; script-src-attr is none)
+10055	WARN	CSP notice (both script-src-attr and style-src-attr are 'none')
 10036	WARN	Server Leaks Version Information via Server Header (PHP CLI server in CI)
 10037	WARN	Server Leaks Information via X-Powered-By Header
 10017	WARN	Cross-Domain JavaScript Source File Inclusion (allowlisted CDNs)

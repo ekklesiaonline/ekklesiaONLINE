@@ -6,7 +6,7 @@
                 <table class="table table-hover align-middle">
                     <thead>
                         <tr>
-                            <th scope="col" style="width:2.5rem">
+                            <th scope="col" class="ui-w-2r5">
                                 <input class="form-check-input" type="checkbox" id="people-select-all" title="<?= esc(lang('App.selectAll')) ?>">
                             </th>
                             <th scope="col"><?= lang('People.colName') ?></th>

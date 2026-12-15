@@ -150,7 +150,7 @@ $formatLocalizedDateTime = static function (?string $value, string $locale): str
                 <h5 class="mb-0"><i class="bi bi-lightning-charge" aria-hidden="true"></i> <?= lang('Dashboard.systemOverviewRecentActivity') ?></h5>
             </div>
             <div class="card-body p-0">
-                <div class="list-group list-group-flush" style="max-height: 420px; overflow-y: auto;">
+                <div class="list-group list-group-flush ui-max-h-420px overflow-y-auto">
                     <?php if (!empty($recent_activity)): ?>
                         <?php foreach ($recent_activity as $item): ?>
                             <div class="list-group-item">

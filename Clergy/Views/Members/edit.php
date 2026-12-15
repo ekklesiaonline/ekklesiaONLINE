@@ -33,19 +33,16 @@
                                 <?php if (!empty($profile['profile_picture'])): ?>
                                     <img src="<?= base_url('media/profile-picture/' . (int) ($profile['user_id'] ?? 0)) ?>"
                                         alt="<?= esc(lang('Members.profilePicture')) ?>"
-                                        class="img-thumbnail mb-2"
+                                        class="img-thumbnail mb-2 ui-thumb-120"
                                         id="currentMemberPicture"
-                                        data-img-fallback-id="currentMemberPictureFallback"
-                                        style="max-width: 120px; max-height: 120px; object-fit: cover;">
+                                        data-img-fallback-id="currentMemberPictureFallback">
                                     <div id="currentMemberPictureFallback"
-                                        class="bg-light border rounded d-flex align-items-center justify-content-center mb-2 mx-auto d-none"
-                                        style="width: 120px; height: 120px;">
-                                        <i class="bi bi-person-circle" style="font-size: 3rem; color: #ccc;" aria-hidden="true"></i>
+                                        class="bg-light border rounded d-flex align-items-center justify-content-center mb-2 mx-auto d-none ui-avatar-120">
+                                        <i class="bi bi-person-circle ui-icon-3r ui-icon-muted" aria-hidden="true"></i>
                                     </div>
                                 <?php else: ?>
-                                    <div class="bg-light border rounded d-flex align-items-center justify-content-center mb-2"
-                                        style="width: 120px; height: 120px; margin: 0 auto;">
-                                        <i class="bi bi-person-circle" style="font-size: 3rem; color: #ccc;" aria-hidden="true"></i>
+                                    <div class="bg-light border rounded d-flex align-items-center justify-content-center mb-2 mx-auto ui-avatar-120">
+                                        <i class="bi bi-person-circle ui-icon-3r ui-icon-muted" aria-hidden="true"></i>
                                     </div>
                                 <?php endif; ?>
                             </div>
@@ -57,9 +54,9 @@
                                     name="profile_picture"
                                     accept="image/jpeg,image/jpg,image/png,image/gif">
                                 <small class="text-muted d-block mt-1"><?= lang('Members.picAcceptedFormats') ?></small>
-                                <div id="edit_member_picture_preview" class="mt-3" style="display: none;">
+                                <div id="edit_member_picture_preview" class="mt-3 ui-hidden">
                                     <p class="small text-muted mb-2"><?= lang('App.preview') ?>:</p>
-                                    <img id="edit_member_picture_preview_img" src="" alt="<?= esc(lang('App.preview')) ?>" class="img-thumbnail" style="max-width: 120px; max-height: 120px; object-fit: cover;">
+                                    <img id="edit_member_picture_preview_img" src="" alt="<?= esc(lang('App.preview')) ?>" class="img-thumbnail ui-thumb-120">
                                 </div>
                             </div>
                         </div>

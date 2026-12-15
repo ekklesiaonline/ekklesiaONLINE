@@ -53,6 +53,8 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
         $this->assertStringContainsString("object-src 'none'", $header);
         $this->assertStringContainsString("script-src-attr 'none'", $header);
         $this->assertStringNotContainsString("script-src-attr 'unsafe-inline'", $header);
+        $this->assertStringContainsString("style-src-attr 'none'", $header);
+        $this->assertStringNotContainsString("style-src-attr 'unsafe-inline'", $header);
     }
 
     public function testAutoNonceRewritesInlineTagPlaceholders(): void
@@ -140,6 +142,54 @@ final class ContentSecurityPolicyTest extends CIUnitTestCase
             [],
             $violations,
             'Inline event-handler attributes violate script-src-attr none in: ' . implode(', ', $violations)
+        );
+    }
+
+    public function testNoInlineStyleAttributesRemainInViews(): void
+    {
+        $this->assertFileExists(FCPATH . 'assets/css/ui-utilities.css');
+
+        $viewDirs = [
+            ROOTPATH . 'app/Views',
+            ROOTPATH . 'Province/Views',
+            ROOTPATH . 'Diocese/Views',
+            ROOTPATH . 'Clergy/Views',
+            ROOTPATH . 'Parish/Views',
+            ROOTPATH . 'Worship/Views',
+            ROOTPATH . 'Finance/Views',
+            ROOTPATH . 'Volunteer/Views',
+            ROOTPATH . 'MemberPortal/Views',
+        ];
+
+        $violations = [];
+        $pattern = '/\bstyle\s*=\s*["\']/i';
+
+        foreach ($viewDirs as $dir) {
+            if (! is_dir($dir)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir));
+            foreach ($it as $file) {
+                if (! $file->isFile() || $file->getExtension() !== 'php') {
+                    continue;
+                }
+                $rel = str_replace(ROOTPATH, '', $file->getPathname());
+                // Email templates require inline CSS for mail clients; CI4's dev
+                // exception template is not served in production.
+                if (str_starts_with($rel, 'app/Views/emails/') || $rel === 'app/Views/errors/html/error_exception.php') {
+                    continue;
+                }
+                $contents = (string) file_get_contents($file->getPathname());
+                if (preg_match($pattern, $contents) === 1) {
+                    $violations[] = $rel;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $violations,
+            'Inline style attributes violate style-src-attr none in: ' . implode(', ', $violations)
         );
     }
 

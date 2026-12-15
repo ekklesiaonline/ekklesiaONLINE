@@ -183,8 +183,8 @@ $fundTypeColors = [
                     </div>
                 </div>
 
-                <div class="progress mb-2" style="height: 18px;" role="progressbar" aria-valuenow="<?= min(100, max(0, (float) ($pledge_summary['fulfillment_pct'] ?? 0))) ?>" aria-valuemin="0" aria-valuemax="100">
-                    <div class="progress-bar bg-success" style="width: <?= min(100, max(0, (float) ($pledge_summary['fulfillment_pct'] ?? 0))) ?>%;">
+                <div class="progress mb-2 ui-h-18px" role="progressbar" aria-valuenow="<?= min(100, max(0, (float) ($pledge_summary['fulfillment_pct'] ?? 0))) ?>" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-bar bg-success" data-progress-width="<?= min(100, max(0, (float) ($pledge_summary['fulfillment_pct'] ?? 0))) ?>">
                         <?= esc(number_format((float) ($pledge_summary['fulfillment_pct'] ?? 0), 1)) ?>%
                     </div>
                 </div>
@@ -258,7 +258,7 @@ $fundTypeColors = [
     <div class="card-header">
         <h6 class="mb-0"><i class="bi bi-graph-up me-1" aria-hidden="true"></i> <?= esc(lang('Dashboard.trend12Months')) ?></h6>
     </div>
-    <div class="card-body" style="min-height: 320px;">
+    <div class="card-body ui-min-h-320px">
         <canvas id="financeTrendChart"></canvas>
     </div>
 </div>

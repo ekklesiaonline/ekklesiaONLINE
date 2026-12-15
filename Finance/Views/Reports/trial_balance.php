@@ -97,11 +97,11 @@ $typeBadgeMap = [
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col" style="width: 15%;"><?= lang('Finance.colAccountCode') ?></th>
-                        <th scope="col" style="width: 45%;"><?= lang('Finance.colAccountName') ?></th>
-                        <th scope="col" style="width: 16%;"><?= lang('Finance.colAccountType') ?></th>
-                        <th scope="col" class="text-end" style="width: 12%;"><?= lang('Finance.colDebitBalance') ?></th>
-                        <th scope="col" class="text-end" style="width: 12%;"><?= lang('Finance.colCreditBalance') ?></th>
+                        <th scope="col" class="ui-w-15"><?= lang('Finance.colAccountCode') ?></th>
+                        <th scope="col" class="ui-w-45"><?= lang('Finance.colAccountName') ?></th>
+                        <th scope="col" class="ui-w-16"><?= lang('Finance.colAccountType') ?></th>
+                        <th scope="col" class="text-end ui-w-12"><?= lang('Finance.colDebitBalance') ?></th>
+                        <th scope="col" class="text-end ui-w-12"><?= lang('Finance.colCreditBalance') ?></th>
                     </tr>
                 </thead>
                 <tbody>

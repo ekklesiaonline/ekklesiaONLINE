@@ -8,6 +8,7 @@
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="<?= base_url('assets/css/ui-utilities.css') ?>">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
 
@@ -75,21 +76,21 @@
         <div class="row mt-5">
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-people-fill text-primary" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-people-fill text-primary ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureMemberManagementTitle') ?></h4>
                     <p><?= lang('Home.featureMemberManagementBody') ?></p>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-calendar-check text-success" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-calendar-check text-success ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureAttendanceTitle') ?></h4>
                     <p><?= lang('Home.featureAttendanceBody') ?></p>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-cash-coin text-warning" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-cash-coin text-warning ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureFinancialTitle') ?></h4>
                     <p><?= lang('Home.featureFinancialBody') ?></p>
                 </div>
@@ -99,21 +100,21 @@
         <div class="row mt-3">
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-person-heart text-danger" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-person-heart text-danger ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureVisitorTitle') ?></h4>
                     <p><?= lang('Home.featureVisitorBody') ?></p>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-calendar3 text-info" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-calendar3 text-info ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureVolunteerTitle') ?></h4>
                     <p><?= lang('Home.featureVolunteerBody') ?></p>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="feature-card text-center">
-                    <i class="bi bi-building text-secondary" style="font-size: 3rem;" aria-hidden="true"></i>
+                    <i class="bi bi-building text-secondary ui-icon-3r" aria-hidden="true"></i>
                     <h4 class="mt-3"><?= lang('Home.featureMultiParishTitle') ?></h4>
                     <p><?= lang('Home.featureMultiParishBody') ?></p>
                 </div>

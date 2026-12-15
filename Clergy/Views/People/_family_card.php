@@ -51,10 +51,9 @@
                                                 </div>
                                                 <?php if ($canManageFamily): ?>
                                                     <div class="d-flex gap-1 align-items-center">
-                                                        <select class="form-select form-select-sm relationship-select"
+                                                        <select class="form-select form-select-sm relationship-select w-auto ui-min-w-110px"
                                                             data-family-member-id="<?= $memberRelationId ?>"
-                                                            data-user-id="<?= (int) ($familyMember['user_id'] ?? 0) ?>"
-                                                            style="width: auto; min-width: 110px;">
+                                                            data-user-id="<?= (int) ($familyMember['user_id'] ?? 0) ?>">
                                                             <?php foreach (['Head', 'Spouse', 'Child', 'Parent', 'Sibling', 'Other'] as $rel): ?>
                                                                 <option value="<?= $rel ?>" <?= (($familyMember['relationship'] ?? '') === $rel) ? 'selected' : '' ?>><?= lang('Families.relationship' . $rel) ?></option>
                                                             <?php endforeach; ?>

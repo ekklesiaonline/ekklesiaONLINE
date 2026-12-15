@@ -95,9 +95,9 @@
                     <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
-                                <th scope="col" class="ps-3" style="width: 20%;"><?= lang('Finance.colAccountCode') ?></th>
-                                <th scope="col" style="width: 55%;"><?= lang('Finance.colAccountName') ?></th>
-                                <th scope="col" class="text-end pe-3" style="width: 25%;"><?= lang('Finance.balanceLabel') ?></th>
+                                <th scope="col" class="ps-3 ui-w-20"><?= lang('Finance.colAccountCode') ?></th>
+                                <th scope="col" class="ui-w-55"><?= lang('Finance.colAccountName') ?></th>
+                                <th scope="col" class="text-end pe-3 ui-w-25"><?= lang('Finance.balanceLabel') ?></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -111,15 +111,15 @@
                             <?php else: ?>
                                 <?php foreach ($balanceSheet['current_assets'] as $acc): ?>
                                     <tr>
-                                        <td class="ps-3" style="width: 20%;"><span class="badge border border-primary text-primary fw-normal"><?= esc($acc['code']) ?></span></td>
-                                        <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                        <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['balance'], 2) ?></td>
+                                        <td class="ps-3 ui-w-20"><span class="badge border border-primary text-primary fw-normal"><?= esc($acc['code']) ?></span></td>
+                                        <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                        <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['balance'], 2) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                             <tr class="fw-bold border-top">
                                 <td colspan="2" class="ps-3"><?= lang('Finance.totalCurrentAssets') ?></td>
-                                <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_current_assets'], 2) ?></td>
+                                <td class="text-end pe-3font-monospace">$<?= number_format((float) $balanceSheet['total_current_assets'], 2) ?></td>
                             </tr>
                             <tr class="table-group-divider bg-body-tertiary">
                                 <td colspan="3" class="fw-semibold text-secondary py-1 ps-3"><?= lang('Finance.fixedAssetsHeading') ?></td>
@@ -131,21 +131,21 @@
                             <?php else: ?>
                                 <?php foreach ($balanceSheet['fixed_assets'] as $acc): ?>
                                     <tr>
-                                        <td class="ps-3" style="width: 20%;"><span class="badge border border-primary text-primary fw-normal"><?= esc($acc['code']) ?></span></td>
-                                        <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                        <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['balance'], 2) ?></td>
+                                        <td class="ps-3 ui-w-20"><span class="badge border border-primary text-primary fw-normal"><?= esc($acc['code']) ?></span></td>
+                                        <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                        <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['balance'], 2) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                             <tr class="fw-bold border-top">
                                 <td colspan="2" class="ps-3"><?= lang('Finance.totalFixedAssets') ?></td>
-                                <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_fixed_assets'], 2) ?></td>
+                                <td class="text-end pe-3font-monospace">$<?= number_format((float) $balanceSheet['total_fixed_assets'], 2) ?></td>
                             </tr>
                         </tbody>
                         <tfoot>
                             <tr class="border-top border-2 border-primary fw-bold">
                                 <td colspan="2" class="ps-3 py-2 fs-6"><?= lang('Finance.totalAssetsHeading') ?></td>
-                                <td class="text-end pe-3 py-2 fs-6" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_assets'], 2) ?></td>
+                                <td class="text-end pe-3 py-2 fs-6font-monospace">$<?= number_format((float) $balanceSheet['total_assets'], 2) ?></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -167,9 +167,9 @@
                     <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
-                                <th scope="col" class="ps-3" style="width: 20%;"><?= lang('Finance.colAccountCode') ?></th>
-                                <th scope="col" style="width: 55%;"><?= lang('Finance.colAccountName') ?></th>
-                                <th scope="col" class="text-end pe-3" style="width: 25%;"><?= lang('Finance.balanceLabel') ?></th>
+                                <th scope="col" class="ps-3 ui-w-20"><?= lang('Finance.colAccountCode') ?></th>
+                                <th scope="col" class="ui-w-55"><?= lang('Finance.colAccountName') ?></th>
+                                <th scope="col" class="text-end pe-3 ui-w-25"><?= lang('Finance.balanceLabel') ?></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -183,15 +183,15 @@
                             <?php else: ?>
                                 <?php foreach ($balanceSheet['current_liabilities'] as $acc): ?>
                                     <tr>
-                                        <td class="ps-3" style="width: 20%;"><span class="badge border border-warning text-warning fw-normal"><?= esc($acc['code']) ?></span></td>
-                                        <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                        <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['balance'], 2) ?></td>
+                                        <td class="ps-3 ui-w-20"><span class="badge border border-warning text-warning fw-normal"><?= esc($acc['code']) ?></span></td>
+                                        <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                        <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['balance'], 2) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                             <tr class="fw-bold border-top">
                                 <td colspan="2" class="ps-3"><?= lang('Finance.totalCurrentLiabilities') ?></td>
-                                <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_current_liabilities'], 2) ?></td>
+                                <td class="text-end pe-3font-monospace">$<?= number_format((float) $balanceSheet['total_current_liabilities'], 2) ?></td>
                             </tr>
                             <tr class="table-group-divider bg-body-tertiary">
                                 <td colspan="3" class="fw-semibold text-secondary py-1 ps-3"><?= lang('Finance.longTermLiabilitiesHeading') ?></td>
@@ -203,21 +203,21 @@
                             <?php else: ?>
                                 <?php foreach ($balanceSheet['long_term_liabilities'] as $acc): ?>
                                     <tr>
-                                        <td class="ps-3" style="width: 20%;"><span class="badge border border-warning text-warning fw-normal"><?= esc($acc['code']) ?></span></td>
-                                        <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                        <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['balance'], 2) ?></td>
+                                        <td class="ps-3 ui-w-20"><span class="badge border border-warning text-warning fw-normal"><?= esc($acc['code']) ?></span></td>
+                                        <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                        <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['balance'], 2) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                             <tr class="fw-bold border-top">
                                 <td colspan="2" class="ps-3"><?= lang('Finance.totalLongTermLiabilities') ?></td>
-                                <td class="text-end pe-3" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_long_term_liabilities'], 2) ?></td>
+                                <td class="text-end pe-3font-monospace">$<?= number_format((float) $balanceSheet['total_long_term_liabilities'], 2) ?></td>
                             </tr>
                         </tbody>
                         <tfoot>
                             <tr class="border-top border-2 border-danger fw-bold">
                                 <td colspan="2" class="ps-3 py-2"><?= lang('Finance.totalLiabilitiesHeading') ?></td>
-                                <td class="text-end pe-3 py-2" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_liabilities'], 2) ?></td>
+                                <td class="text-end pe-3 py-2font-monospace">$<?= number_format((float) $balanceSheet['total_liabilities'], 2) ?></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -237,33 +237,33 @@
                     <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
-                                <th scope="col" class="ps-3" style="width: 20%;"><?= lang('Finance.colAccountCode') ?></th>
-                                <th scope="col" style="width: 55%;"><?= lang('Finance.colAccountName') ?></th>
-                                <th scope="col" class="text-end pe-3" style="width: 25%;"><?= lang('Finance.balanceLabel') ?></th>
+                                <th scope="col" class="ps-3 ui-w-20"><?= lang('Finance.colAccountCode') ?></th>
+                                <th scope="col" class="ui-w-55"><?= lang('Finance.colAccountName') ?></th>
+                                <th scope="col" class="text-end pe-3 ui-w-25"><?= lang('Finance.balanceLabel') ?></th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($balanceSheet['equity_accounts'] as $acc): ?>
                                 <tr>
-                                    <td class="ps-3" style="width: 20%;"><span class="badge border border-info text-info fw-normal"><?= esc($acc['code']) ?></span></td>
-                                    <td style="width: 55%;"><?= esc($acc['name']) ?></td>
-                                    <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $acc['balance'], 2) ?></td>
+                                    <td class="ps-3 ui-w-20"><span class="badge border border-info text-info fw-normal"><?= esc($acc['code']) ?></span></td>
+                                    <td class="ui-w-55"><?= esc($acc['name']) ?></td>
+                                    <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $acc['balance'], 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                             <tr>
-                                <td class="ps-3" style="width: 20%;"><span class="badge border border-secondary text-secondary fw-normal">YTD</span></td>
-                                <td style="width: 55%;"><?= lang('Finance.currentPeriodNetChange') ?></td>
-                                <td class="text-end pe-3" style="width: 25%; font-family: monospace;">$<?= number_format((float) $balanceSheet['current_period_net_change'], 2) ?></td>
+                                <td class="ps-3 ui-w-20"><span class="badge border border-secondary text-secondary fw-normal">YTD</span></td>
+                                <td class="ui-w-55"><?= lang('Finance.currentPeriodNetChange') ?></td>
+                                <td class="text-end pe-3 ui-w-25 font-monospace">$<?= number_format((float) $balanceSheet['current_period_net_change'], 2) ?></td>
                             </tr>
                         </tbody>
                         <tfoot>
                             <tr class="border-top border-2 border-success fw-bold">
                                 <td colspan="2" class="ps-3 py-2"><?= lang('Finance.totalNetAssetsHeading') ?></td>
-                                <td class="text-end pe-3 py-2" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_net_assets'], 2) ?></td>
+                                <td class="text-end pe-3 py-2font-monospace">$<?= number_format((float) $balanceSheet['total_net_assets'], 2) ?></td>
                             </tr>
                             <tr class="border-top border-2 border-dark fw-bold">
                                 <td colspan="2" class="ps-3 py-2 fs-6"><?= lang('Finance.totalLiabilitiesAndNetAssetsHeading') ?></td>
-                                <td class="text-end pe-3 py-2 fs-6" style="font-family: monospace;">$<?= number_format((float) $balanceSheet['total_liabilities_and_net_assets'], 2) ?></td>
+                                <td class="text-end pe-3 py-2 fs-6font-monospace">$<?= number_format((float) $balanceSheet['total_liabilities_and_net_assets'], 2) ?></td>
                             </tr>
                         </tfoot>
                     </table>

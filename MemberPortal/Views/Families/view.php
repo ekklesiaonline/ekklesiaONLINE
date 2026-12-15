@@ -52,7 +52,7 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
             <div class="card-body">
                 <table class="table table-borderless">
                     <tr>
-                        <th scope="row" style="width: 200px;"><?= lang('Families.colFamilyName') ?>:</th>
+                        <th scope="row" class="ui-w-200px"><?= lang('Families.colFamilyName') ?>:</th>
                         <td><strong><?= esc($family['family_name']) ?></strong></td>
                     </tr>
                     <tr>

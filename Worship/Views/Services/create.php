@@ -235,13 +235,13 @@
                     <label for="reported_communion_count" class="form-label"><?= lang('Services.reportedCommunionCount') ?></label>
                     <input type="number" min="0" class="form-control" id="reported_communion_count" name="reported_communion_count" value="<?= old('reported_communion_count') ?>">
                 </div>
-                <div class="col-md-4 mb-3 online-field" style="display: none;">
+                <div class="col-md-4 mb-3 online-field ui-hidden">
                     <label for="online_live_views" class="form-label"><?= lang('Services.onlineLiveViews') ?></label>
                     <input type="number" min="0" class="form-control" id="online_live_views" name="online_live_views" value="<?= old('online_live_views') ?>">
                 </div>
             </div>
 
-            <div class="row online-field" style="display: none;">
+            <div class="row online-field ui-hidden">
                 <div class="col-md-6 mb-3">
                     <label for="online_recorded_views_7d" class="form-label"><?= lang('Services.onlineRecordedViews7d') ?></label>
                     <input type="number" min="0" class="form-control" id="online_recorded_views_7d" name="online_recorded_views_7d" value="<?= old('online_recorded_views_7d') ?>">

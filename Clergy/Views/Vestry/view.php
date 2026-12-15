@@ -23,7 +23,7 @@ $typeKey = 'vestryMeetingType' . ucfirst($meeting['meeting_type'] ?? 'regular');
     <div class="card-body">
         <?php if (!empty($meeting['minutes_text'])): ?>
             <h6><?= lang('Dashboard.vestryMinutes') ?></h6>
-            <div class="border rounded p-3 bg-light" style="white-space: pre-wrap;"><?= esc($meeting['minutes_text']) ?></div>
+            <div class="border rounded p-3 bg-light ui-pre-wrap"><?= esc($meeting['minutes_text']) ?></div>
         <?php else: ?>
             <p class="text-muted small"><?= lang('Dashboard.vestryNoMinutes') ?></p>
         <?php endif; ?>

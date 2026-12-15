@@ -26,12 +26,10 @@
                     <?php if (!empty($parish['logo'])): ?>
                         <img src="<?= base_url('media/parish-logo/' . (int) $parish['id']) ?>"
                             alt="<?= esc(lang('App.parishLogo')) ?>"
-                            class="img-thumbnail mb-2"
-                            style="max-width: 150px; max-height: 150px; object-fit: contain;">
+                            class="img-thumbnail mb-2 ui-thumb-150-contain">
                     <?php else: ?>
-                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2"
-                            style="width: 150px; height: 150px; margin: 0 auto;">
-                            <i class="bi bi-building text-body-tertiary" style="font-size: 3rem;" aria-hidden="true"></i>
+                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 mx-auto ui-avatar-150">
+                            <i class="bi bi-building text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -45,9 +43,9 @@
                     <small class="text-muted d-block mt-2">
                         <?= lang('Parishes.logoHelpText') ?>
                     </small>
-                    <div id="logo_preview_box" class="mt-3" style="display: none;">
+                    <div id="logo_preview_box" class="mt-3 ui-hidden">
                         <p class="small text-muted mb-2"><?= lang('Parishes.logoPreviewLabel') ?></p>
-                        <img id="logo_preview_img" src="" alt="<?= esc(lang('App.preview')) ?>" class="img-thumbnail" style="max-width: 150px; max-height: 150px; object-fit: contain;">
+                        <img id="logo_preview_img" src="" alt="<?= esc(lang('App.preview')) ?>" class="img-thumbnail ui-thumb-150-contain">
                     </div>
                 </div>
             </div>
@@ -58,12 +56,10 @@
                     <?php if (!empty($parish['banner'])): ?>
                         <img src="<?= base_url('media/parish-banner/' . (int) $parish['id']) ?>"
                             alt="<?= esc(lang('App.parishBanner')) ?>"
-                            class="img-thumbnail mb-2 w-100"
-                            style="max-height: 220px; object-fit: cover;">
+                            class="img-thumbnail mb-2 w-100 ui-cover-220">
                     <?php else: ?>
-                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2"
-                            style="width: 100%; height: 180px; margin: 0 auto;">
-                            <i class="bi bi-image text-body-tertiary" style="font-size: 3rem;" aria-hidden="true"></i>
+                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 w-100 mx-auto ui-h-180px">
+                            <i class="bi bi-image text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -83,9 +79,9 @@
                             </label>
                         </div>
                     <?php endif; ?>
-                    <div id="banner_preview_box" class="mt-3" style="display: none;">
+                    <div id="banner_preview_box" class="mt-3 ui-hidden">
                         <p class="small text-muted mb-2"><?= esc(lang('Parishes.bannerPreviewLabel')) ?></p>
-                        <img id="banner_preview_img" src="" alt="<?= esc(lang('App.bannerPreview')) ?>" class="img-thumbnail w-100" style="max-height: 220px; object-fit: cover;">
+                        <img id="banner_preview_img" src="" alt="<?= esc(lang('App.bannerPreview')) ?>" class="img-thumbnail w-100 ui-cover-220">
                     </div>
                 </div>
             </div>
@@ -98,12 +94,12 @@
                     <?php if ($canEditIdentity): ?>
                         <input type="text" class="form-control" id="name" name="name" value="<?= old('name', $parish['name']) ?>" required>
                     <?php else: ?>
-                        <p class="border rounded p-2 bg-body-secondary mb-0" style="min-height: 2.375rem;"><?= esc($parish['name']) ?></p>
+                        <p class="border rounded p-2 bg-body-secondary mb-0 ui-min-h-2r375"><?= esc($parish['name']) ?></p>
                     <?php endif; ?>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label"><?= lang('App.colParishUeid') ?></label>
-                    <p class="border rounded p-2 bg-body-secondary mb-0" style="min-height: 2.375rem;"><?= esc($parish['parish_ueid'] ?? '—') ?></p>
+                    <p class="border rounded p-2 bg-body-secondary mb-0 ui-min-h-2r375"><?= esc($parish['parish_ueid'] ?? '—') ?></p>
                 </div>
                 <?php if ($canEditIdentity): ?>
                     <div class="col-md-6">
@@ -127,7 +123,7 @@
                 <?php else: ?>
                     <div class="col-md-6">
                         <label class="form-label"><?= lang('Parishes.labelDiocese') ?></label>
-                        <p class="border rounded p-2 bg-body-secondary mb-0" style="min-height: 2.375rem;"><?= esc($parish['diocese_name'] ?? '—') ?></p>
+                        <p class="border rounded p-2 bg-body-secondary mb-0 ui-min-h-2r375"><?= esc($parish['diocese_name'] ?? '—') ?></p>
                     </div>
                 <?php endif; ?>
                 <div class="col-md-6">
@@ -135,7 +131,7 @@
                     <?php if ($canEditTaxId): ?>
                         <input type="text" class="form-control" id="tax_id" name="tax_id" value="<?= old('tax_id', $parish['tax_id'] ?? '') ?>" placeholder="<?= esc(lang('Parishes.placeholderTaxIdExample')) ?>">
                     <?php else: ?>
-                        <p class="border rounded p-2 bg-body-secondary mb-0" style="min-height: 2.375rem;"><?= esc($parish['tax_id'] ?? '') !== '' ? esc($parish['tax_id']) : '—' ?></p>
+                        <p class="border rounded p-2 bg-body-secondary mb-0 ui-min-h-2r375"><?= esc($parish['tax_id'] ?? '') !== '' ? esc($parish['tax_id']) : '—' ?></p>
                     <?php endif; ?>
                 </div>
             </div>

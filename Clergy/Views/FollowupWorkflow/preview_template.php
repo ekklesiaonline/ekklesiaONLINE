@@ -91,7 +91,7 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
                     </p>
                     <hr>
                 <?php endif; ?>
-                <pre class="mb-0 small" style="white-space: pre-wrap; word-break: break-word;"><?= esc($preview['body_text']) ?></pre>
+                <pre class="mb-0 small ui-pre-wrap-break"><?= esc($preview['body_text']) ?></pre>
             </div>
         </div>
 
@@ -111,13 +111,11 @@ $badge = $channelBadge[$template['channel']] ?? 'border border-secondary text-bo
                     <!-- Rendered view in sandboxed iframe -->
                     <iframe id="htmlPreviewFrame"
                         sandbox="allow-same-origin"
-                        class="w-100 border-0 rounded-bottom"
-                        style="min-height: 260px;"
+                        class="w-100 border-0 rounded-bottom ui-min-h-260px"
                         title="<?= esc(lang('Visitors.tplHtmlPreviewLabel')) ?>"></iframe>
                     <!-- Raw source -->
                     <pre id="htmlPreviewSource"
-                        class="d-none mb-0 p-3 small"
-                        style="white-space: pre-wrap; word-break: break-word;"><?= esc($preview['body_html']) ?></pre>
+                        class="d-none mb-0 p-3 small ui-pre-wrap-break"><?= esc($preview['body_html']) ?></pre>
                 </div>
             </div>
         <?php endif; ?>

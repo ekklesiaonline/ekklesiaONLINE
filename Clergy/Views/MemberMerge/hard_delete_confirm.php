@@ -21,7 +21,7 @@
 
                 <!-- Member identity summary -->
                 <div class="d-flex align-items-center gap-3 p-3 bg-danger-subtle rounded mb-4">
-                    <i class="bi bi-person-fill text-danger" style="font-size:2.5rem;" aria-hidden="true"></i>
+                    <i class="bi bi-person-fill text-danger ui-icon-2r5" aria-hidden="true"></i>
                     <div>
                         <div class="fw-bold fs-5"><?= esc($profile['first_name'] . ' ' . $profile['last_name']) ?></div>
                         <small class="text-muted"><?= esc($profile['email'] ?: lang('Members.noPortalEmail')) ?></small>

@@ -441,16 +441,16 @@ $channelBadge = [
                 <!-- Plain-text body (always shown) -->
                 <div class="mb-3">
                     <p class="text-muted small mb-1 fw-semibold"><?= lang('Visitors.tplPreviewBodyTextLabel') ?></p>
-                    <pre id="previewBodyTextOut" class="p-3 bg-light rounded border small mb-0" style="white-space: pre-wrap; word-break: break-word;"></pre>
+                    <pre id="previewBodyTextOut" class="p-3 bg-light rounded border small mb-0 ui-pre-wrap-break"></pre>
                 </div>
 
                 <!-- HTML body (shown only when non-empty) -->
                 <div id="previewBodyHtmlRow" class="d-none">
                     <p class="text-muted small mb-1 fw-semibold"><?= lang('Visitors.tplPreviewBodyHtmlLabel') ?></p>
-                    <iframe id="previewBodyHtmlOut" sandbox="" class="w-100 border rounded bg-white" style="min-height: 220px;" title="<?= esc(lang('Visitors.tplPreviewBodyHtmlLabel') ?: 'HTML Preview', 'attr') ?>"></iframe>
+                    <iframe id="previewBodyHtmlOut" sandbox="" class="w-100 border rounded bg-white ui-min-h-220px" title="<?= esc(lang('Visitors.tplPreviewBodyHtmlLabel') ?: 'HTML Preview', 'attr') ?>"></iframe>
                     <details class="mt-2">
                         <summary class="text-muted small"><?= lang('Visitors.tplPreviewRawHtml') ?></summary>
-                        <pre id="previewBodyHtmlRaw" class="p-2 bg-light rounded border small mt-1" style="white-space: pre-wrap; word-break: break-word;"></pre>
+                        <pre id="previewBodyHtmlRaw" class="p-2 bg-light rounded border small mt-1 ui-pre-wrap-break"></pre>
                     </details>
                 </div>
             </div>

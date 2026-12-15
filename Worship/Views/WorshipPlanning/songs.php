@@ -201,7 +201,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= esc(lang('App.close')) ?>"></button>
             </div>
             <div class="modal-body">
-                <pre id="lyricsPreviewContent" class="mb-0" style="white-space: pre-wrap; word-break: break-word; font-family: inherit;"></pre>
+                <pre id="lyricsPreviewContent" class="mb-0 ui-pre-wrap-break ui-font-inherit"></pre>
             </div>
         </div>
     </div>

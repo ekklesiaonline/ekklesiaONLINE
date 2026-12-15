@@ -145,11 +145,10 @@ $mailingDiffersOffUrl = base_url('parish_list?' . http_build_query($chipParams))
                 ?>
                 <?php foreach (range('A', 'Z') as $ltr): ?>
                     <a href="<?= $baseFilterUrl . '&letter=' . $ltr ?>"
-                        class="btn btn-sm <?= $letter === $ltr ? 'btn-primary' : 'btn-outline-secondary' ?>"
-                        style="min-width:2rem;padding:0.15rem 0.3rem;font-size:0.75rem;"><?= $ltr ?></a>
+                        class="btn btn-sm <?= $letter === $ltr ? 'btn-primary' : 'btn-outline-secondary' ?> ui-badge-pill-sm"><?= $ltr ?></a>
                 <?php endforeach; ?>
                 <?php if ($letter !== ''): ?>
-                    <a href="<?= $baseFilterUrl ?>" class="btn btn-sm btn-outline-danger" style="font-size:0.75rem;"
+                    <a href="<?= $baseFilterUrl ?>" class="btn btn-sm btn-outline-danger ui-fs-xs"
                         aria-label="<?= esc(lang('App.clear')) ?>">
                         <i class="bi bi-x" aria-hidden="true"></i>
                     </a>
@@ -252,7 +251,7 @@ $buildParishPageUrl = static function (int $targetPage, int $targetPerPage) use 
                     <thead>
                         <tr>
                             <?php if (($isDiocesanAdmin ?? false)): ?>
-                                <th scope="col" style="width: 40px;"><input type="checkbox" id="selectAllParishes" class="form-check-input"></th>
+                                <th scope="col" class="ui-w-40px"><input type="checkbox" id="selectAllParishes" class="form-check-input"></th>
                             <?php endif; ?>
                             <th scope="col"><?= lang('App.colName') ?></th>
                             <th scope="col"><?= lang('App.colParishUeid') ?></th>
