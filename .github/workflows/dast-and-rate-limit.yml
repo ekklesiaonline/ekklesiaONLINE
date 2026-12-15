@@ -76,7 +76,7 @@ jobs:
       - name: Configure ephemeral CI .env
         run: |
           mkdir -p writable/cache writable/logs writable/session writable/uploads build/logs
-          grep -v -E "CHANGE_ME|^app\.forceGlobalSecureRequests|^app\.baseURL|^app\.indexPage" .env.example > .env
+          grep -v -E "CHANGE_ME|^CI_ENVIRONMENT|^app\.(baseURL|indexPage|forceGlobalSecureRequests|CSPEnabled)|^database\.default\.|^encryption\.|^security\.(disableDeviceVerificationForTesting|login_2fa_scope|loginRateLimit|apiRateLimit)" .env.example > .env
           {
             echo "CI_ENVIRONMENT = development"
             echo "app.baseURL = 'http://127.0.0.1:8080/'"
@@ -88,7 +88,10 @@ jobs:
             echo "database.default.username = 'ekklesia_dast'"
             echo "database.default.password = 'ekklesia_dast'"
             echo "database.default.DBDriver = 'MySQLi'"
+            echo "database.default.DBPrefix ="
             echo "database.default.port = 3306"
+            echo "database.default.charset = utf8mb4"
+            echo "database.default.DBCollat = utf8mb4_general_ci"
             echo "encryption.key = 'hex2bin:$(openssl rand -hex 32)'"
             echo "encryption.blindIndexKey = 'hex2bin:$(openssl rand -hex 32)'"
             echo "security.disableDeviceVerificationForTesting = 1"
@@ -99,6 +102,9 @@ jobs:
             echo "security.apiRateLimitWindowSeconds = 60"
             echo "security.apiRateLimitAnonPerWindow = 20"
           } >> .env
+          test "$(grep -c '^app\.CSPEnabled = true$' .env)" -eq 1
+          test "$(grep -c '^security\.disableDeviceVerificationForTesting = 1$' .env)" -eq 1
+          test "$(grep -c '^security\.login_2fa_scope = off$' .env)" -eq 1
 
       - name: Migrate and seed DAST database
         run: |
