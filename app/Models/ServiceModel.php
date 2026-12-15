@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class ServiceModel extends Model
+class ServiceModel extends BaseTenantModel
 {
     protected $table            = 'service';
     protected $primaryKey       = 'id';

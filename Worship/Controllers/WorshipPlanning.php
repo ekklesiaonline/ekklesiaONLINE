@@ -102,9 +102,8 @@ class WorshipPlanning extends BaseController
         $db = db_connect();
         $db->transStart();
 
-        $this->serviceWorshipItemModel->where('service_id', (int) $serviceId)->delete();
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $this->serviceWorshipItemModel->forParish($parishId)->where('service_id', (int) $serviceId)->delete();
         $insertedItems = 0;
 
         for ($i = 0; $i < $rows; $i++) {

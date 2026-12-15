@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class WorshipSongModel extends Model
+class WorshipSongModel extends BaseTenantModel
 {
     protected $table            = 'worship_song';
     protected $primaryKey       = 'id';
@@ -40,7 +38,7 @@ class WorshipSongModel extends Model
 
     public function getParishSongs(int $parishId, ?string $search = null, string $status = 'active'): array
     {
-        $builder = $this->where('parish_id', $parishId);
+        $builder = $this->forParish($parishId)->where('parish_id', $parishId);
 
         if ($status === 'active') {
             $builder->where('is_active', 1);

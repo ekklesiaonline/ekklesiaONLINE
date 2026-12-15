@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
-class TeamModel extends Model
+class TeamModel extends BaseTenantModel
 {
     protected $table            = 'team';
     protected $primaryKey       = 'id';

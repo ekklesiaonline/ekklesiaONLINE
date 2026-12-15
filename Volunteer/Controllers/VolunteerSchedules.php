@@ -112,7 +112,7 @@ class VolunteerSchedules extends Volunteers
         $totalItems = (int) ($schedulePage['total'] ?? 0);
         $totalPages = max(1, (int) ceil($totalItems / $perPage));
 
-        $filterTeams = $this->volunteerTeamModel->where('parish_id', $parishId)->orderBy('name', 'ASC')->findAll();
+        $filterTeams = $this->volunteerTeamModel->forParish($parishId)->where('parish_id', $parishId)->orderBy('name', 'ASC')->findAll();
 
         return view('Volunteer\Views\Volunteers/schedules', array_merge($this->getCommonViewData(lang('Volunteer.pageTitleSchedules')), [
             // list data
@@ -161,8 +161,9 @@ class VolunteerSchedules extends Volunteers
         }
 
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
-        $teams    = $this->volunteerTeamModel->where('parish_id', $parishId)->findAll();
+        $teams    = $this->volunteerTeamModel->forParish($parishId)->where('parish_id', $parishId)->findAll();
         $services = model('ServiceModel')
+            ->forParish($parishId)
             ->where('parish_id', $parishId)
             ->where('service_date >=', date('Y-m-d', strtotime('-90 days')))
             ->orderBy('service_date', 'DESC')
@@ -273,8 +274,9 @@ class VolunteerSchedules extends Volunteers
         }
 
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
-        $teams    = $this->volunteerTeamModel->where('parish_id', $parishId)->findAll();
+        $teams    = $this->volunteerTeamModel->forParish($parishId)->where('parish_id', $parishId)->findAll();
         $services = model('ServiceModel')
+            ->forParish($parishId)
             ->where('parish_id', $parishId)
             ->where('service_date >=', date('Y-m-d', strtotime('-90 days')))
             ->orderBy('service_date', 'DESC')
@@ -451,7 +453,7 @@ class VolunteerSchedules extends Volunteers
         }
 
         // Ensure the team belongs to this parish.
-        $team = $this->volunteerTeamModel->where('id', $teamId)->where('parish_id', $parishId)->first();
+        $team = $this->volunteerTeamModel->forParish($parishId)->where('id', $teamId)->where('parish_id', $parishId)->first();
         if (!$team) {
             return $this->response->setJSON(['members' => []]);
         }

@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use CodeIgniter\Model;
-
 /**
  * CallTaskModel
  *
@@ -11,7 +9,7 @@ use CodeIgniter\Model;
  * followup dispatcher encounters a 'call' channel action.
  * Volunteers use the admin view to see pending calls and mark them done.
  */
-class CallTaskModel extends Model
+class CallTaskModel extends BaseTenantModel
 {
     protected $table            = 'call_task';
     protected $primaryKey       = 'id';
