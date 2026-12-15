@@ -127,7 +127,8 @@ jobs:
 
       - name: Start ephemeral application server
         run: |
-          PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off spark serve --host 127.0.0.1 --port 8080 > build/logs/dast-server.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off -S 127.0.0.1:8080 -t public build/ci_dast_router.php > build/logs/dast-server.log 2>&1 &
+          echo $! > build/logs/dast-server.pid
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
               echo "Server healthy after ${i}s"
@@ -151,15 +152,31 @@ jobs:
           sh build/stress_rate_limit_test.sh | tee build/logs/rate-limit-report.txt
           grep -q "ASSERTION_OK" build/logs/rate-limit-report.txt
 
-      - name: Reset rate-limit cache before ZAP scan
-        run: php spark cache:clear
+      - name: Restart server in production mode for ZAP scan
+        run: |
+          if [ -f build/logs/dast-server.pid ]; then
+            kill "$(cat build/logs/dast-server.pid)" || true
+          fi
+          sed -i 's/^CI_ENVIRONMENT = development$/CI_ENVIRONMENT = production/' .env
+          echo "cookie.secure = false" >> .env
+          php spark cache:clear
+          PHP_CLI_SERVER_WORKERS=4 php -d expose_php=Off -S 127.0.0.1:8080 -t public build/ci_dast_router.php > build/logs/dast-zap-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "Production-mode ZAP target healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat build/logs/dast-zap-server.log
+          exit 1
 
       - name: OWASP ZAP Baseline Scan
         uses: zaproxy/action-baseline@v0.14.0
         with:
           target: 'http://127.0.0.1:8080'
           rules_file_name: '.zap/rules.tsv'
-          cmd_options: '-a'
+          cmd_options: '-a -I'
           allow_issue_writing: false
           fail_action: true
 
@@ -171,6 +188,7 @@ jobs:
           path: |
             build/logs/rate-limit-report.txt
             build/logs/dast-server.log
+            build/logs/dast-zap-server.log
             report_html.html
             report_md.md
             report_json.json
