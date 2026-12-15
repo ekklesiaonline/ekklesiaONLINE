@@ -505,7 +505,7 @@
             const shouldShow = selectedFormat === 'Hybrid' || selectedFormat === 'Online';
 
             onlineFields.forEach(field => {
-                field.style.display = shouldShow ? '' : 'none';
+                field.classList.toggle('ui-hidden', !shouldShow);
                 // Clear values when hiding fields
                 if (!shouldShow) {
                     const inputs = field.querySelectorAll('input');

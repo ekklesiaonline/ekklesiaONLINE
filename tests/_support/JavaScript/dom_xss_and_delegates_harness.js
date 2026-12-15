@@ -15,6 +15,13 @@ function makeClassList() {
     return {
         add(...cls) { cls.forEach((c) => set.add(c)); },
         remove(...cls) { cls.forEach((c) => set.delete(c)); },
+        toggle(c, force) {
+            if (force === true) { set.add(c); return true; }
+            if (force === false) { set.delete(c); return false; }
+            if (set.has(c)) { set.delete(c); return false; }
+            set.add(c);
+            return true;
+        },
         contains(c) { return set.has(c); },
     };
 }
@@ -432,11 +439,91 @@ function testDynamicStyleHydration() {
     assert.strictEqual(evil.style._props['--event-color'], undefined);
 }
 
+function testServiceOnlineFieldsVisibility(viewRelPath) {
+    const viewSrc = fs.readFileSync(path.join(rootPath, viewRelPath), 'utf8');
+    const marker = '// Format of Service: Show/hide online fields based on format selection';
+    const start = viewSrc.indexOf(marker);
+    const end = viewSrc.indexOf('</script>', start);
+    assert(start !== -1 && end !== -1, `Unable to locate online fields IIFE in ${viewRelPath}`);
+    const snippet = viewSrc.slice(start, end);
+
+    const radioInPerson = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'In-person', checked: true });
+    const radioHybrid = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'Hybrid' });
+    const radioOnline = makeElement('input', { type: 'radio', name: 'format_of_service', value: 'Online' });
+    const radios = [radioInPerson, radioHybrid, radioOnline];
+
+    const liveViewsInput = makeElement('input', { name: 'online_live_views', value: '' });
+    const totalViewsInput = makeElement('input', { name: 'online_total_views', value: '' });
+    const platformInput = makeElement('input', { name: 'online_platform', value: '' });
+
+    const field1 = makeElement('div');
+    field1.classList.add('ui-hidden');
+    field1.querySelectorAll = (sel) => (sel === 'input' ? [liveViewsInput] : []);
+
+    const field2 = makeElement('div');
+    field2.classList.add('ui-hidden');
+    field2.querySelectorAll = (sel) => (sel === 'input' ? [totalViewsInput, platformInput] : []);
+
+    const fields = [field1, field2];
+
+    const doc = {
+        addEventListener() {},
+        getElementById() { return null; },
+        querySelectorAll(sel) {
+            if (sel === 'input[name="format_of_service"]') return radios;
+            if (sel === '.online-field') return fields;
+            return [];
+        },
+        querySelector(sel) {
+            if (sel === 'input[name="format_of_service"]:checked') {
+                return radios.find((r) => r.checked) || null;
+            }
+            return null;
+        },
+    };
+
+    const ctx = vm.createContext({ document: doc });
+    vm.runInContext(snippet, ctx);
+
+    // Initial In-person state keeps ui-hidden
+    assert.strictEqual(field1.classList.contains('ui-hidden'), true);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), true);
+
+    // Selecting Hybrid reveals all online metric containers
+    radioInPerson.checked = false;
+    radioHybrid.checked = true;
+    radioHybrid.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), false);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), false);
+
+    // Selecting Online keeps them visible
+    radioHybrid.checked = false;
+    radioOnline.checked = true;
+    radioOnline.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), false);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), false);
+
+    // Switching back to In-person hides containers and clears metric values
+    liveViewsInput.value = '45';
+    totalViewsInput.value = '120';
+    platformInput.value = 'YouTube';
+    radioOnline.checked = false;
+    radioInPerson.checked = true;
+    radioInPerson.dispatchEvent({ type: 'change' });
+    assert.strictEqual(field1.classList.contains('ui-hidden'), true);
+    assert.strictEqual(field2.classList.contains('ui-hidden'), true);
+    assert.strictEqual(liveViewsInput.value, '');
+    assert.strictEqual(totalViewsInput.value, '');
+    assert.strictEqual(platformInput.value, '');
+}
+
 Promise.all([
     testClergyPersonSearch('Diocese/Views/Clergy/create.php', ''),
     testClergyPersonSearch('Parish/Views/Clergy/index.php', 'request_'),
     Promise.resolve(testFollowupTemplatePreviewAndErrors()),
     Promise.resolve(testDynamicStyleHydration()),
+    Promise.resolve(testServiceOnlineFieldsVisibility('Worship/Views/Services/create.php')),
+    Promise.resolve(testServiceOnlineFieldsVisibility('Worship/Views/Services/edit.php')),
 ])
     .then(() => {
         console.log('DOM_XSS_HARNESS_OK');
