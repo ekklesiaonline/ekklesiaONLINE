@@ -69,7 +69,10 @@
                 </form>
 
                 <div class="text-center mt-3">
-                    <a class="text-muted small" href="<?= base_url('logout') ?>"><?= lang('Auth.logoutLink') ?></a>
+                    <form method="post" action="<?= base_url('logout') ?>" class="m-0">
+                        <?= csrf_field() ?>
+                        <button type="submit" class="btn btn-link text-muted small p-0"><?= lang('Auth.logoutLink') ?></button>
+                    </form>
                 </div>
             </div>
         </div>

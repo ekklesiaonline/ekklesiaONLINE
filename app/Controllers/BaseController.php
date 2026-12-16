@@ -1337,6 +1337,7 @@ abstract class BaseController extends Controller
             'scope_icon' => 'bi-parish',
             'scope_name' => lang('App.scopeAllParishes'),
             'role_label' => $this->resolveLoggedInRoleLabel($this->user),
+            'dashboard_url' => ltrim($this->resolveDashboardScope($this->user)['route'], '/'),
         ];
 
         $profileNavContext = $this->resolveProfileNavigationContext(

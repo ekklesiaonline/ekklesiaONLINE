@@ -56,6 +56,42 @@ final class AuthCsrfTokenTest extends CIUnitTestCase
         $this->assertStringContainsString('no-store', $response->response()->getHeaderLine('Cache-Control'));
     }
 
+    public function testLogoutAcceptsPostWithCsrf(): void
+    {
+        Services::resetSingle('security');
+        $this->get('login')->assertOK();
+
+        $response = $this->withHeaders([
+            csrf_header() => csrf_hash(),
+        ])->withBodyFormat('form')->post('logout', [
+            csrf_token() => csrf_hash(),
+        ]);
+
+        $this->assertTrue(
+            $response->isRedirect(),
+            'POST logout must pass CSRF verification and reach Shield logout handling.'
+        );
+    }
+
+    public function testUserFacingLogoutActionsUsePostForms(): void
+    {
+        $views = [
+            ROOTPATH . 'app/Views/partials/_top_header.php',
+            ROOTPATH . 'app/Views/partials/sidebar.php',
+            ROOTPATH . 'MemberPortal/Views/Auth/pending_approval.php',
+            ROOTPATH . 'MemberPortal/Views/Profile/complete.php',
+            ROOTPATH . 'MemberPortal/Views/Session/device_verify.php',
+        ];
+
+        foreach ($views as $viewPath) {
+            $contents = file_get_contents($viewPath);
+            $this->assertIsString($contents, 'Failed to read view: ' . $viewPath);
+            $this->assertStringContainsString('<form method="post" action="<?= base_url(\'logout\') ?>"', $contents, 'Missing POST logout form in ' . $viewPath);
+            $this->assertStringContainsString('csrf_field()', $contents, 'Missing logout CSRF field in ' . $viewPath);
+            $this->assertStringNotContainsString('href="<?= base_url(\'logout\') ?>"', $contents, 'GET logout link remains in ' . $viewPath);
+        }
+    }
+
     public function testRefreshedTokenAllowsLoginPostAfterOriginalSessionTokenDisappears(): void
     {
         Services::resetSingle('security');

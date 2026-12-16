@@ -63,6 +63,19 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
         );
     }
 
+    public function testSidebarLogoutUsesPostForm(): void
+    {
+        $this->injectAuthUser(['member'], ['dashboard.view']);
+
+        $html = (string) view('partials/sidebar');
+        $logoutUrl = base_url('logout');
+
+        $this->assertStringContainsString('<form method="post" action="' . $logoutUrl . '"', $html);
+        $this->assertStringContainsString('name="csrf_token"', $html);
+        $this->assertStringContainsString('type="submit"', $html);
+        $this->assertStringNotContainsString('href="' . $logoutUrl . '"', $html);
+    }
+
     public function testDiocesanSidebarShowsScopedLeadershipButNotBlockedParishReports(): void
     {
         $this->injectAuthUser(['dioceseadmin', 'clergy'], [
@@ -95,13 +108,13 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
             'system admin' => [
                 ['systemadmin'],
                 ['system.admin', 'dashboard.view'],
-                ['system/dashboard', 'system/overview', 'system/settings', 'system/chart-of-accounts', 'system/liturgical-source', 'parish_list', 'admin/audit-logs', 'profile', 'logout'],
+                ['system/dashboard', 'system/overview', 'system/settings', 'system/chart-of-accounts', 'system/liturgical-source', 'parish_list', 'admin/audit-logs', 'profile'],
                 ['province/dashboard', 'dashboard', 'members', 'services', 'families', 'liturgical-source', 'chart-accounts', 'reports', 'donations', 'expenses', 'budgets', 'pledges'],
             ],
             'province admin' => [
                 ['provinceadmin'],
                 ['province.admin', 'member.view'],
-                ['province/dashboard', 'province/events/calendar', 'province/events', 'province/health', 'province/directory', 'admin/audit-logs', 'profile', 'logout', 'liturgical-source'],
+                ['province/dashboard', 'province/events/calendar', 'province/events', 'province/health', 'province/directory', 'admin/audit-logs', 'profile', 'liturgical-source'],
                 ['services', 'visitors', 'followup', 'volunteers', 'events', 'worship-planning', 'reports'],
             ],
             'diocesan admin' => [
@@ -155,7 +168,7 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
             'member' => [
                 ['member'],
                 ['dashboard.view'],
-                ['me', 'profile', 'logout'],
+                ['me', 'profile'],
                 ['members', 'services', 'donations', 'volunteers', 'events', 'admin/audit-logs', 'diocese/finance', 'dioceses', 'province/dashboard', 'dashboard'],
             ],
         ];

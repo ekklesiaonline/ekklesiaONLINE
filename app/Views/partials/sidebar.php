@@ -554,9 +554,12 @@
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="<?= base_url('logout') ?>">
-                    <i class="bi bi-box-arrow-right" aria-hidden="true"></i> <?= lang('App.navLogout') ?>
-                </a>
+                <form method="post" action="<?= base_url('logout') ?>" class="m-0">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="nav-link w-100 text-start border-0 bg-transparent">
+                        <i class="bi bi-box-arrow-right" aria-hidden="true"></i> <?= lang('App.navLogout') ?>
+                    </button>
+                </form>
             </li>
         </ul>
     </div>

@@ -31,6 +31,7 @@
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="<?= base_url('assets/css/ui-utilities.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/app-header.css') ?>">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- Chart.js -->
@@ -230,73 +231,6 @@
             --bs-btn-active-color: #212529;
         }
 
-        .top-header-title {
-            margin-bottom: 0;
-            font-weight: 600;
-        }
-
-        .top-header-meta {
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 1rem;
-            text-align: right;
-            white-space: nowrap;
-            width: 100%;
-        }
-
-        .top-header-bar {
-            background: var(--app-topbar-bg) !important;
-            backdrop-filter: blur(10px);
-            border-bottom-color: var(--app-border) !important;
-        }
-
-        .theme-toggle-btn {
-            min-width: 8.75rem;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.45rem;
-        }
-
-        .theme-toggle-btn .bi {
-            line-height: 1;
-        }
-
-        .language-toggle-btn {
-            min-width: 6.25rem;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.35rem;
-        }
-
-        .language-menu .dropdown-item {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-        }
-
-        .language-flag {
-            width: 1.15rem;
-            text-align: center;
-        }
-
-        @media (max-width: 767.98px) {
-            .top-header-meta {
-                gap: 0.5rem;
-                white-space: normal;
-            }
-
-            .theme-toggle-btn {
-                min-width: auto;
-            }
-
-            .language-toggle-btn {
-                min-width: auto;
-            }
-        }
-
         .filter-panel-header {
             padding: 0.5rem 0.75rem;
         }
@@ -385,104 +319,7 @@
 
             <!-- Main Content -->
             <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 main-content">
-                <?php
-                $headerTitle = $page_title ?? null;
-                if (empty($headerTitle)) {
-                    $uri = trim((string) uri_string(), '/');
-                    $segment = $uri !== '' ? explode('/', $uri)[0] : 'dashboard';
-                    $segmentMap = [
-                        'dashboard' => 'App.navDashboard',
-                        'members' => 'App.navMembers',
-                        'families' => 'App.navFamilies',
-                        'services' => 'App.navServices',
-                        'attendance' => 'App.navAttendance',
-                        'visitors' => 'App.navVisitors',
-                        'followup' => 'App.navFollowUp',
-                        'donations' => 'App.navDonations',
-                        'expenses' => 'App.navExpenses',
-                        'budgets' => 'App.navBudgets',
-                        'reports' => 'App.navReports',
-                        'volunteers' => 'App.navVolunteers',
-                        'profile' => 'App.navProfile',
-                        'parish_list' => 'App.navParishes',
-                        'events' => 'App.navEvents',
-                        'pledges' => 'App.navPledges',
-                        'worship-planning' => 'App.navWorshipPlanning',
-                        'chart-accounts' => 'App.navChartOfAccounts',
-                        'chart-of-accounts' => 'App.navChartOfAccounts',
-                    ];
-
-                    if (isset($segmentMap[$segment])) {
-                        $translated = lang($segmentMap[$segment]);
-                        $headerTitle = ($translated === $segmentMap[$segment])
-                            ? ucwords(str_replace('-', ' ', $segment))
-                            : $translated;
-                    } else {
-                        $headerTitle = ucwords(str_replace('-', ' ', $segment));
-                    }
-                }
-
-                $scopeIcon = $scope_icon ?? 'bi-parish';
-                $scopeName = $scope_name ?? 'All Parishes';
-                $loggedInName = trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
-                if ($loggedInName === '') {
-                    $loggedInName = auth()->user()->username ?? auth()->user()->email ?? '';
-                }
-                if ($loggedInName === '') {
-                    $loggedInName = 'User';
-                }
-
-                $activeLocale = strtolower((string) service('request')->getLocale());
-                if (!in_array($activeLocale, ['en', 'es', 'fr'], true)) {
-                    $activeLocale = 'en';
-                }
-
-                $localeMap = [
-                    'en' => ['label' => 'EN', 'name' => 'English', 'flag' => '🇺🇸'],
-                    'es' => ['label' => 'SP', 'name' => 'Spanish', 'flag' => '🇩🇴'],
-                    'fr' => ['label' => 'FR', 'name' => 'French', 'flag' => '🇫🇷'],
-                ];
-
-                ?>
-                <!-- Top Navbar -->
-                <div class="top-header-bar d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom px-3 sticky-top">
-                    <h1 class="h4 top-header-title"><i class="bi bi-speedometer2 me-2" aria-hidden="true"></i><?= esc($headerTitle) ?></h1>
-                    <div class="btn-toolbar mb-2 mb-md-0">
-                        <div class="top-header-meta ms-auto">
-                            <button type="button" class="btn btn-outline-secondary btn-sm theme-toggle-btn" id="themeToggleBtn" aria-label="<?= esc(lang('App.themeToggle')) ?>">
-                                <i class="bi bi-moon-stars" id="themeToggleIcon" aria-hidden="true"></i>
-                                <span id="themeToggleLabel"><?= lang('App.themeDark') ?></span>
-                            </button>
-                            <div class="dropdown">
-                                <button class="btn btn-outline-secondary btn-sm dropdown-toggle language-toggle-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="<?= esc(lang('App.changeLanguage')) ?>">
-                                    <i class="bi bi-person-circle" aria-hidden="true"></i>
-                                    <span class="language-flag"><?= esc($localeMap[$activeLocale]['flag']) ?></span>
-                                    <span><?= esc($localeMap[$activeLocale]['label']) ?></span>
-                                </button>
-                                <ul class="dropdown-menu dropdown-menu-end language-menu">
-                                    <?php foreach ($localeMap as $localeCode => $localeMeta): ?>
-                                        <li>
-                                            <a class="dropdown-item <?= $activeLocale === $localeCode ? 'active' : '' ?>" href="<?= base_url('locale/set/' . $localeCode . '?return=' . rawurlencode(current_url() . ((string) service('request')->getServer('QUERY_STRING') !== '' ? ('?' . (string) service('request')->getServer('QUERY_STRING')) : ''))) ?>">
-                                                <i class="bi bi-person-circle" aria-hidden="true"></i>
-                                                <span class="language-flag"><?= esc($localeMeta['flag']) ?></span>
-                                                <span><?= esc($localeMeta['name']) ?></span>
-                                            </a>
-                                        </li>
-                                    <?php endforeach; ?>
-                                </ul>
-                            </div>
-                            <span class="text-muted">
-                                <i class="bi <?= esc($scopeIcon) ?>"></i> <?= esc($scopeName) ?>
-                            </span>
-                            <span class="text-muted">
-                                <i class="bi bi-person-circle" aria-hidden="true"></i> <?= esc($loggedInName) ?>
-                                <?php if (!empty($role_label)): ?>
-                                    <span class="badge text-bg-secondary ms-1" title="<?= esc(lang('App.roleBadgeTitle')) ?>"><?= esc($role_label) ?></span>
-                                <?php endif; ?>
-                            </span>
-                        </div>
-                    </div>
-                </div>
+                <?= $this->include('partials/_top_header') ?>
 
                 <!-- Flash Messages -->
                 <?php if (session()->has('success')): ?>

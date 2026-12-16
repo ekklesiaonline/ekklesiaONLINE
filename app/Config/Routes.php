@@ -19,6 +19,8 @@ $routes->post('login/magic-link', '\\App\\Controllers\\Auth\\ScopedMagicLinkCont
 // and a duplicate-URI registration drops the later (named) Shield route.
 $routes->get('login/verify-magic-link', '\\App\\Controllers\\Auth\\ScopedMagicLinkController::verify', ['as' => 'verify-magic-link']);
 
+$routes->post('logout', '\\CodeIgniter\\Shield\\Controllers\\LoginController::logoutAction');
+
 // Load Shield authentication routes except register (overridden below).
 service('auth')->routes($routes, ['except' => ['register']]);
 

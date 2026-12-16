@@ -35,6 +35,7 @@ return [
     'navProfile'          => 'My Profile',
     'navSecurity'         => 'Security',
     'navLogout'           => 'Logout',
+    'userMenu'            => 'User menu',
     'navParishes'         => 'Parishes',
     'navParishProfile'    => 'Parish Profile',
     'navParishList'       => 'Parish List',

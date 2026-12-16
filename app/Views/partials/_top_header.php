@@ -1,0 +1,264 @@
+<?php
+/**
+ * Shared application header.
+ * Optional data: page_title, profile, scope_icon, scope_name, role_label,
+ * profile_nav_url, dashboard_url, profile_pending, show_followup_tasks_badge.
+ */
+$headerTitle = $page_title ?? null;
+if (empty($headerTitle)) {
+    $uri = trim((string) uri_string(), '/');
+    $segment = $uri !== '' ? explode('/', $uri)[0] : 'dashboard';
+    $segmentMap = [
+        'dashboard' => 'App.navDashboard',
+        'people' => 'App.navPeople',
+        'members' => 'App.navMembers',
+        'families' => 'App.navFamilies',
+        'services' => 'App.navServices',
+        'attendance' => 'App.navAttendance',
+        'visitors' => 'App.navVisitors',
+        'followup' => 'App.navFollowUp',
+        'donations' => 'App.navDonations',
+        'expenses' => 'App.navExpenses',
+        'budgets' => 'App.navBudgets',
+        'reports' => 'App.navReports',
+        'volunteers' => 'App.navVolunteers',
+        'profile' => 'App.navProfile',
+        'parishes' => 'App.navParishes',
+        'events' => 'App.navEvents',
+        'pledges' => 'App.navPledges',
+        'worship-planning' => 'App.navWorshipPlanning',
+        'chart-accounts' => 'App.navChartOfAccounts',
+        'chart-of-accounts' => 'App.navChartOfAccounts',
+    ];
+
+    if (isset($segmentMap[$segment])) {
+        $translated = lang($segmentMap[$segment]);
+        $headerTitle = ($translated === $segmentMap[$segment])
+            ? ucwords(str_replace('-', ' ', $segment))
+            : $translated;
+    } else {
+        $headerTitle = ucwords(str_replace('-', ' ', $segment));
+    }
+}
+
+$currentUser = auth()->user();
+$profile = is_array($profile ?? null) ? $profile : [];
+$scopeIcon = trim((string) ($scope_icon ?? 'bi-geo-alt'));
+if ($scopeIcon === '') {
+    $scopeIcon = 'bi-geo-alt';
+}
+$scopeName = trim((string) ($scope_name ?? lang('App.scopeAllParishes')));
+if ($scopeName === '') {
+    $scopeName = lang('App.scopeAllParishes');
+}
+
+$loggedInName = trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
+if ($loggedInName === '') {
+    $loggedInName = trim((string) (($currentUser?->username ?? '') !== '' ? $currentUser?->username : ($currentUser?->email ?? '')));
+}
+if ($loggedInName === '') {
+    $loggedInName = 'User';
+}
+
+$firstInitial = mb_substr(trim((string) ($profile['first_name'] ?? '')), 0, 1);
+$lastInitial = mb_substr(trim((string) ($profile['last_name'] ?? '')), 0, 1);
+$userInitials = mb_strtoupper($firstInitial . $lastInitial);
+if ($userInitials === '') {
+    $userInitials = mb_strtoupper(mb_substr($loggedInName, 0, 1));
+}
+
+$profilePicturePath = trim((string) ($profile['profile_picture'] ?? ''));
+$profilePictureVersion = strtotime((string) ($profile['updated_at'] ?? '')) ?: null;
+$profilePictureUrl = ($profilePicturePath !== '' && $currentUser !== null && !empty($currentUser->id))
+    ? base_url('media/profile-picture/' . (int) $currentUser->id) . ($profilePictureVersion !== null ? '?v=' . $profilePictureVersion : '')
+    : '';
+
+$activeLocale = strtolower((string) service('request')->getLocale());
+if (!in_array($activeLocale, ['en', 'es', 'fr'], true)) {
+    $activeLocale = 'en';
+}
+
+$localeMap = [
+    'en' => ['label' => 'EN', 'name' => 'English', 'flag' => '🇺🇸'],
+    'es' => ['label' => 'SP', 'name' => 'Spanish', 'flag' => '🇩🇴'],
+    'fr' => ['label' => 'FR', 'name' => 'French', 'flag' => '🇫🇷'],
+];
+
+$formatMonthYear = static function ($value) use ($activeLocale): string {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+
+    $timestamp = strtotime($value);
+    if ($timestamp === false) {
+        return '';
+    }
+
+    if (class_exists(\IntlDateFormatter::class)) {
+        $formatter = new \IntlDateFormatter(
+            $activeLocale,
+            \IntlDateFormatter::MEDIUM,
+            \IntlDateFormatter::NONE,
+            date_default_timezone_get()
+        );
+        $formatter->setPattern('MMMM y');
+        $formatted = $formatter->format($timestamp);
+        if (is_string($formatted) && $formatted !== '') {
+            return $formatted;
+        }
+    }
+
+    return date('M Y', $timestamp);
+};
+$memberSince = $formatMonthYear($profile['created_at'] ?? ($currentUser?->created_at ?? ''));
+
+$roleLabel = trim((string) ($role_label ?? ''));
+$profileNavUrl = ltrim((string) ($profile_nav_url ?? 'profile'), '/');
+if ($profileNavUrl === '') {
+    $profileNavUrl = 'profile';
+}
+$dashboardUrl = ltrim((string) ($dashboard_url ?? 'me'), '/');
+if ($dashboardUrl === '') {
+    $dashboardUrl = 'me';
+}
+$profilePending = (bool) ($profile_pending ?? false);
+$showFollowupTasksBadge = (bool) ($show_followup_tasks_badge ?? false);
+$profileActionUrl = null;
+$profileActionLabel = null;
+if ($profilePending) {
+    $profileActionUrl = $profileNavUrl;
+    $profileActionLabel = lang('Profile.completeProfileNow');
+} elseif ($currentUser !== null && $currentUser->can('profile.edit')) {
+    $profileActionUrl = 'profile/edit';
+    $profileActionLabel = lang('Profile.editProfile');
+}
+
+$queryString = (string) service('request')->getServer('QUERY_STRING');
+$returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
+?>
+<!-- Top Navbar -->
+<div class="top-header-bar app-header-bar d-flex align-items-center py-2 mb-3 border-bottom px-3 sticky-top">
+    <div class="app-header-title-wrap me-3">
+        <h1 class="h4 top-header-title app-header-title text-truncate">
+            <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i><?= esc($headerTitle) ?>
+        </h1>
+        <div class="app-header-scope text-truncate" title="<?= esc($scopeName, 'attr') ?>">
+            <i class="bi <?= esc($scopeIcon, 'attr') ?>" aria-hidden="true"></i>
+            <span><?= esc($scopeName) ?></span>
+        </div>
+    </div>
+
+    <div class="app-header-actions top-header-meta ms-auto">
+        <?php if ($showFollowupTasksBadge): ?>
+            <!-- Pending follow-up tasks badge – populated by the Clergy layout JS poller -->
+            <a id="pendingCallsBadge"
+                href="<?= base_url('followup-workflow/tasks') ?>"
+                class="btn btn-sm btn-outline-warning d-none"
+                title="<?= esc(lang('App.pendingCallsBadgeTitle'), 'attr') ?>"
+                aria-label="<?= esc(lang('App.pendingCallsAriaLabelSingle'), 'attr') ?>">
+                <i class="bi bi-list-task" aria-hidden="true"></i>
+                <span id="pendingCallsCount"></span>
+            </a>
+        <?php endif; ?>
+
+        <button type="button" class="btn btn-outline-secondary btn-sm app-header-icon-btn"
+            id="themeToggleBtn" aria-label="<?= esc(lang('App.themeToggle'), 'attr') ?>">
+            <i class="bi bi-moon-stars" id="themeToggleIcon" aria-hidden="true"></i>
+            <span id="themeToggleLabel" class="visually-hidden"><?= lang('App.themeDark') ?></span>
+        </button>
+
+        <div class="dropdown">
+            <button class="btn btn-outline-secondary btn-sm dropdown-toggle app-header-language-btn"
+                type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                aria-label="<?= esc(lang('App.changeLanguage'), 'attr') ?>">
+                <i class="bi bi-translate" aria-hidden="true"></i>
+                <span class="language-flag"><?= esc((string) $localeMap[$activeLocale]['flag']) ?></span>
+                <span><?= esc((string) $localeMap[$activeLocale]['label']) ?></span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end language-menu">
+                <?php foreach ($localeMap as $localeCode => $localeMeta): ?>
+                    <li>
+                        <a class="dropdown-item <?= $activeLocale === $localeCode ? 'active' : '' ?>"
+                            href="<?= base_url('locale/set/' . $localeCode . '?return=' . rawurlencode($returnUrl)) ?>">
+                            <span class="language-flag"><?= esc((string) $localeMeta['flag']) ?></span>
+                            <span><?= esc((string) $localeMeta['name']) ?></span>
+                        </a>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+
+        <div class="dropdown">
+            <button class="btn btn-outline-secondary btn-sm dropdown-toggle app-header-user-toggle"
+                type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                aria-label="<?= esc(lang('App.userMenu') . ': ' . $loggedInName, 'attr') ?>">
+                <?php if ($profilePictureUrl !== ''): ?>
+                    <img src="<?= esc($profilePictureUrl, 'attr') ?>" class="app-header-user-avatar rounded-circle" alt="">
+                <?php else: ?>
+                    <span class="app-header-user-fallback" aria-hidden="true"><?= esc($userInitials) ?></span>
+                <?php endif; ?>
+                <span class="d-none d-xl-inline app-header-user-name"><?= esc($loggedInName) ?></span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end app-header-user-menu">
+                <li class="app-header-user-header">
+                    <?php if ($profilePictureUrl !== ''): ?>
+                        <img src="<?= esc($profilePictureUrl, 'attr') ?>"
+                            class="app-header-user-avatar-lg rounded-circle shadow-sm"
+                            alt="<?= esc(lang('Profile.profilePicture'), 'attr') ?>">
+                    <?php else: ?>
+                        <span class="app-header-user-fallback app-header-user-fallback-lg" aria-hidden="true"><?= esc($userInitials) ?></span>
+                    <?php endif; ?>
+                    <div class="fw-semibold mt-2"><?= esc($loggedInName) ?></div>
+                    <?php if ($roleLabel !== ''): ?>
+                        <div class="small text-muted text-wrap" title="<?= esc(lang('App.roleBadgeTitle'), 'attr') ?>"><?= esc($roleLabel) ?></div>
+                    <?php endif; ?>
+                    <div class="small text-muted text-truncate">
+                        <i class="bi <?= esc($scopeIcon, 'attr') ?>" aria-hidden="true"></i> <?= esc($scopeName) ?>
+                    </div>
+                    <?php if ($memberSince !== ''): ?>
+                        <div class="small text-muted"><?= esc(lang('Profile.memberSince')) ?> · <?= esc($memberSince) ?></div>
+                    <?php endif; ?>
+                    <?php if ($profilePending): ?>
+                        <span class="badge border border-warning text-warning fw-normal mt-1"><?= lang('App.statusPending') ?></span>
+                    <?php endif; ?>
+                </li>
+                <li class="app-header-user-body">
+                    <div class="row g-2 text-center">
+                        <div class="col-4">
+                            <a class="app-header-quick-link" href="<?= base_url($dashboardUrl) ?>">
+                                <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                                <span><?= lang('App.navDashboard') ?></span>
+                            </a>
+                        </div>
+                        <div class="col-4">
+                            <a class="app-header-quick-link" href="<?= base_url($profileNavUrl) ?>">
+                                <i class="bi bi-person" aria-hidden="true"></i>
+                                <span><?= lang('App.navProfile') ?></span>
+                            </a>
+                        </div>
+                        <div class="col-4">
+                            <a class="app-header-quick-link" href="<?= base_url('session/devices') ?>">
+                                <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                                <span><?= lang('App.navSecurity') ?></span>
+                            </a>
+                        </div>
+                    </div>
+                </li>
+                <li class="app-header-user-footer">
+                    <?php if ($profileActionUrl !== null && $profileActionLabel !== null): ?>
+                        <a href="<?= base_url($profileActionUrl) ?>" class="btn btn-outline-secondary btn-sm">
+                            <?= esc($profileActionLabel) ?>
+                        </a>
+                    <?php endif; ?>
+                    <form method="post" action="<?= base_url('logout') ?>" class="m-0 ms-auto">
+                        <?= csrf_field() ?>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <?= lang('Profile.signOut') ?>
+                        </button>
+                    </form>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
