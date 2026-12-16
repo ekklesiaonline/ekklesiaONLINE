@@ -136,7 +136,7 @@ $adminParishNames = $hasAdminScope
         <nav aria-label="breadcrumb" class="d-none d-md-block">
             <ol class="breadcrumb mb-0">
                 <li class="breadcrumb-item"><a href="<?= base_url('dashboard') ?>"><?= lang('App.navDashboard') ?></a></li>
-                <li class="breadcrumb-item active" aria-current="page"><?= lang('Profile.pageTitle') ?></li>
+                <li class="breadcrumb-item active" aria-current="page"><?= lang('App.navProfileSettings') ?></li>
             </ol>
         </nav>
         <div class="d-flex gap-2">

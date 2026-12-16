@@ -88,11 +88,13 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                             <?php endif; ?>
                         </div>
                     </div>
-                    <div>
-                        <a href="<?= base_url('profile') ?>" class="btn btn-sm btn-outline-primary">
-                            <i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('App.edit') ?>
-                        </a>
-                    </div>
+                    <?php if (!empty($can_edit_profile)): ?>
+                        <div>
+                            <a href="<?= base_url('profile/edit') ?>" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('Profile.editProfile') ?>
+                            </a>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

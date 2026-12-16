@@ -42,20 +42,24 @@ final class FinanceAuditParishContextContractTest extends CIUnitTestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('financeAuditEventContractProvider')]
     public function testFinanceAuditEventsIncludeParishContextMeta(
         string $filePath,
-        string $eventName
+        string $eventName,
+        string $expectedPolicy = BaseController::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT
     ): void {
         $fullPath = ROOTPATH . $filePath;
         $contents = file_get_contents($fullPath);
 
         $this->assertNotFalse($contents, 'Failed to read file: ' . $filePath);
 
-        $pattern = '/audit\(\)->log\(\'' . preg_quote($eventName, '/') . '\',[\s\S]*?buildParishContextMeta\([\s\S]*?(ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT|\$attributionPolicy)[\s\S]*?\)/';
+        $policyPattern = $expectedPolicy === BaseController::ATTRIBUTION_POLICY_HOME_DEFAULT
+            ? 'ATTRIBUTION_POLICY_HOME_DEFAULT'
+            : '(ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT|\$attributionPolicy)';
+        $pattern = '/audit\(\)->log\(\'' . preg_quote($eventName, '/') . '\',[\s\S]*?buildParishContextMeta\([\s\S]*?' . $policyPattern . '[\s\S]*?\)/';
         $matched = preg_match($pattern, (string) $contents);
 
         $this->assertSame(
             1,
             $matched,
-            sprintf('Expected %s in %s to include buildParishContextMeta(..., self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT)', $eventName, $filePath)
+            sprintf('Expected %s in %s to include buildParishContextMeta() with %s', $eventName, $filePath, $expectedPolicy)
         );
     }
 
@@ -77,8 +81,10 @@ final class FinanceAuditParishContextContractTest extends CIUnitTestCase
             ['MemberPortal/Controllers/AnnualPledges.php', 'annual_pledge.create'],
             ['MemberPortal/Controllers/AnnualPledges.php', 'annual_pledge.update'],
             ['MemberPortal/Controllers/AnnualPledges.php', 'annual_pledge.delete'],
-            ['MemberPortal/Controllers/MyDashboard.php', 'donation.statement_pdf'],
-            ['MemberPortal/Controllers/MyDashboard.php', 'donation.view_receipt'],
+            ['MemberPortal/Controllers/MyDashboard.php', 'donation.statement_pdf', BaseController::ATTRIBUTION_POLICY_HOME_DEFAULT],
+            ['MemberPortal/Controllers/MyDashboard.php', 'donation.view_receipt', BaseController::ATTRIBUTION_POLICY_HOME_DEFAULT],
+            ['MemberPortal/Controllers/MyDashboard.php', 'annual_pledge.member_update', BaseController::ATTRIBUTION_POLICY_HOME_DEFAULT],
+            ['MemberPortal/Controllers/MyDashboard.php', 'annual_pledge.member_submit', BaseController::ATTRIBUTION_POLICY_HOME_DEFAULT],
         ];
     }
 }

@@ -135,6 +135,7 @@ return [
     'canonicalPersonId'     => 'Canonical Person ID',
     'canonicalPersonIdHint' => 'This identity number stays the same across parishes.',
     'canonicalIdentityEditHint' => 'Updates to these identity fields also update your canonical person record.',
+    'identityResolutionUnavailable' => 'We could not safely verify your canonical member identity. Please contact your parish office.',
     'username'            => 'Username',
     'memberSince'         => 'Member Since',
     'lastUpdated'         => 'Last Updated',

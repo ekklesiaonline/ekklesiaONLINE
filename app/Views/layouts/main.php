@@ -410,7 +410,7 @@
                         'budgets' => 'App.navBudgets',
                         'reports' => 'App.navReports',
                         'volunteers' => 'App.navVolunteers',
-                        'profile' => 'App.navProfile',
+                        'profile' => 'App.navProfileSettings',
                         'parishes' => 'App.navParishes',
                         'events' => 'App.navEvents',
                         'pledges' => 'App.navPledges',

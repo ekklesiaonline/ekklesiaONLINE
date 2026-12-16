@@ -40,7 +40,7 @@ final class MemberGivingStatementIntegrationTest extends CIUnitTestCase
         SystemSettingsTestHelper::createSystemSettingsTableAndSeed($this->db);
         SystemSettingsTestHelper::createAuditLogTable($this->db);
 
-        foreach (['parish', 'users', 'profile', 'audit_log'] as $table) {
+        foreach (['parish', 'users', 'profile', 'person', 'parish_affiliation', 'user_person', 'audit_log'] as $table) {
             CanonicalTestSchema::reset($this->db, $table);
         }
 
