@@ -54,7 +54,7 @@ final class TopHeaderPartialTest extends CIUnitTestCase
         $this->injectAuthUser($this->newHeaderUser());
 
         $html = $this->renderHeader([
-            'profile' => [
+            'header_profile' => [
                 'first_name' => 'Alexander',
                 'last_name' => 'Pierce',
                 'created_at' => '2023-11-10 12:00:00',
@@ -65,6 +65,59 @@ final class TopHeaderPartialTest extends CIUnitTestCase
         $this->assertStringContainsString('app-header-user-fallback', $html);
         $this->assertStringContainsString('>AP</span>', $html);
         $this->assertStringNotContainsString('media/profile-picture/42', $html);
+    }
+
+    public function testUserMenuUsesHeaderProfileWhenPageProfileIsAnotherPerson(): void
+    {
+        $this->injectAuthUser($this->newHeaderUser());
+
+        $html = $this->renderHeader([
+            'profile' => [
+                'first_name' => 'Zoe',
+                'last_name' => 'Subject',
+                'profile_picture' => 'profile/99/avatar/2026/12/other.jpg',
+            ],
+        ]);
+
+        $this->assertStringContainsString('Alexander Pierce', $html);
+        $this->assertStringContainsString('media/profile-picture/42', html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $this->assertStringNotContainsString('Zoe Subject', $html);
+        $this->assertStringNotContainsString('media/profile-picture/99', $html);
+    }
+
+    public function testUserMenuLazyLoadsProfileWhenControllerOmitsIt(): void
+    {
+        $userId = 424242;
+        $db = db_connect('tests');
+        $db->table('profile')->where('user_id', $userId)->delete();
+        $db->table('profile')->insert([
+            'user_id' => $userId,
+            'first_name' => 'Alexander',
+            'last_name' => 'Pierce',
+            'profile_picture' => 'profile/424242/avatar/2026/12/portrait.jpg',
+            'created_at' => '2023-11-10 12:00:00',
+            'updated_at' => '2026-12-01 10:00:00',
+        ]);
+
+        $this->injectAuthUser($this->newHeaderUser($userId));
+
+        try {
+            $html = (string) view('partials/_top_header', [
+                'page_title' => 'Dashboard',
+                'scope_icon' => 'bi-building',
+                'scope_name' => 'All Saints',
+                'role_label' => 'Parish Admin',
+                'profile_nav_url' => 'profile',
+                'dashboard_url' => 'parish/dashboard',
+                'profile_pending' => false,
+            ]);
+
+            $this->assertStringContainsString('media/profile-picture/' . $userId, html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $this->assertStringContainsString('Alexander Pierce', $html);
+            $this->assertStringNotContainsString('>AP</span>', $html);
+        } finally {
+            $db->table('profile')->where('user_id', $userId)->delete();
+        }
     }
 
     public function testPendingProfileUsesCompleteProfileAction(): void
@@ -147,7 +200,7 @@ final class TopHeaderPartialTest extends CIUnitTestCase
     {
         return (string) view('partials/_top_header', array_merge([
             'page_title' => 'Dashboard',
-            'profile' => [
+            'header_profile' => [
                 'first_name' => 'Alexander',
                 'last_name' => 'Pierce',
                 'profile_picture' => 'profile/42/avatar/2026/12/portrait.jpg',
@@ -163,12 +216,12 @@ final class TopHeaderPartialTest extends CIUnitTestCase
         ], $overrides));
     }
 
-    private function newHeaderUser(): User
+    private function newHeaderUser(int $userId = 42): User
     {
-        return new class extends User {
-            public function __construct()
+        return new class($userId) extends User {
+            public function __construct(int $userId)
             {
-                parent::__construct(['id' => 42, 'username' => 'alexander']);
+                parent::__construct(['id' => $userId, 'username' => 'alexander']);
             }
 
             public function can(string ...$permissions): bool

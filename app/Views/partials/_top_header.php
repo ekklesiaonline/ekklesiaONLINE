@@ -1,7 +1,7 @@
 <?php
 /**
  * Shared application header.
- * Optional data: page_title, profile, scope_icon, scope_name, role_label,
+ * Optional data: page_title, header_profile, scope_icon, scope_name, role_label,
  * profile_nav_url, dashboard_url, profile_pending, show_followup_tasks_badge.
  */
 $headerTitle = $page_title ?? null;
@@ -42,7 +42,13 @@ if (empty($headerTitle)) {
 }
 
 $currentUser = auth()->user();
-$profile = is_array($profile ?? null) ? $profile : [];
+$headerProfile = is_array($header_profile ?? null) ? $header_profile : [];
+if ($headerProfile === [] && $currentUser !== null && !empty($currentUser->id)) {
+    $loadedHeaderProfile = model('ProfileModel')->where('user_id', (int) $currentUser->id)->first();
+    if (is_array($loadedHeaderProfile)) {
+        $headerProfile = $loadedHeaderProfile;
+    }
+}
 $scopeIcon = trim((string) ($scope_icon ?? 'bi-geo-alt'));
 if ($scopeIcon === '') {
     $scopeIcon = 'bi-geo-alt';
@@ -52,7 +58,7 @@ if ($scopeName === '') {
     $scopeName = lang('App.scopeAllParishes');
 }
 
-$loggedInName = trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
+$loggedInName = trim((string) (($headerProfile['first_name'] ?? '') . ' ' . ($headerProfile['last_name'] ?? '')));
 if ($loggedInName === '') {
     $loggedInName = trim((string) (($currentUser?->username ?? '') !== '' ? $currentUser?->username : ($currentUser?->email ?? '')));
 }
@@ -60,15 +66,15 @@ if ($loggedInName === '') {
     $loggedInName = 'User';
 }
 
-$firstInitial = mb_substr(trim((string) ($profile['first_name'] ?? '')), 0, 1);
-$lastInitial = mb_substr(trim((string) ($profile['last_name'] ?? '')), 0, 1);
+$firstInitial = mb_substr(trim((string) ($headerProfile['first_name'] ?? '')), 0, 1);
+$lastInitial = mb_substr(trim((string) ($headerProfile['last_name'] ?? '')), 0, 1);
 $userInitials = mb_strtoupper($firstInitial . $lastInitial);
 if ($userInitials === '') {
     $userInitials = mb_strtoupper(mb_substr($loggedInName, 0, 1));
 }
 
-$profilePicturePath = trim((string) ($profile['profile_picture'] ?? ''));
-$profilePictureVersion = strtotime((string) ($profile['updated_at'] ?? '')) ?: null;
+$profilePicturePath = trim((string) ($headerProfile['profile_picture'] ?? ''));
+$profilePictureVersion = strtotime((string) ($headerProfile['updated_at'] ?? '')) ?: null;
 $profilePictureUrl = ($profilePicturePath !== '' && $currentUser !== null && !empty($currentUser->id))
     ? base_url('media/profile-picture/' . (int) $currentUser->id) . ($profilePictureVersion !== null ? '?v=' . $profilePictureVersion : '')
     : '';
@@ -111,7 +117,7 @@ $formatMonthYear = static function ($value) use ($activeLocale): string {
 
     return date('M Y', $timestamp);
 };
-$memberSince = $formatMonthYear($profile['created_at'] ?? ($currentUser?->created_at ?? ''));
+$memberSince = $formatMonthYear($headerProfile['created_at'] ?? ($currentUser?->created_at ?? ''));
 
 $roleLabel = trim((string) ($role_label ?? ''));
 $profileNavUrl = ltrim((string) ($profile_nav_url ?? 'profile'), '/');

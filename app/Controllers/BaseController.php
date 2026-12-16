@@ -1325,8 +1325,11 @@ abstract class BaseController extends Controller
      */
     protected function getCommonViewData($pageTitle = null): array
     {
+        $currentProfile = $this->getProfile();
+
         $data = [
-            'profile' => $this->getProfile(),
+            'profile' => $currentProfile,
+            'header_profile' => $currentProfile,
             'parish' => [],
             'page_title' => $this->localizeHeaderTitle($pageTitle),
             'is_system_admin' => $this->isSystemAdmin(),
