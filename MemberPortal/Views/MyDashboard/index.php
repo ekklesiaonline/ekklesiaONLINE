@@ -91,7 +91,7 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                     <?php if (!empty($can_edit_profile)): ?>
                         <div>
                             <a href="<?= base_url('profile/edit') ?>" class="btn btn-sm btn-outline-primary">
-                                <i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('Profile.editProfile') ?>
+                                <i class="bi bi-pencil" aria-hidden="true"></i> <?= esc(lang('Profile.editProfile')) ?>
                             </a>
                         </div>
                     <?php endif; ?>

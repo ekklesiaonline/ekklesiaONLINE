@@ -9,13 +9,13 @@
     <nav aria-label="breadcrumb" class="mb-2">
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="<?= base_url('dashboard') ?>"><?= lang('App.navDashboard') ?></a></li>
-            <li class="breadcrumb-item"><a href="<?= base_url('profile') ?>"><?= lang('App.navProfileSettings') ?></a></li>
-            <li class="breadcrumb-item active" aria-current="page"><?= lang('Profile.editProfile') ?></li>
+            <li class="breadcrumb-item"><a href="<?= base_url('profile') ?>"><?= esc(lang('App.navProfileSettings')) ?></a></li>
+            <li class="breadcrumb-item active" aria-current="page"><?= esc(lang('Profile.editProfile')) ?></li>
         </ol>
     </nav>
 
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="mb-0"><?= lang('Profile.editProfile') ?></h4>
+        <h4 class="mb-0"><?= esc(lang('Profile.editProfile')) ?></h4>
         <a href="<?= base_url('profile') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left" aria-hidden="true"></i> <?= lang('Profile.back') ?>
         </a>
