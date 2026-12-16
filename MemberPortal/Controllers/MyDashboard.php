@@ -5,6 +5,7 @@ namespace MemberPortal\Controllers;
 use App\Controllers\BaseController;
 use App\Services\CanonicalIdentityResolver;
 use App\Services\MemberDashboardDataService;
+use CodeIgniter\HTTP\RedirectResponse;
 
 /**
  * Personal dashboard for the logged-in user.
@@ -49,7 +50,7 @@ class MyDashboard extends BaseController
         $parishId = (int) ($this->getHomeparishId() ?? 0);
 
         if ($personId <= 0 || $parishId <= 0) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
         }
 
         $service = new MemberDashboardDataService();
@@ -58,6 +59,15 @@ class MyDashboard extends BaseController
         $viewData = array_merge($this->getCommonViewData(lang('App.navMyParishLife')), $data);
 
         return view('MemberPortal\Views\MyDashboard\index', $viewData);
+    }
+
+    private function redirectForUnavailableParishLifeContext(?array $registrationRequest): RedirectResponse
+    {
+        if ($this->getRegistrationStatus($registrationRequest) === 'pending_profile') {
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+        }
+
+        return redirect()->to('/profile')->with('error', lang('Profile.parishLifeUnavailable'));
     }
 
     /**
@@ -93,7 +103,7 @@ class MyDashboard extends BaseController
 
         $parishId = (int) ($this->getHomeparishId() ?? 0);
         if ($parishId <= 0) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
         }
 
         $requestedYear = (int) ($this->request->getGet('year') ?? date('Y'));

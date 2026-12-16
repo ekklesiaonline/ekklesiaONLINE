@@ -159,5 +159,6 @@ return [
     'canonicalPersonIdHint'     => 'Ce numéro d’identité reste le même dans toutes les paroisses.',
     'canonicalIdentityEditHint' => 'La mise à jour de ces champs d’identité met également à jour votre fiche de personne canonique.',
     'identityResolutionUnavailable' => 'Nous n’avons pas pu vérifier en toute sécurité votre identité canonique de membre. Veuillez contacter le bureau de votre paroisse.',
+    'parishLifeUnavailable' => 'Votre participation paroissiale n’est pas disponible actuellement. Consultez votre profil ou contactez le bureau de votre paroisse pour obtenir de l’aide.',
     'clergyJoinParishManagedByDiocese' => 'Les affectations paroissiales du clergé sont gérées par le bureau diocésain une fois la nomination approuvée.',
 ];
