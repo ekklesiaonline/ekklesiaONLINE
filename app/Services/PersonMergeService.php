@@ -176,6 +176,19 @@ class PersonMergeService
         $this->db->resetTransStatus();
 
         try {
+            $this->lockMergeRowsForUpdate($sourcePersonId, $targetPersonId);
+
+            if (! $this->personExistsForMerge($sourcePersonId) || ! $this->personExistsForMerge($targetPersonId)) {
+                $this->db->transRollback();
+                return $this->result(false, 'One or both person records were not found.');
+            }
+
+            $lockedConflicts = $this->detectConflicts($sourcePersonId, $targetPersonId, $parishId);
+            if ($lockedConflicts !== []) {
+                $this->db->transRollback();
+                return $this->result(false, 'Merge blocked by conflicts: ' . implode('; ', $lockedConflicts));
+            }
+
             $this->reassignPersonReferences($sourcePersonId, $targetPersonId, $parishId);
             $this->applyTargetOverrides($targetPersonId, $overrides);
 
@@ -214,7 +227,66 @@ class PersonMergeService
      */
     private function loadPerson(int $personId): ?array
     {
-        return model(PersonModel::class)->find($personId) ?: null;
+        return (new PersonModel($this->db))->find($personId) ?: null;
+    }
+
+    /**
+     * Lock every profile row that references either person before locking the
+     * person rows themselves. CanonicalIdentityResolver uses the same
+     * profile-then-person order, so a repair and a merge serialize instead of
+     * interleaving stale identity reads with reparenting writes.
+     */
+    private function lockMergeRowsForUpdate(int $sourcePersonId, int $targetPersonId): void
+    {
+        if ($this->db->DBDriver !== 'MySQLi') {
+            return;
+        }
+
+        if ($this->db->tableExists('profile') && $this->db->fieldExists('person_id', 'profile')) {
+            // Lock in one statement. A plain select first would create a
+            // REPEATABLE-READ snapshot before waiting, causing later conflict
+            // checks to miss rows committed by a serialized identity repair.
+            $profileTable = $this->db->protectIdentifiers($this->db->prefixTable('profile'));
+            $result = $this->db->query(
+                'SELECT id FROM ' . $profileTable . ' WHERE person_id IN (?, ?) ORDER BY id ASC FOR UPDATE',
+                [$sourcePersonId, $targetPersonId]
+            );
+
+            if ($result === false) {
+                throw new \RuntimeException('Unable to lock profile rows during person merge.');
+            }
+        }
+
+        $personIds = array_unique([$sourcePersonId, $targetPersonId]);
+        sort($personIds, SORT_NUMERIC);
+        foreach ($personIds as $personId) {
+            $this->lockRowForUpdate('person', $personId);
+        }
+    }
+
+    private function lockRowForUpdate(string $table, int $id): void
+    {
+        if ($id <= 0) {
+            return;
+        }
+
+        $tableName = $this->db->protectIdentifiers($this->db->prefixTable($table));
+        $result = $this->db->query(
+            'SELECT id FROM ' . $tableName . ' WHERE id = ? FOR UPDATE',
+            [$id]
+        );
+
+        if ($result === false) {
+            throw new \RuntimeException('Unable to lock ' . $table . ' row ' . $id . ' during person merge.');
+        }
+    }
+
+    private function personExistsForMerge(int $personId): bool
+    {
+        return $this->db->table('person')
+            ->where('id', $personId)
+            ->where('deleted_at IS NULL', null, false)
+            ->countAllResults() > 0;
     }
 
     /**
@@ -344,7 +416,7 @@ class PersonMergeService
         }
 
         $payload['updated_at'] = date('Y-m-d H:i:s');
-        $ok = model(PersonModel::class)->update($targetPersonId, $payload);
+        $ok = (new PersonModel($this->db))->update($targetPersonId, $payload);
         if ($ok === false) {
             throw new \RuntimeException('Failed to apply target person overrides during merge.');
         }

@@ -4,6 +4,7 @@ namespace Tests\Database;
 
 use App\Controllers\BaseController;
 use App\Services\CanonicalIdentityResolver;
+use App\Services\PersonMergeService;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -172,6 +173,30 @@ final class ParishLifeContextIntegrationTest extends CIUnitTestCase
         $this->assertSame($personId, $resolved);
         $this->assertIsArray($link);
         $this->assertSame(1, (int) $link['is_primary']);
+    }
+
+    public function testRepairAfterPersonMergeUsesTargetAndNeverWritesSourceBridge(): void
+    {
+        $userId = 514;
+        $parishId = 713;
+        $sourcePersonId = $this->insertPerson('Merged', 'Source');
+        $targetPersonId = $this->insertPerson('Merged', 'Target');
+        $profileId = $this->insertProfile($userId, $sourcePersonId, $parishId);
+
+        $merge = (new PersonMergeService($this->db))->merge($sourcePersonId, $targetPersonId, $parishId, $userId);
+        $this->assertTrue($merge['ok'], $merge['message'] ?? 'merge failed');
+
+        $resolved = (new CanonicalIdentityResolver())->repairPortalPersonLinks($profileId, $userId);
+
+        $this->assertSame($targetPersonId, $resolved);
+        $this->assertSame(0, $this->db->table('user_person')
+            ->where('user_id', $userId)
+            ->where('person_id', $sourcePersonId)
+            ->countAllResults());
+        $this->assertSame(1, $this->db->table('user_person')
+            ->where('user_id', $userId)
+            ->where('person_id', $targetPersonId)
+            ->countAllResults());
     }
 
     public function testDanglingPrimaryBridgeDoesNotHideLaterValidBridge(): void
@@ -364,12 +389,12 @@ final class ParishLifeContextIntegrationTest extends CIUnitTestCase
                 return true;
             }
 
-            public function id(): ?int
+            public function id(): int
             {
                 return $this->userIdForTest;
             }
 
-            public function user(): ?User
+            public function user(): User
             {
                 return $this->fakeUser;
             }
