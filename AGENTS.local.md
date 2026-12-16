@@ -19,3 +19,7 @@ This file contains machine-specific settings for the ekklesiaONLINE local develo
 ## Application Config
 
 - `app.baseURL` in `.env`: `http://ekklesiaonline.local/`
+
+## Git Worktrees
+
+- Do not symlink `vendor/` between worktrees. Composer resolves PSR-4 application paths from the real `vendor/` location, so a symlinked vendor directory can accidentally load controllers and services from another checkout. Each worktree needs its own vendor directory (`composer install`).
