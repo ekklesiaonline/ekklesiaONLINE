@@ -3,7 +3,9 @@
 namespace MemberPortal\Controllers;
 
 use App\Controllers\BaseController;
+use App\Services\CanonicalIdentityResolver;
 use App\Services\MemberDashboardDataService;
+use CodeIgniter\HTTP\RedirectResponse;
 
 /**
  * Personal dashboard for the logged-in user.
@@ -37,58 +39,35 @@ class MyDashboard extends BaseController
             ]);
         }
 
-        // Resolve the user's canonical person_id and parish_id from profile.
+        // Resolve the user's canonical person link and home parish.
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
 
         if (!$profile) {
             return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
-        $personId = (int) ($profile['person_id'] ?? 0);
-        $parishId = (int) ($profile['parish_id'] ?? 0);
-
-        // If the profile has no person_id, try to auto-repair the link.
-        if ($personId <= 0) {
-            $personId = $this->ensureProfilePersonLink((int) $profile['id'], (int) $user->id);
-        }
+        $personId = (new CanonicalIdentityResolver())->repairPortalPersonLinks((int) $profile['id'], (int) $user->id);
+        $parishId = (int) ($this->getHomeparishId() ?? 0);
 
         if ($personId <= 0 || $parishId <= 0) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
         }
 
         $service = new MemberDashboardDataService();
         $data    = $service->assemble((int) $user->id, $personId, $parishId);
 
-        $viewData = array_merge($this->getCommonViewData(lang('Dashboard.myDashboard')), $data);
+        $viewData = array_merge($this->getCommonViewData(lang('App.navMyParishLife')), $data);
 
         return view('MemberPortal\Views\MyDashboard\index', $viewData);
     }
 
-    /**
-     * Attempt to ensure a profile has a person_id link.
-     * Returns the resolved person_id (0 if unsuccessful).
-     */
-    private function ensureProfilePersonLink(int $profileId, int $userId): int
+    private function redirectForUnavailableParishLifeContext(?array $registrationRequest): RedirectResponse
     {
-        // Delegate to the same logic used in Clergy\Controllers\People::view
-        // by calling the People controller's helper if available.
-        // For now, try a direct lookup via user_person mapping.
-        $db = db_connect();
-
-        $personRow = $db->table('user_person')
-            ->where('user_id', $userId)
-            ->get()
-            ->getRowArray();
-
-        if ($personRow) {
-            $personId = (int) ($personRow['person_id'] ?? 0);
-            if ($personId > 0) {
-                $db->table('profile')->where('id', $profileId)->update(['person_id' => $personId]);
-                return $personId;
-            }
+        if ($this->getRegistrationStatus($registrationRequest) === 'pending_profile') {
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
-        return 0;
+        return redirect()->to('/profile')->with('error', lang('Profile.parishLifeUnavailable'));
     }
 
     /**
@@ -122,9 +101,9 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
-        $parishId = (int) ($profile['parish_id'] ?? 0);
+        $parishId = (int) ($this->getHomeparishId() ?? 0);
         if ($parishId <= 0) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
         }
 
         $requestedYear = (int) ($this->request->getGet('year') ?? date('Y'));
@@ -168,7 +147,7 @@ class MyDashboard extends BaseController
             'entity_type' => 'member_statement',
             'entity_id' => (int) $user->id,
             'meta' => array_merge(
-                $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+                $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_HOME_DEFAULT),
                 [
                     'count' => count($donations),
                     'start_date' => $startDate,
@@ -223,7 +202,7 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
-        $parishId = (int) ($profile['parish_id'] ?? 0);
+        $parishId = (int) ($this->getHomeparishId() ?? 0);
 
         $donationModel = model('DonationModel');
         $donation = $donationModel->db->table('donation d')
@@ -260,7 +239,7 @@ class MyDashboard extends BaseController
             'entity_type' => 'donation_receipt',
             'entity_id' => (int) ($receipt['id'] ?? $donationId),
             'meta' => array_merge(
-                $this->buildParishContextMeta($donationParishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+                $this->buildParishContextMeta($donationParishId, self::ATTRIBUTION_POLICY_HOME_DEFAULT),
                 [
                     'donation_id' => $donationId,
                     'receipt_number' => (string) ($receipt['receipt_number'] ?? ''),
@@ -424,7 +403,7 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
         }
 
-        $parishId = (int) ($profile['parish_id'] ?? $this->getOperationalParishId() ?? $this->getHomeparishId() ?? 0);
+        $parishId = (int) ($this->getHomeparishId() ?? 0);
         if ($parishId <= 0) {
             if ($this->request->isAJAX()) {
                 return $this->contractResponse(false, 400, 'NO_PARISH_SCOPE', lang('App.errorNoParishScope'));
@@ -454,9 +433,13 @@ class MyDashboard extends BaseController
         $pledgedAmount = (float) $this->request->getPost('pledged_amount');
         $notes         = trim((string) ($this->request->getPost('notes') ?? ''));
 
-        $personId = (int) ($profile['person_id'] ?? 0);
+        $personId = (new CanonicalIdentityResolver())->repairPortalPersonLinks((int) $profile['id'], (int) $user->id);
         if ($personId <= 0) {
-            $personId = $this->ensureProfilePersonLink((int) $profile['id'], (int) $user->id);
+            $err = lang('Profile.identityResolutionUnavailable');
+            if ($this->request->isAJAX()) {
+                return $this->contractResponse(false, 409, 'PERSON_IDENTITY_AMBIGUOUS', $err);
+            }
+            return redirect()->to('/profile')->with('error', $err);
         }
 
         $pledgeModel = model('AnnualPledgeModel');
@@ -503,7 +486,7 @@ class MyDashboard extends BaseController
                     'fulfillment_status' => (string) ($existing['fulfillment_status'] ?? 'pledged'),
                 ],
                 'meta'        => array_merge(
-                    $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+                    $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_HOME_DEFAULT),
                     [
                         'submitted_by' => 'member',
                         'pledge_year'  => $pledgeYear,
@@ -526,7 +509,7 @@ class MyDashboard extends BaseController
         // New pledge creation
         $insertPayload = [
             'user_id'            => (int) $user->id,
-            'person_id'          => $personId > 0 ? $personId : null,
+            'person_id'          => $personId,
             'parish_id'          => $parishId,
             'pledge_year'        => $pledgeYear,
             'pledged_amount'     => $pledgedAmount,
@@ -559,7 +542,7 @@ class MyDashboard extends BaseController
                 'fulfillment_status' => 'pledged',
             ],
             'meta'        => array_merge(
-                $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+                $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_HOME_DEFAULT),
                 [
                     'submitted_by' => 'member',
                     'pledge_year'  => $pledgeYear,

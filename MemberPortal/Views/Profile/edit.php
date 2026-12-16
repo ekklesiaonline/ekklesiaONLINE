@@ -9,7 +9,7 @@
     <nav aria-label="breadcrumb" class="mb-2">
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="<?= base_url('dashboard') ?>"><?= lang('App.navDashboard') ?></a></li>
-            <li class="breadcrumb-item"><a href="<?= base_url('profile') ?>"><?= lang('Profile.pageTitle') ?></a></li>
+            <li class="breadcrumb-item"><a href="<?= base_url('profile') ?>"><?= lang('App.navProfileSettings') ?></a></li>
             <li class="breadcrumb-item active" aria-current="page"><?= lang('Profile.editProfile') ?></li>
         </ol>
     </nav>

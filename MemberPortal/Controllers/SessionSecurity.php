@@ -222,11 +222,14 @@ class SessionSecurity extends BaseController
         $service = new TrustedDeviceService();
         $current = $service->resolveFromRequest($this->request, $userId);
 
-        return view('MemberPortal\Views\Session/devices', [
-            'title'            => lang('Auth.trustedDevicesTitle'),
-            'devices'          => $service->listForUser($userId),
-            'currentDeviceId'  => $current !== null ? (int) $current['id'] : null,
-        ]);
+        return view('MemberPortal\Views\Session/devices', array_merge(
+            $this->getCommonViewData(lang('App.navSecurityDevices')),
+            [
+                'title'            => lang('App.navSecurityDevices'),
+                'devices'          => $service->listForUser($userId),
+                'currentDeviceId'  => $current !== null ? (int) $current['id'] : null,
+            ]
+        ));
     }
 
     /**

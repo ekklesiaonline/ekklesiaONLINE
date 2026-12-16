@@ -41,7 +41,7 @@ final class MemberSelfServicePledgingIntegrationTest extends CIUnitTestCase
         SystemSettingsTestHelper::createSystemSettingsTableAndSeed($this->db);
         SystemSettingsTestHelper::createAuditLogTable($this->db);
 
-        foreach (['parish', 'users', 'profile', 'audit_log'] as $table) {
+        foreach (['parish', 'users', 'profile', 'person', 'parish_affiliation', 'user_person', 'audit_log'] as $table) {
             CanonicalTestSchema::reset($this->db, $table);
         }
 
@@ -99,6 +99,91 @@ final class MemberSelfServicePledgingIntegrationTest extends CIUnitTestCase
         $this->assertNotNull($auditRow);
         $this->assertSame($this->parishId, (int) $auditRow['parish_id']);
         $this->assertSame($this->memberUserId, (int) $auditRow['user_id']);
+    }
+
+    public function testMemberPledgeUsesPrimaryAffiliationWhenProfileParishIsEmpty(): void
+    {
+        $this->db->table('profile')->where('user_id', $this->memberUserId)->update([
+            'parish_id' => null,
+            'person_id' => null,
+        ]);
+        $personId = $this->insertPerson('Jane', 'Doe');
+        $this->insertAffiliation($personId, $this->parishId, $this->memberUserId, 'member', 1);
+
+        $currentYear = (int) date('Y');
+        $controller = $this->makeController('POST', [
+            'pledge_year'    => $currentYear,
+            'pledged_amount' => '900.00',
+            'notes'          => 'Affiliation-scoped pledge',
+        ]);
+
+        $response = $controller->submitPledge();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $pledge = (new AnnualPledgeModel())->getPledgeForYear($this->memberUserId, $this->parishId, $currentYear);
+        $this->assertNotNull($pledge);
+        $this->assertSame($this->parishId, (int) $pledge['parish_id']);
+        $this->assertSame($personId, (int) $pledge['person_id']);
+        $this->assertSame(1, $this->db->table('user_person')
+            ->where('user_id', $this->memberUserId)
+            ->where('person_id', $personId)
+            ->countAllResults());
+    }
+
+    public function testMemberPledgeUsesCanonicalUserBridgeAndRepairsMissingProfileMirror(): void
+    {
+        $bridgePersonId = $this->insertPerson('Canonical', 'Bridge');
+        $this->insertUserPerson($this->memberUserId, $bridgePersonId);
+        $this->db->table('profile')->where('user_id', $this->memberUserId)->update(['person_id' => null]);
+
+        $currentYear = (int) date('Y');
+        $controller = $this->makeController('POST', [
+            'pledge_year'    => $currentYear,
+            'pledged_amount' => '600.00',
+            'notes'          => 'Bridge-scoped pledge',
+        ]);
+
+        $response = $controller->submitPledge();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $pledge = (new AnnualPledgeModel())->getPledgeForYear($this->memberUserId, $this->parishId, $currentYear);
+        $this->assertNotNull($pledge);
+        $this->assertSame($bridgePersonId, (int) $pledge['person_id']);
+
+        $profile = $this->db->table('profile')->where('user_id', $this->memberUserId)->get()->getRowArray();
+        $this->assertSame($bridgePersonId, (int) ($profile['person_id'] ?? 0));
+
+        $repairAudit = $this->db->table('audit_log')
+            ->where('action', 'person.portal_link_repair')
+            ->where('entity_type', 'profile')
+            ->where('entity_id', (int) $profile['id'])
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($repairAudit);
+        $this->assertSame($this->memberUserId, (int) $repairAudit['user_id']);
+    }
+
+    public function testMemberPledgeFailsClosedWhenProfileAndUserBridgeConflict(): void
+    {
+        $bridgePersonId = $this->insertPerson('Conflicting', 'Bridge');
+        $this->insertUserPerson($this->memberUserId, $bridgePersonId);
+        $profileBefore = $this->db->table('profile')->where('user_id', $this->memberUserId)->get()->getRowArray();
+
+        $currentYear = (int) date('Y');
+        $controller = $this->makeController('POST', [
+            'pledge_year'    => $currentYear,
+            'pledged_amount' => '600.00',
+            'notes'          => 'Conflicting identity pledge',
+        ]);
+
+        $response = $controller->submitPledge();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertSame(site_url('profile'), $response->getHeaderLine('Location'));
+        $this->assertNull((new AnnualPledgeModel())->getPledgeForYear($this->memberUserId, $this->parishId, $currentYear));
+
+        $profileAfter = $this->db->table('profile')->where('user_id', $this->memberUserId)->get()->getRowArray();
+        $this->assertSame((int) $profileBefore['person_id'], (int) ($profileAfter['person_id'] ?? 0));
     }
 
     public function testMemberSubmittingPledgeWithExistingTithesInstantlyReflectsFulfillment(): void
@@ -232,6 +317,27 @@ final class MemberSelfServicePledgingIntegrationTest extends CIUnitTestCase
         $response = $controller->submitPledge();
         $this->assertInstanceOf(RedirectResponse::class, $response);
         $this->assertSame(site_url('login'), $response->getHeaderLine('Location'));
+    }
+
+    public function testAjaxPledgeIdentityConflictFollowsApiContract(): void
+    {
+        $bridgePersonId = $this->insertPerson('Ajax Conflicting', 'Bridge');
+        $this->insertUserPerson($this->memberUserId, $bridgePersonId);
+
+        $controller = $this->makeController('POST', [
+            'pledge_year'    => (int) date('Y'),
+            'pledged_amount' => '600.00',
+        ], [], true);
+
+        $response = $controller->submitPledge();
+
+        $this->assertSame(409, $response->getStatusCode());
+        $data = json_decode((string) $response->getBody(), true);
+        $this->assertFalse($data['success']);
+        $this->assertSame('error', $data['status']);
+        $this->assertSame('PERSON_IDENTITY_AMBIGUOUS', $data['error']['code']);
+        $this->assertSame(409, $data['meta']['http_status']);
+        $this->assertNull((new AnnualPledgeModel())->getPledgeForYear($this->memberUserId, $this->parishId, (int) date('Y')));
     }
 
     public function testAjaxSubmissionFollowsApiContract(): void
@@ -384,15 +490,58 @@ final class MemberSelfServicePledgingIntegrationTest extends CIUnitTestCase
 
     private function insertProfile(int $userId, int $parishId, string $first = 'Member', string $last = 'User'): void
     {
+        $personId = $this->insertPerson($first, $last);
+
         $this->db->table('profile')->insert([
             'user_id'    => $userId,
             'parish_id'  => $parishId,
-            'person_id'  => $userId + 1000,
+            'person_id'  => $personId,
             'first_name' => $first,
             'last_name'  => $last,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+    }
+
+    private function insertPerson(string $firstName, string $lastName): int
+    {
+        $this->db->table('person')->insert([
+            'first_name' => $firstName,
+            'last_name'  => $lastName,
+            'is_active'  => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertUserPerson(int $userId, int $personId): void
+    {
+        $this->db->table('user_person')->insert([
+            'user_id'    => $userId,
+            'person_id'  => $personId,
+            'is_primary' => 1,
+            'linked_at'  => date('Y-m-d H:i:s'),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    private function insertAffiliation(int $personId, int $parishId, int $userId, string $status, int $isPrimary): int
+    {
+        $this->db->table('parish_affiliation')->insert([
+            'person_id'         => $personId,
+            'parish_id'         => $parishId,
+            'linked_user_id'    => $userId,
+            'membership_status' => $status,
+            'is_primary'        => $isPrimary,
+            'start_date'        => date('Y-m-d'),
+            'created_at'        => date('Y-m-d H:i:s'),
+            'updated_at'        => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
     }
 
     private function insertFund(int $parishId, string $name): int

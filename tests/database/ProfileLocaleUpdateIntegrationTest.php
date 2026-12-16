@@ -116,8 +116,8 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
         $nextController->initController($nextRequest, $nextResponse, $logger);
         $html = (string) $nextController->index();
 
-        $this->assertStringContainsString('Mon profil', $html);
-        $this->assertStringNotContainsString('Mi perfil', $html);
+        $this->assertStringContainsString('Profil et paramètres', $html);
+        $this->assertStringNotContainsString('Perfil y configuración', $html);
     }
 
     private function ensureCoreTablesExist(): void

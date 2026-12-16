@@ -350,7 +350,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
     public function testClergyMySqlRollbackSkipIsClassifiedAndExecutedInCi(): void
     {
         $runbook = (string) file_get_contents(ROOTPATH . 'docs/DEPLOYMENT_RUNBOOK.md');
-        $this->assertStringContainsString('The current SQLite suite has eighteen classified skips:', $runbook);
+        $this->assertStringContainsString('The current SQLite suite has twenty classified skips:', $runbook);
         $this->assertStringContainsString('One `ClergyMigrationRehearsalTest` case requires `DBDriver=MySQLi`', $runbook);
         $this->assertStringContainsString('clergy-transfer rollback protects populated intake/delivery data', $runbook);
 

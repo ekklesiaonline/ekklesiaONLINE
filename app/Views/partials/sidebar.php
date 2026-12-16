@@ -108,24 +108,26 @@
             $dashboardHref = 'parish/volunteers';
             $dashboardActive = (uri_string() == 'parish/volunteers');
         }
-        $dashboardLabel = $dashboardHref === 'parish/worship'
-            ? lang('Dashboard.parishWorshipDashboard')
-            : lang('App.navDashboard');
+        $dashboardIsParishLife = $dashboardHref === 'me';
+        $dashboardLabel = $dashboardIsParishLife
+            ? lang('App.navMyParishLife')
+            : ($dashboardHref === 'parish/worship'
+                ? lang('Dashboard.parishWorshipDashboard')
+                : lang('App.navDashboard'));
+        $dashboardIcon = $dashboardIsParishLife ? 'bi-house-heart' : 'bi-speedometer2';
+        $canAccessMyDashboardSidebar = isset($can_access_my_dashboard)
+            ? (bool) $can_access_my_dashboard
+            : (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar);
+        $showParishLifeSidebar = isset($show_parish_life_nav)
+            ? (bool) $show_parish_life_nav
+            : $canAccessMyDashboardSidebar;
         ?>
         <ul class="nav flex-column">
             <li class="nav-item">
                 <a class="nav-link <?= $dashboardActive ? 'active' : '' ?>" href="<?= base_url($dashboardHref) ?>">
-                    <i class="bi bi-speedometer2" aria-hidden="true"></i> <?= esc($dashboardLabel) ?>
+                    <i class="bi <?= esc($dashboardIcon, 'attr') ?>" aria-hidden="true"></i> <?= esc($dashboardLabel) ?>
                 </a>
             </li>
-
-            <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar): ?>
-                <li class="nav-item">
-                    <a class="nav-link <?= (uri_string() == 'me') ? 'active' : '' ?>" href="<?= base_url('me') ?>">
-                        <i class="bi bi-person-circle" aria-hidden="true"></i> <?= lang('Dashboard.myDashboard') ?>
-                    </a>
-                </li>
-            <?php endif; ?>
 
             <?php if ($isParishTier && $isParishAdminSidebar && !$isFinanceSidebar && !$isClergySidebar): ?>
                 <li class="nav-item">
@@ -532,17 +534,29 @@
                 </li>
             <?php endif; ?>
 
-            <?php if (auth()->user()->inGroup('clergy')): ?>
+            <li class="nav-item mt-3 pt-3 border-top">
+                <span class="d-block px-3 small text-white-50 text-uppercase"><?= esc(lang('App.navPersonalSection')) ?></span>
+            </li>
+
+            <?php if ($showParishLifeSidebar && !$dashboardIsParishLife): ?>
                 <li class="nav-item">
-                    <a class="nav-link <?= str_starts_with(uri_string(), 'me/clergy-transfer') ? 'active' : '' ?>" href="<?= base_url('me/clergy-transfer') ?>">
-                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= lang('Clergy.navMyTransfer') ?>
+                    <a class="nav-link <?= (uri_string() == 'me') ? 'active' : '' ?>" href="<?= base_url('me') ?>">
+                        <i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc(lang('App.navMyParishLife')) ?>
                     </a>
                 </li>
             <?php endif; ?>
 
-            <li class="nav-item mt-3 pt-3 border-top">
+            <?php if (auth()->user()->inGroup('clergy')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= str_starts_with(uri_string(), 'me/clergy-transfer') ? 'active' : '' ?>" href="<?= base_url('me/clergy-transfer') ?>">
+                        <i class="bi bi-envelope-paper" aria-hidden="true"></i> <?= esc(lang('Clergy.navMyTransfer')) ?>
+                    </a>
+                </li>
+            <?php endif; ?>
+
+            <li class="nav-item">
                 <a class="nav-link <?= str_starts_with(uri_string(), 'profile') ? 'active' : '' ?>" href="<?= base_url($profileNavUrl) ?>">
-                    <i class="bi bi-person-circle" aria-hidden="true"></i> <?= lang('App.navProfile') ?>
+                    <i class="bi bi-person-gear" aria-hidden="true"></i> <?= esc($profilePending ? lang('Profile.completeProfileNow') : lang('App.navProfileSettings')) ?>
                     <?php if ($profilePending): ?>
                         <span class="badge border border-warning text-warning fw-normal ms-2"><?= lang('App.statusPending') ?></span>
                     <?php endif; ?>
@@ -550,7 +564,7 @@
             </li>
             <li class="nav-item">
                 <a class="nav-link <?= str_starts_with(uri_string(), 'session/devices') ? 'active' : '' ?>" href="<?= base_url('session/devices') ?>">
-                    <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= lang('App.navSecurity') ?>
+                    <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= esc(lang('App.navSecurityDevices')) ?>
                 </a>
             </li>
             <li class="nav-item">

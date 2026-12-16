@@ -59,7 +59,7 @@ class Profile extends BaseController
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
 
-        $data = array_merge($this->getCommonViewData('My Profile'), [
+        $data = array_merge($this->getCommonViewData(lang('App.navProfileSettings')), [
             'user' => $user,
         ]);
         // Override profile with the one we just fetched
