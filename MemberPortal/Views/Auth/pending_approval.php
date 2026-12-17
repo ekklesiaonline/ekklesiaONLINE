@@ -10,7 +10,10 @@
             <p class="text-muted mb-4">
                 <?= lang('Auth.pendingBody') ?>
             </p>
-            <a href="<?= base_url('logout') ?>" class="btn btn-outline-secondary"><?= lang('Auth.pendingLogout') ?></a>
+            <form method="post" action="<?= base_url('logout') ?>" class="m-0">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-outline-secondary"><?= lang('Auth.pendingLogout') ?></button>
+            </form>
         </div>
     </div>
 </div>

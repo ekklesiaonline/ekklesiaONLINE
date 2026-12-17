@@ -42,6 +42,7 @@ return [
     'navWorkspaceDashboard' => 'Dashboard',
     'navSecurity'         => 'Security',
     'navLogout'           => 'Logout',
+    'userMenu'            => 'User menu',
     'navParishes'         => 'Parishes',
     'navParishProfile'    => 'Parish Profile',
     'navParishList'       => 'Parish List',

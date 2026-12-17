@@ -111,14 +111,14 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
         $response = $this->get('liturgical-source');
 
         $response->assertOK();
-        $response->assertSee('account-dropdown');
-        $response->assertSee('account-avatar-fallback');
-        $response->assertSee('account-menu-header');
+        $response->assertSee('app-header-user-menu');
+        $response->assertSee('app-header-user-fallback');
+        $response->assertSee('app-header-user-header');
         $response->assertSee('Marco Province');
         $response->assertSee('Province Administrator');
         $response->assertSee('Province IX');
         $response->assertSee(lang('App.navDashboard'));
-        $response->assertSee(base_url('province/dashboard'));
+        $this->assertStringContainsString(base_url('province/dashboard'), html_entity_decode((string) $response->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     public function testParishListRendersConsistentAccountMenuForSystemAdmin(): void
@@ -133,14 +133,14 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
         $response = $this->get('parish_list');
 
         $response->assertOK();
-        $response->assertSee('account-dropdown');
-        $response->assertSee('account-avatar-fallback');
-        $response->assertSee('account-menu-header');
+        $response->assertSee('app-header-user-menu');
+        $response->assertSee('app-header-user-fallback');
+        $response->assertSee('app-header-user-header');
         $response->assertSee('Clara System');
         $response->assertSee('System Administrator');
         $response->assertSee(lang('App.scopeSystemGlobal'));
         $response->assertSee(lang('App.navDashboard'));
-        $response->assertSee(base_url('system/dashboard'));
+        $this->assertStringContainsString(base_url('system/dashboard'), html_entity_decode((string) $response->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     public function testLiturgicalSourceEditRendersConsistentAccountMenuForSystemAdmin(): void
@@ -153,14 +153,14 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
         $response = $this->get('system/liturgical-source/edit/' . $entryId);
 
         $response->assertOK();
-        $response->assertSee('account-dropdown');
-        $response->assertSee('account-avatar-fallback');
-        $response->assertSee('account-menu-header');
+        $response->assertSee('app-header-user-menu');
+        $response->assertSee('app-header-user-fallback');
+        $response->assertSee('app-header-user-header');
         $response->assertSee('Clara System');
         $response->assertSee('System Administrator');
         $response->assertSee(lang('App.scopeSystemGlobal'));
         $response->assertSee(lang('App.navDashboard'));
-        $response->assertSee(base_url('system/dashboard'));
+        $this->assertStringContainsString(base_url('system/dashboard'), html_entity_decode((string) $response->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**
@@ -182,14 +182,14 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
 
     private function assertDiocesanAdminAccountMenu($response, string $fullName, string $dioceseName): void
     {
-        $response->assertSee('account-dropdown');
-        $response->assertSee('account-avatar-fallback');
-        $response->assertSee('account-menu-header');
+        $response->assertSee('app-header-user-menu');
+        $response->assertSee('app-header-user-fallback');
+        $response->assertSee('app-header-user-header');
         $response->assertSee($fullName);
         $response->assertSee('Diocesan Administrator');
         $response->assertSee($dioceseName);
         $response->assertSee(lang('App.navDashboard'));
-        $response->assertSee(base_url('diocese/dashboard'));
+        $this->assertStringContainsString(base_url('diocese/dashboard'), html_entity_decode((string) $response->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $response->assertSee(lang('App.navMyParishLife'));
     }
 

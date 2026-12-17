@@ -40,6 +40,7 @@ return [
     'navWorkspaceDashboard' => 'Tableau de bord',
     'navSecurity'         => 'Sécurité',
     'navLogout'           => 'Se déconnecter',
+    'userMenu'            => 'Menu utilisateur',
     'navParishes' => 'Paroisses',
     'navParishProfile' => 'Profil de la paroisse',
     'navParishList' => 'Liste des paroisses',

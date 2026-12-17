@@ -63,6 +63,7 @@ final class ParishDirectorySelectionDeletionTest extends CIUnitTestCase
 
         $response->assertOK();
         $response->assertSee('Remaining Live Parish');
+        $response->assertSee('media/profile-picture/' . $userId);
         $response->assertSee('data-delete-parish-id="' . $liveParish . '"');
         $response->assertDontSee('Deleted Lower Parish');
         // The directory itself must not persist any parish selection.
@@ -222,6 +223,7 @@ final class ParishDirectorySelectionDeletionTest extends CIUnitTestCase
             'diocese_id' => $dioceseId,
             'first_name' => 'Directory',
             'last_name' => 'Admin',
+            'profile_picture' => 'profile/' . $userId . '/avatar/test.jpg',
             'portal_access' => 'enabled',
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),

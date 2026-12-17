@@ -80,6 +80,8 @@ return [
     // Select placeholders
     'placeholderSelectProvince' => 'Sélectionner une Province',
     'placeholderSelectDiocese'  => 'Sélectionner un Diocèse',
+    'placeholderSelectProvinceFirst' => 'Sélectionnez d\'abord une province',
+    'dioceseProvinceMismatch' => 'Le diocèse sélectionné n\'appartient pas à la province sélectionnée.',
     'placeholderTaxIdExample'   => 'XX-XXXXXXX',
     'placeholderZipExample'     => 'XXXXX-XXXX',
 

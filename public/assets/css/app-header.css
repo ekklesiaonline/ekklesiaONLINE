@@ -1,0 +1,185 @@
+.top-header-bar {
+    background: var(--app-topbar-bg) !important;
+    backdrop-filter: blur(10px);
+    border-bottom-color: var(--app-border) !important;
+}
+
+.app-header-title-wrap {
+    min-width: 0;
+}
+
+.app-header-title {
+    margin-bottom: 0;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.app-header-scope {
+    color: var(--bs-secondary-color);
+    font-size: 0.78rem;
+    line-height: 1.25;
+    margin-top: 0.1rem;
+}
+
+.app-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    gap: 0.5rem;
+}
+
+.app-header-icon-btn {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.app-header-language-btn {
+    height: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding-inline: 0.55rem;
+}
+
+.language-menu .dropdown-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.language-flag {
+    width: 1.15rem;
+    text-align: center;
+}
+
+.app-header-user-toggle {
+    height: 2rem;
+    max-width: 15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.125rem 0.45rem 0.125rem 0.125rem;
+}
+
+.app-header-user-name {
+    max-width: 11rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-header-user-avatar {
+    width: 1.625rem;
+    height: 1.625rem;
+    object-fit: cover;
+    flex: 0 0 auto;
+}
+
+.app-header-user-avatar-lg {
+    width: 4rem;
+    height: 4rem;
+    object-fit: cover;
+}
+
+.app-header-user-fallback {
+    width: 1.625rem;
+    height: 1.625rem;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    background: var(--bs-secondary-bg);
+    color: var(--bs-emphasis-color);
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.app-header-user-fallback-lg {
+    width: 4rem;
+    height: 4rem;
+    font-size: 1.25rem;
+}
+
+.app-header-user-menu {
+    width: 20rem;
+    max-width: calc(100vw - 1rem);
+    padding: 0;
+    overflow: hidden;
+}
+
+.app-header-user-header {
+    padding: 1rem;
+    text-align: center;
+    background: var(--app-surface-muted);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.app-header-user-body {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.app-header-quick-link {
+    display: flex;
+    min-height: 3.5rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.45rem 0.25rem;
+    border-radius: 0.375rem;
+    color: var(--bs-body-color);
+    font-size: 0.78rem;
+    line-height: 1.2;
+    text-decoration: none;
+}
+
+.app-header-quick-link:hover,
+.app-header-quick-link:focus-visible {
+    background: var(--app-surface-muted);
+    color: var(--bs-emphasis-color);
+    text-decoration: none;
+}
+
+.app-header-quick-link .bi {
+    font-size: 1rem;
+}
+
+.app-header-user-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+}
+
+@media (max-width: 575.98px) {
+    .app-header-bar {
+        flex-wrap: wrap;
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+
+    .app-header-actions {
+        width: 100%;
+        gap: 0.35rem;
+        margin-top: 0.5rem;
+    }
+
+    .app-header-scope {
+        display: none;
+    }
+
+    .app-header-language-btn .language-flag {
+        display: none;
+    }
+}

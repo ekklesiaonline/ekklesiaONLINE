@@ -117,7 +117,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $html = $this->renderSessionDevicesPage();
 
         $this->assertStringContainsString('personal-hub-nav', $html);
-        $this->assertStringContainsString('account-dropdown', $html);
+        $this->assertStringContainsString('app-header-user-menu', $html);
         $this->assertStringContainsString('data-bs-toggle="dropdown"', $html);
         $this->assertStringContainsString('href="' . esc(base_url('session/devices'), 'attr') . '"', $html);
         $this->assertStringContainsString(
@@ -125,7 +125,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
             $html,
             'Editing from a personal-hub page should preserve that page as the post-save context.'
         );
-        $this->assertStringContainsString('href="' . esc(base_url('logout'), 'attr') . '"', $html);
+        $this->assertStringContainsString('<form method="post" action="' . base_url('logout') . '"', $html);
         $this->assertStringNotContainsString(esc(lang('App.navDashboard')), $this->extractAccountMenuHtml($html), 'A member landing on /me should not see a duplicate dashboard item.');
         $this->assertStringNotContainsString('href="' . esc(base_url('me/clergy-transfer'), 'attr') . '"', $html);
     }
@@ -278,22 +278,22 @@ final class PersonalNavigationTest extends CIUnitTestCase
     public function testTopRightAccountMenuStructureAndLanguageIcon(): void
     {
         $layout = file_get_contents(APPPATH . 'Views/layouts/main.php');
-        $partial = file_get_contents(APPPATH . 'Views/partials/_account_menu.php');
+        $partial = file_get_contents(APPPATH . 'Views/partials/_top_header.php');
         $sharedCss = file_get_contents(ROOTPATH . 'public/assets/css/ui-utilities.css');
 
         $this->assertNotFalse($layout);
         $this->assertNotFalse($partial);
         $this->assertNotFalse($sharedCss);
-        $this->assertStringContainsString('partials/_account_menu', $layout);
+        $this->assertStringContainsString('partials/_top_header', $layout);
 
         foreach ([
-            'account-dropdown',
-            'account-toggle-btn',
-            'account-avatar-img',
-            'account-avatar-fallback',
+            'app-header-user-toggle',
+            'app-header-user-menu',
+            'app-header-user-avatar',
+            'app-header-user-fallback',
             'data-img-fallback="next"',
-            'account-menu-header',
-            'account-menu-name',
+            'app-header-user-header',
+            'app-header-user-name',
             'data-bs-toggle="dropdown"',
             "base_url('me')",
             "base_url('profile/edit')",
@@ -305,14 +305,11 @@ final class PersonalNavigationTest extends CIUnitTestCase
             $this->assertStringContainsString($needle, $partial);
         }
 
-        $this->assertSame(2, substr_count($layout, 'bi-globe2'), 'Language selector and menu items should use the globe icon.');
-        $this->assertSame(0, substr_count($layout, 'bi-person-circle'), 'The person icon belongs to the shared account-menu partial.');
-        $this->assertSame(0, substr_count($partial, 'bi-person-circle'), 'The account toggle should render an avatar or monogram instead of a person icon.');
+        $this->assertStringContainsString('bi-translate', $partial);
+        $this->assertStringNotContainsString('bi-person-circle', $layout);
+        $this->assertStringNotContainsString('bi-person-circle', $partial);
         $this->assertStringNotContainsString('badge text-bg-secondary', $partial, 'The account role badge should follow outline-first badge styling.');
-
-        foreach (['account-toggle-btn', 'account-avatar-img', 'account-avatar-fallback', 'account-menu', 'account-menu-header', 'personal-hub-nav'] as $cssSelector) {
-            $this->assertStringContainsString($cssSelector, $sharedCss);
-        }
+        $this->assertStringContainsString('personal-hub-nav', $sharedCss);
     }
 
     public function testAccountMenuRendersPhotoThumbnailAndDropdownIdentityHeader(): void
@@ -329,18 +326,14 @@ final class PersonalNavigationTest extends CIUnitTestCase
         ]);
 
         $toggleHtml = $this->extractAccountToggleHtml($html);
-        $this->assertStringContainsString('src="' . esc(base_url('media/profile-picture/5'), 'attr') . '"', $toggleHtml);
-        $this->assertStringContainsString('class="account-avatar-img"', $toggleHtml);
+        $this->assertStringContainsString('media/profile-picture/5', html_entity_decode($toggleHtml, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $this->assertStringContainsString('app-header-user-avatar', $toggleHtml);
         $this->assertStringContainsString('data-img-fallback="next"', $toggleHtml);
-        $this->assertStringContainsString('<span class="account-avatar-fallback d-none"', $toggleHtml);
-        $this->assertStringContainsString('>E</span>', $toggleHtml);
-
-        $toggleVisibleText = trim(strip_tags($toggleHtml));
-        $this->assertSame('E', $toggleVisibleText);
-        $this->assertStringNotContainsString('Diocesan Administrator', $toggleHtml);
+        $this->assertStringContainsString('<span class="app-header-user-fallback d-none"', $toggleHtml);
+        $this->assertStringContainsString('>EV</span>', $toggleHtml);
 
         $menuHtml = $this->extractAccountMenuHtml($html);
-        $this->assertStringContainsString('account-menu-header', $menuHtml);
+        $this->assertStringContainsString('app-header-user-header', $menuHtml);
         $headerPos = strpos($menuHtml, 'Elena Vargas');
         $rolePos = strpos($menuHtml, 'Diocesan Administrator');
         $dashboardPos = strpos($menuHtml, esc(lang('App.navDashboard')));
@@ -368,13 +361,12 @@ final class PersonalNavigationTest extends CIUnitTestCase
         ]);
 
         $toggleHtml = $this->extractAccountToggleHtml($html);
-        $this->assertStringNotContainsString('account-avatar-img', $toggleHtml);
-        $this->assertStringContainsString('<span class="account-avatar-fallback"', $toggleHtml);
-        $this->assertStringContainsString('>Á</span>', $toggleHtml);
-        $this->assertSame('Á', trim(strip_tags($toggleHtml)));
+        $this->assertStringNotContainsString('app-header-user-avatar', $toggleHtml);
+        $this->assertStringContainsString('<span class="app-header-user-fallback"', $toggleHtml);
+        $this->assertStringContainsString('>ÁN</span>', $toggleHtml);
 
         $menuHtml = $this->extractAccountMenuHtml($html);
-        $this->assertStringContainsString('account-menu-header', $menuHtml);
+        $this->assertStringContainsString('app-header-user-header', $menuHtml);
         $this->assertStringContainsString('Álvaro Núñez', $menuHtml);
         $this->assertStringContainsString('Member', $menuHtml);
     }
@@ -391,8 +383,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
         ] as $layoutFile) {
             $source = file_get_contents(ROOTPATH . $layoutFile);
             $this->assertNotFalse($source);
-            $this->assertStringContainsString('partials/_account_menu', $source, $layoutFile . ' should use the shared account menu.');
-            $this->assertSame(2, substr_count($source, 'bi-globe2'), $layoutFile . ' should use the globe icon for language controls.');
+            $this->assertStringContainsString('partials/_top_header', $source, $layoutFile . ' should use the shared top header.');
             $this->assertSame(0, substr_count($source, 'bi-person-circle'), $layoutFile . ' should not retain a static user badge.');
             $this->assertStringNotContainsString('badge text-bg-secondary', $source);
         }
@@ -413,11 +404,11 @@ final class PersonalNavigationTest extends CIUnitTestCase
             ],
         ]));
 
-        $this->assertStringContainsString('account-dropdown', $html);
+        $this->assertStringContainsString('app-header-user-menu', $html);
         $this->assertStringContainsString('data-bs-toggle="dropdown"', $html);
         $this->assertStringContainsString('href="' . esc(base_url('parish/dashboard'), 'attr') . '"', $html);
         $this->assertStringContainsString('href="' . esc(base_url('session/devices'), 'attr') . '"', $html);
-        $this->assertStringContainsString('bi-globe2', $html);
+        $this->assertStringContainsString('bi-translate', $html);
         $this->assertStringContainsString('Parish Admin', $html);
     }
 
@@ -435,7 +426,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
 
     private function extractAccountToggleHtml(string $html): string
     {
-        if (preg_match('/<button\s+class="btn account-toggle-btn".*?<\/button>/s', $html, $matches) === 1) {
+        if (preg_match('/<button\s+class="btn btn-outline-secondary btn-sm dropdown-toggle app-header-user-toggle".*?<\/button>/s', $html, $matches) === 1) {
             return $matches[0];
         }
 
@@ -444,7 +435,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
 
     private function extractAccountMenuHtml(string $html): string
     {
-        if (preg_match('/<ul\s+class="dropdown-menu dropdown-menu-end account-menu shadow-sm">.*?<\/ul>/s', $html, $matches) === 1) {
+        if (preg_match('/<ul\s+class="dropdown-menu dropdown-menu-end app-header-user-menu">.*?<\/ul>/s', $html, $matches) === 1) {
             return $matches[0];
         }
 

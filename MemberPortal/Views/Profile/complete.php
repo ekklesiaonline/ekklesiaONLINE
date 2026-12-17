@@ -126,12 +126,15 @@ $localPhoneValue = old('phone', $storedLocalPhone ?? '');
                         <?php endif; ?>
                     </div>
                 </div>
-
-                <div class="d-flex justify-content-between mt-4">
-                    <a href="<?= base_url('logout') ?>" class="btn btn-outline-secondary"><?= lang('Profile.signOut') ?></a>
-                    <button type="submit" class="btn btn-primary"><?= lang('Profile.submitForReview') ?></button>
-                </div>
             </form>
+
+            <div class="d-flex justify-content-between mt-4">
+                <form method="post" action="<?= base_url('logout') ?>" class="m-0">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-outline-secondary"><?= lang('Profile.signOut') ?></button>
+                </form>
+                <button type="submit" form="completeProfileForm" class="btn btn-primary"><?= lang('Profile.submitForReview') ?></button>
+            </div>
         </div>
     </div>
 </div>

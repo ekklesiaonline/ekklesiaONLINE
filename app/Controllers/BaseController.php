@@ -1381,8 +1381,11 @@ abstract class BaseController extends Controller
      */
     protected function getCommonViewData($pageTitle = null, bool $resolveOperationalParish = true): array
     {
+        $currentProfile = $this->getProfile();
+
         $data = [
-            'profile' => $this->getProfile(),
+            'profile' => $currentProfile,
+            'header_profile' => $currentProfile,
             'parish' => [],
             'page_title' => $this->localizeHeaderTitle($pageTitle),
             'is_system_admin' => $this->isSystemAdmin(),
@@ -1393,6 +1396,7 @@ abstract class BaseController extends Controller
             'scope_icon' => 'bi-parish',
             'scope_name' => lang('App.scopeAllParishes'),
             'role_label' => $this->resolveLoggedInRoleLabel($this->user),
+            'dashboard_url' => ltrim($this->resolveDashboardScope($this->user)['route'], '/'),
             'dashboard_landing_path' => $this->resolveDashboardScope($this->user)['route'],
             'can_edit_profile' => $this->user !== null && $this->user->can('profile.edit'),
             'is_clergy' => $this->user !== null && $this->user->inGroup('clergy'),
