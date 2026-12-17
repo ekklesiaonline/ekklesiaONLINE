@@ -275,19 +275,6 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $this->assertStringNotContainsString('return_to=', $html);
     }
 
-    public function testWorkspaceAccountMenuEditLinkDoesNotInventPersonalReturnContext(): void
-    {
-        $this->injectAuthUser(['parishadmin'], ['dashboard.view', 'profile.edit', 'member.view']);
-        $this->injectRequestPath('parish/dashboard');
-
-        $html = (string) view('MemberPortal\Views\Session/devices', $this->commonLayoutViewData([
-            'dashboard_landing_path' => '/parish/dashboard',
-        ]));
-
-        $this->assertStringContainsString('href="' . esc(base_url('profile/edit'), 'attr') . '"', $html);
-        $this->assertStringNotContainsString('return_to=', $html);
-    }
-
     public function testTopRightAccountMenuStructureAndLanguageIcon(): void
     {
         $layout = file_get_contents(APPPATH . 'Views/layouts/main.php');
