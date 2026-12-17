@@ -25,6 +25,14 @@ class ProfilePhase4TestController extends \MemberPortal\Controllers\Profile
     {
         return $this->resolveCompletionChecklist($profile);
     }
+
+    /**
+     * @param array<string,mixed>|null $profile
+     */
+    public function exposeCompletionPct(?array $profile): int
+    {
+        return $this->calculateCompletionPct($profile);
+    }
 }
 
 /**
@@ -286,7 +294,6 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'phone' => false,
                 'address' => false,
                 'birth_date' => false,
-                'baptism_date' => false,
                 'spiritual_gifts' => false,
                 'profile_picture' => false,
             ],
@@ -294,7 +301,7 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
         $overview = $this->paneHtml($html, 'overview-pane', 'personal-pane');
 
         $this->assertStringContainsString(esc(lang('Profile.overviewChecklistTitle')), $overview);
-        $this->assertStringContainsString(esc(lang('Profile.overviewChecklistProgress', [1, 7])), $overview);
+        $this->assertStringContainsString(esc(lang('Profile.overviewChecklistProgress', [1, 6])), $overview);
         $this->assertStringContainsString(esc(lang('Profile.viewParishParticipation')), $overview);
         $this->assertStringContainsString(esc(lang('Profile.updateContactInformation')), $overview);
         $this->assertStringContainsString(esc(lang('Auth.manageTrustedDevices')), $overview);
@@ -306,25 +313,61 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'Checklist should deep-link to the ' . $section . ' edit section.'
             );
         }
-        $baptismLabelPosition = strpos($overview, esc(lang('Profile.checklistBaptismDate')));
-        $this->assertNotFalse($baptismLabelPosition, 'Baptism-date checklist label should be rendered.');
-        $beforeBaptismLabel = substr($overview, 0, $baptismLabelPosition);
-        $baptismHrefPosition = strrpos($beforeBaptismLabel, 'href="');
-        $this->assertNotFalse($baptismHrefPosition, 'Baptism-date checklist item should be linked.');
-        $baptismHrefStart = $baptismHrefPosition + strlen('href="');
-        $baptismHrefEnd = strpos($beforeBaptismLabel, '"', $baptismHrefStart);
-        $this->assertNotFalse($baptismHrefEnd);
-        $this->assertSame(
-            esc($profileEditBase . '#profile-edit-personal', 'attr'),
-            substr($beforeBaptismLabel, $baptismHrefStart, $baptismHrefEnd - $baptismHrefStart),
-            'The baptism-date checklist action should deep-link to the Personal Information section where that input is rendered.'
-        );
-        $this->assertSame(7, substr_count($overview, 'profile-checklist-item'));
+        $this->assertStringNotContainsString(esc(lang('Profile.checklistBaptismDate')), $overview);
+        $this->assertSame(6, substr_count($overview, 'profile-checklist-item'));
         $this->assertSame(1, substr_count($overview, 'profile-checklist-item is-complete'));
+        $this->assertStringContainsString('profile-parish-record-indicator', $overview);
+        $this->assertStringContainsString(esc(lang('Profile.parishSacramentalRecordLabel')), $overview);
+        $this->assertStringContainsString(esc(lang('Profile.baptismNotRecordedYet')), $overview);
+        $this->assertStringContainsString('href="' . esc(base_url('me') . '#sacraments', 'attr') . '"', $overview);
         $this->assertStringNotContainsString(esc(lang('Profile.accountInformation')), $overview);
         $this->assertStringNotContainsString(esc(lang('Profile.canonicalPersonId')), $overview);
         $this->assertStringNotContainsString(esc(lang('Profile.sectionPersonal')), $overview);
         $this->assertStringNotContainsString(esc(lang('Profile.spiritualInformation')), $overview);
+    }
+
+    public function testProfileOverviewParishBaptismIndicatorUsesCanonicalStatusAndExcludesCompletionPct(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+
+        // Case 1: raw profile.baptism_date without a canonical record does NOT mark baptism recorded.
+        $baseProfile = $this->profileViewData()['profile'];
+        $unrecordedHtml = $this->renderProfileView([
+            'profile' => array_merge($baseProfile, [
+                'baptism_date' => '2000-01-01',
+            ]),
+            'baptismRecordStatus' => [
+                'is_recorded' => false,
+                'baptism_date' => null,
+            ],
+        ]);
+        $unrecordedOverview = $this->paneHtml($unrecordedHtml, 'overview-pane', 'personal-pane');
+        $this->assertStringContainsString(esc(lang('Profile.baptismNotRecordedYet')), $unrecordedOverview);
+        $this->assertStringNotContainsString(esc(lang('Profile.baptismRecordedByParish')), $unrecordedOverview);
+
+        // Case 2: undated canonical baptism record renders recorded status in both overview and spiritual pane.
+        $undatedRecordedHtml = $this->renderProfileView([
+            'baptismRecordStatus' => [
+                'is_recorded' => true,
+                'baptism_date' => null,
+            ],
+        ]);
+        $recordedOverview = $this->paneHtml($undatedRecordedHtml, 'overview-pane', 'personal-pane');
+        $recordedSpiritual = $this->paneHtml($undatedRecordedHtml, 'spiritual-pane', 'account-pane');
+        $this->assertStringContainsString(esc(lang('Profile.baptismRecordedByParish')), $recordedOverview);
+        $this->assertStringContainsString(esc(lang('Profile.baptismRecordedByParish')), $recordedSpiritual);
+
+        // Case 3: without parish-life nav access, the /me#sacraments link is hidden while badge remains.
+        $noNavHtml = $this->renderProfileView([
+            'show_parish_life_nav' => false,
+            'baptismRecordStatus' => [
+                'is_recorded' => true,
+                'baptism_date' => '2001-05-06',
+            ],
+        ]);
+        $noNavOverview = $this->paneHtml($noNavHtml, 'overview-pane', 'personal-pane');
+        $this->assertStringContainsString(esc(lang('Profile.baptismRecordedByParish')), $noNavOverview);
+        $this->assertStringNotContainsString(esc(base_url('me') . '#sacraments', 'attr'), $noNavOverview);
     }
 
     public function testProfileDetailTabsKeepCanonicalDataInOnePlace(): void
@@ -456,7 +499,7 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
     public function testCompletionChecklistTreatsSecondAddressLineAndRegionSpecificFieldsAsOptional(): void
     {
         $controller = new ProfilePhase4TestController();
-        $checklist = $controller->exposeCompletionChecklist([
+        $profile = [
             'first_name' => 'Ada',
             'last_name' => 'Member',
             'phone' => '+18095550123',
@@ -464,20 +507,21 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
             'city' => 'San Pedro',
             'country' => 'DO',
             'birth_date' => '1990-01-01',
-            'baptism_date' => '1991-01-01',
+            'baptism_date' => '',
             'spiritual_gifts' => 'Teaching',
             'profile_picture' => 'profile/5/avatar.jpg',
-        ]);
+        ];
+        $checklist = $controller->exposeCompletionChecklist($profile);
 
         $this->assertSame([
             'name' => true,
             'phone' => true,
             'address' => true,
             'birth_date' => true,
-            'baptism_date' => true,
             'spiritual_gifts' => true,
             'profile_picture' => true,
         ], $checklist);
+        $this->assertSame(100, $controller->exposeCompletionPct($profile));
     }
 
     public function testPhaseFourProfileLabelsExistInAllSupportedLocales(): void
@@ -491,7 +535,6 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'Profile.checklistPhone',
                 'Profile.checklistAddress',
                 'Profile.checklistBirthDate',
-                'Profile.checklistBaptismDate',
                 'Profile.checklistSpiritualGifts',
                 'Profile.checklistProfilePicture',
                 'Profile.checklistStateComplete',
@@ -504,8 +547,13 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'Profile.sacramentalRecordsTitle',
                 'Profile.sacramentalRecordsHint',
                 'Profile.viewSacramentalRecords',
+                'Profile.baptismDateReadOnly',
+                'Profile.baptismDateChangeContactAdmin',
+                'Profile.parishSacramentalRecordLabel',
+                'Profile.baptismRecordedByParish',
+                'Profile.baptismNotRecordedYet',
             ] as $key) {
-                $label = lang($key, [1, 7], $locale);
+                $label = lang($key, [1, 6], $locale);
 
                 $this->assertNotSame($key, $label, $key . ' should be translated for ' . $locale);
                 $this->assertNotSame('', trim($label), $key . ' should not be empty for ' . $locale);
