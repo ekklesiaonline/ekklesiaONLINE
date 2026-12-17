@@ -56,6 +56,8 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
 }
 ?>
 
+<?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
+
 <div class="row g-4">
     <!-- Identity Card -->
     <div class="col-12">

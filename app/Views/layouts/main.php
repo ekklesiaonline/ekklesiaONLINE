@@ -466,7 +466,7 @@
                                 <button class="btn btn-outline-secondary btn-sm dropdown-toggle language-toggle-btn"
                                     type="button" data-bs-toggle="dropdown" aria-expanded="false"
                                     aria-label="<?= esc(lang('App.changeLanguage')) ?>">
-                                    <i class="bi bi-person-circle" aria-hidden="true"></i>
+                                    <i class="bi bi-globe2" aria-hidden="true"></i>
                                     <span
                                         class="language-flag"><?= esc((string) $localeMap[$activeLocale]['flag']) ?></span>
                                     <span><?= esc((string) $localeMap[$activeLocale]['label']) ?></span>
@@ -476,7 +476,7 @@
                                         <li>
                                             <a class="dropdown-item <?= $activeLocale === $localeCode ? 'active' : '' ?>"
                                                 href="<?= base_url('locale/set/' . $localeCode . '?return=' . rawurlencode(current_url() . ((string) service('request')->getServer('QUERY_STRING') !== '' ? ('?' . (string) service('request')->getServer('QUERY_STRING')) : ''))) ?>">
-                                                <i class="bi bi-person-circle" aria-hidden="true"></i>
+                                                <i class="bi bi-globe2" aria-hidden="true"></i>
                                                 <span class="language-flag"><?= esc((string) $localeMeta['flag']) ?></span>
                                                 <span><?= esc((string) $localeMeta['name']) ?></span>
                                             </a>
@@ -487,12 +487,7 @@
                             <span class="text-muted">
                                 <i class="bi <?= esc($scopeIcon) ?>"></i> <?= esc($scopeName) ?>
                             </span>
-                            <span class="text-muted">
-                                <i class="bi bi-person-circle" aria-hidden="true"></i> <?= esc($loggedInName) ?>
-                                <?php if (!empty($role_label)): ?>
-                                    <span class="badge text-bg-secondary ms-1" title="<?= esc(lang('App.roleBadgeTitle')) ?>"><?= esc($role_label) ?></span>
-                                <?php endif; ?>
-                            </span>
+                            <?= view('partials/_account_menu', ['loggedInName' => $loggedInName, 'role_label' => $role_label ?? null]) ?>
                         </div>
                     </div>
                 </div>

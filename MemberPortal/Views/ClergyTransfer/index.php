@@ -8,11 +8,7 @@ $hasOpenTransfer = ! empty($eligibility['open_transfer_id']);
 $fromDioceseId = (int) ($eligibility['from_diocese_id'] ?? 0);
 ?>
 
-<div class="d-flex justify-content-start align-items-center gap-2 mb-3">
-    <a href="<?= base_url('me') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i><?= esc(lang('App.navMyParishLife')) ?>
-    </a>
-</div>
+<?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
 
 <div class="row g-3">
     <div class="col-lg-5">

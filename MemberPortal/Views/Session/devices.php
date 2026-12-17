@@ -15,10 +15,10 @@ foreach ($devices as $d) {
 }
 ?>
 
+<?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
+
+<?php if ($hasOthers || $currentDeviceId !== null): ?>
 <div class="d-flex justify-content-start align-items-center mb-3 gap-2">
-    <a href="<?= base_url('profile') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i><?= lang('App.back') ?>
-    </a>
     <?php if ($hasOthers): ?>
         <form method="post" action="<?= base_url('session/devices/revoke-others') ?>"
               data-confirm="<?= esc(lang('Auth.confirmRevokeOtherDevices'), 'attr') ?>">
@@ -38,6 +38,7 @@ foreach ($devices as $d) {
         </form>
     <?php endif; ?>
 </div>
+<?php endif; ?>
 
 <div class="card shadow-sm border-0">
     <div class="card-body">

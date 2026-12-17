@@ -38,6 +38,7 @@ return [
     'navSecurityDevices'  => 'Security & Devices',
     'navAccount'          => 'Account',
     'navPersonalSection'  => 'Personal',
+    'personalHubNavigation' => 'Personal Hub navigation',
     'navWorkspaceDashboard' => 'Workspace Dashboard',
     'navSecurity'         => 'Security',
     'navLogout'           => 'Logout',

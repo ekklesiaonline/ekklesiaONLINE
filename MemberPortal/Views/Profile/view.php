@@ -96,6 +96,8 @@ $adminParishNames = $hasAdminScope
     : [];
 ?>
 
+<?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
+
 <div class="profile-page">
 
     <!-- Profile Header Card -->
@@ -132,13 +134,7 @@ $adminParishNames = $hasAdminScope
     </div>
 
     <!-- Action Bar -->
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <nav aria-label="breadcrumb" class="d-none d-md-block">
-            <ol class="breadcrumb mb-0">
-                <li class="breadcrumb-item"><a href="<?= base_url('dashboard') ?>"><?= lang('App.navDashboard') ?></a></li>
-                <li class="breadcrumb-item active" aria-current="page"><?= esc(lang('App.navProfileSettings')) ?></li>
-            </ol>
-        </nav>
+    <div class="d-flex justify-content-start align-items-center mb-3 flex-wrap gap-2">
         <div class="d-flex gap-2">
             <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
@@ -153,9 +149,6 @@ $adminParishNames = $hasAdminScope
             <?php endif; ?>
             <a href="<?= base_url('profile/edit') ?>" class="btn btn-primary">
                 <i class="bi bi-pencil" aria-hidden="true"></i> <?= esc(lang('Profile.editProfile')) ?>
-            </a>
-            <a href="<?= base_url('dashboard') ?>" class="btn btn-outline-secondary">
-                <i class="bi bi-house" aria-hidden="true"></i> <?= lang('Profile.backToDashboard') ?>
             </a>
         </div>
     </div>
