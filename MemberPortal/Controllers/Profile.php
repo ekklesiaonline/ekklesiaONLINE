@@ -72,6 +72,7 @@ class Profile extends BaseController
         $data['parishAffiliation'] = $this->resolveParishAffiliation($profile);
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));
         $data['completionPct'] = $this->calculateCompletionPct($profile);
+        $data['completionChecklist'] = $this->resolveCompletionChecklist($profile);
         $data['registrationStatus'] = $state['status'];
         $data['userGroups'] = $this->resolveLoggedInGroups($user);
         $data['securityStatus'] = $this->resolveTrustedDeviceStatus((int) $user->id);
@@ -107,7 +108,7 @@ class Profile extends BaseController
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
 
-        $data = array_merge($this->getCommonViewData('Edit My Profile'), [
+        $data = array_merge($this->getCommonViewData(lang('Profile.pageTitleEdit')), [
             'user' => $user,
         ]);
         // Override profile with the one we just fetched
@@ -129,6 +130,12 @@ class Profile extends BaseController
         $data['registrationStatus'] = $state['status'];
         $data['primaryParishId'] = (int) ($profile['parish_id'] ?? 0);
         $data['pendingParishId'] = (int) ($state['registration_request']['parish_id'] ?? 0);
+        $returnToCandidate = $this->request->getGet('return_to');
+        if (!is_string($returnToCandidate)) {
+            $oldReturnToCandidate = $this->request->getOldInput('return_to');
+            $returnToCandidate = is_string($oldReturnToCandidate) ? $oldReturnToCandidate : null;
+        }
+        $data['returnTo'] = $this->resolveSafeReturnTo($returnToCandidate);
 
         return view('MemberPortal\Views\Profile/edit', $data);
     }
@@ -333,7 +340,10 @@ class Profile extends BaseController
             true
         );
 
-        return redirect()->to('profile')->with('success', lang('App.successUpdated'));
+        $returnToCandidate = $this->request->getPost('return_to');
+        $returnTo = is_string($returnToCandidate) ? $this->resolveSafeReturnTo($returnToCandidate) : null;
+
+        return redirect()->to($returnTo ?? 'profile')->with('success', lang('App.successUpdated'));
     }
 
     /**
@@ -608,31 +618,107 @@ class Profile extends BaseController
     }
 
     /**
-     * Calculate profile completion percentage based on filled fields.
+     * Resolve the member-facing completion checklist shown on the profile overview.
+     * Optional address lines and region-specific postal fields are intentionally not required.
+     *
+     * @return array{name: bool, phone: bool, address: bool, birth_date: bool, baptism_date: bool, spiritual_gifts: bool, profile_picture: bool}
+     */
+    protected function resolveCompletionChecklist(?array $profile): array
+    {
+        $checklist = [
+            'name' => false,
+            'phone' => false,
+            'address' => false,
+            'birth_date' => false,
+            'baptism_date' => false,
+            'spiritual_gifts' => false,
+            'profile_picture' => false,
+        ];
+
+        if (!$profile) {
+            return $checklist;
+        }
+
+        $filled = static function (string $field) use ($profile): bool {
+            $value = trim((string) ($profile[$field] ?? ''));
+
+            return $value !== '' && $value !== '0000-00-00';
+        };
+
+        $checklist['name'] = $filled('first_name') && $filled('last_name');
+        $checklist['phone'] = $filled('phone');
+        $checklist['address'] = $filled('address')
+            && $filled('city')
+            && $filled('country');
+        $checklist['birth_date'] = $filled('birth_date');
+        $checklist['baptism_date'] = $filled('baptism_date');
+        $checklist['spiritual_gifts'] = $filled('spiritual_gifts');
+        $checklist['profile_picture'] = $filled('profile_picture');
+
+        return $checklist;
+    }
+
+    /**
+     * Calculate profile completion percentage from the same checklist the
+     * member sees, rather than an unrelated field-weighted score.
      */
     private function calculateCompletionPct(?array $profile): int
     {
-        if (!$profile) {
-            return 0;
+        $checklist = $this->resolveCompletionChecklist($profile);
+        $filled = count(array_filter($checklist));
+
+        return (int) round(($filled / count($checklist)) * 100);
+    }
+
+    /**
+     * Allow only local Personal Hub destinations as post-edit return targets.
+     * External URLs, protocol-relative URLs, and non-personal actions are ignored.
+     */
+    protected function resolveSafeReturnTo(?string $candidate): ?string
+    {
+        if ($candidate === null) {
+            return null;
         }
 
-        $fields = [
-            'first_name', 'last_name', 'phone', 'phone_country_code', 'address',
-            'address_line_2', 'city', 'state', 'zip', 'country',
-            'birth_date', 'baptism_date', 'spiritual_gifts', 'profile_picture',
-        ];
+        $candidate = trim($candidate);
+        if ($candidate === '' || strlen($candidate) > 500 || preg_match('/\s/', $candidate) === 1 || preg_match('/[\x00-\x1F\x7F]/', $candidate) === 1) {
+            return null;
+        }
 
-        $filled = 0;
-        $total = count($fields);
+        if ($candidate[0] !== '/' || str_starts_with($candidate, '//') || str_contains($candidate, '\\')) {
+            return null;
+        }
 
-        foreach ($fields as $field) {
-            $value = trim((string) ($profile[$field] ?? ''));
-            if ($value !== '' && $value !== '0000-00-00') {
-                $filled++;
+        $parts = parse_url($candidate);
+        if ($parts === false) {
+            return null;
+        }
+        foreach (['scheme', 'host', 'user', 'pass', 'port'] as $urlPart) {
+            if (isset($parts[$urlPart])) {
+                return null;
             }
         }
 
-        return (int) round(($filled / $total) * 100);
+        $path = '/' . ltrim((string) ($parts['path'] ?? '/'), '/');
+        $allowedPaths = [
+            '/me',
+            '/profile',
+            '/session/devices',
+            '/me/clergy-transfer',
+        ];
+        if (!in_array($path, $allowedPaths, true) || isset($parts['query'])) {
+            return null;
+        }
+
+        $fragment = '';
+        if (isset($parts['fragment']) && $parts['fragment'] !== '') {
+            if (preg_match('/\A[A-Za-z0-9_-]+\z/', $parts['fragment']) !== 1) {
+                return null;
+            }
+            $fragment = '#' . $parts['fragment'];
+        }
+
+        return $path . $fragment;
     }
 
     /**

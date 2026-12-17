@@ -9,11 +9,14 @@
 
     <form method="post" action="<?= base_url('profile/update') ?>" class="needs-validation" novalidate enctype="multipart/form-data">
         <?= csrf_field() ?>
+        <?php if (!empty($returnTo)): ?>
+            <input type="hidden" name="return_to" value="<?= esc($returnTo, 'attr') ?>">
+        <?php endif; ?>
 
         <div class="row g-3 mb-3">
             <div class="col-md-8">
-                <div class="card h-100">
-                    <div class="card-header bg-primary text-white">
+                <div class="card h-100" id="profile-edit-personal">
+                    <div class="card-header">
                         <h5 class="mb-0"><?= lang('Profile.sectionPersonal') ?></h5>
                     </div>
                     <div class="card-body">
@@ -79,8 +82,8 @@
             </div>
 
             <div class="col-md-4">
-                <div class="card h-100">
-                    <div class="card-header bg-primary text-white">
+                <div class="card h-100" id="profile-edit-picture">
+                    <div class="card-header">
                         <h5 class="mb-0"><?= lang('Profile.profilePicture') ?></h5>
                     </div>
                     <div class="card-body text-center">
@@ -94,7 +97,7 @@
                                 <i class="bi bi-person-circle profile-avatar-placeholder" aria-hidden="true"></i>
                             </div>
                             <div class="mb-3">
-                                <button type="button" class="btn btn-sm btn-danger" id="deleteProfilePictureBtn">
+                                <button type="button" class="btn btn-sm btn-outline-danger" id="deleteProfilePictureBtn">
                                     <i class="bi bi-trash" aria-hidden="true"></i> <?= lang('Profile.removePicture') ?>
                                 </button>
                             </div>
@@ -132,10 +135,10 @@
         $selectedCountry = old('country', $profile['country'] ?? '');
         ?>
 
-        <div class="row g-3">
+        <div class="row g-3" id="profile-edit-contact">
             <div class="col-md-4">
                 <div class="card h-100">
-                    <div class="card-header bg-primary text-white">
+                    <div class="card-header">
                         <h5 class="mb-0"><?= lang('Profile.phone') ?></h5>
                     </div>
                     <div class="card-body">
@@ -158,7 +161,7 @@
 
             <div class="col-md-8">
                 <div class="card h-100">
-                    <div class="card-header bg-primary text-white">
+                    <div class="card-header">
                         <h5 class="mb-0"><?= lang('Profile.sectionContact') ?></h5>
                     </div>
                     <div class="card-body">
@@ -214,8 +217,8 @@
         </div>
 
         <!-- Spiritual Information Section -->
-        <div class="card mb-3">
-            <div class="card-header bg-primary text-white">
+        <div class="card mb-3" id="profile-edit-spiritual">
+            <div class="card-header">
                 <h5 class="mb-0"><?= lang('Profile.spiritualInformation') ?></h5>
             </div>
             <div class="card-body">
@@ -231,7 +234,7 @@
 
         <!-- Parish Affiliations Section -->
         <div class="card mb-3 form-section-card">
-            <div class="card-header bg-primary text-white">
+            <div class="card-header">
                 <h5 class="mb-0"><i class="bi bi-buildings" aria-hidden="true"></i> <?= lang('Profile.parishAffiliation') ?></h5>
             </div>
             <div class="card-body">
@@ -265,11 +268,11 @@
                     <?php if (empty($profile['parish_id']) && !$isElevatedAdmin): ?>
                         <div class="mt-2">
                             <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
-                                <button type="button" class="btn btn-warning btn-sm" disabled>
+                                <button type="button" class="btn btn-outline-warning btn-sm" disabled>
                                     <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= lang('Profile.joinParishPendingApproval') ?>
                                 </button>
                             <?php else: ?>
-                                <a href="<?= base_url('profile/join-parish') ?>" class="btn btn-success btn-sm">
+                                <a href="<?= base_url('profile/join-parish') ?>" class="btn btn-outline-success btn-sm">
                                     <i class="bi bi-building-add" aria-hidden="true"></i> <?= lang('Profile.joinParishTitle') ?>
                                 </a>
                             <?php endif; ?>
@@ -374,7 +377,7 @@
 
         <!-- Preferences Section -->
         <div class="card mb-3 form-section-card">
-            <div class="card-header bg-primary text-white">
+            <div class="card-header">
                 <h5 class="mb-0"><i class="bi bi-sliders" aria-hidden="true"></i> <?= lang('Profile.sectionPreferences') ?></h5>
             </div>
             <div class="card-body">
@@ -404,10 +407,10 @@
         <!-- Form Actions -->
         <div class="card">
             <div class="card-body d-flex gap-2">
-                <button type="submit" class="btn btn-primary">
+                <button type="submit" class="btn btn-outline-primary">
                     <i class="bi bi-check-circle" aria-hidden="true"></i> <?= lang('Profile.saveChanges') ?>
                 </button>
-                <a href="<?= base_url('profile') ?>" class="btn btn-outline-secondary">
+                <a href="<?= esc($returnTo ?? base_url('profile'), 'attr') ?>" class="btn btn-outline-secondary">
                     <i class="bi bi-x-circle" aria-hidden="true"></i> <?= lang('App.cancel') ?>
                 </a>
             </div>

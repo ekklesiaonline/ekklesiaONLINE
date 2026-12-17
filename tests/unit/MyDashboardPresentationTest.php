@@ -10,6 +10,23 @@ use Config\App as AppConfig;
 use Config\Services;
 use App\Services\MemberDashboardDataService;
 
+class ProfilePhase4TestController extends \MemberPortal\Controllers\Profile
+{
+    public function exposeSafeReturnTo(?string $candidate): ?string
+    {
+        return $this->resolveSafeReturnTo($candidate);
+    }
+
+    /**
+     * @param array<string,mixed>|null $profile
+     * @return array<string,bool>
+     */
+    public function exposeCompletionChecklist(?array $profile): array
+    {
+        return $this->resolveCompletionChecklist($profile);
+    }
+}
+
 /**
  * Presentation regression coverage for the polished /me member experience.
  *
@@ -62,12 +79,12 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
         $this->injectAuthUser(['member'], ['profile.edit']);
         $html = $this->renderDashboard();
 
-        preg_match_all('/<a\\b[^>]*class="onboarding-milestone(?:\\s|")/', $html, $milestoneLinks);
-        $this->assertCount(4, $milestoneLinks[0]);
-        $this->assertStringContainsString('href="' . esc(base_url('profile/edit'), 'attr') . '"', $html);
-        $this->assertStringContainsString('href="' . esc(base_url('profile/join-parish'), 'attr') . '"', $html);
-        $this->assertStringContainsString('href="' . esc('#participation', 'attr') . '"', $html);
-        $this->assertStringContainsString('href="' . esc('#family', 'attr') . '"', $html);
+        preg_match_all('/<a\\b[^>]*href="([^"]+)"[^>]*class="onboarding-milestone(?:\\s|")/', $html, $milestoneLinks);
+        $this->assertCount(4, $milestoneLinks[1]);
+        $this->assertContains(esc(base_url('profile/edit') . '?return_to=' . rawurlencode('/me'), 'attr'), $milestoneLinks[1]);
+        $this->assertContains(esc(base_url('profile/join-parish'), 'attr'), $milestoneLinks[1]);
+        $this->assertContains(esc('#participation', 'attr'), $milestoneLinks[1]);
+        $this->assertContains(esc('#family', 'attr'), $milestoneLinks[1]);
         $this->assertStringContainsString(esc(lang('Dashboard.onboardingProgress', [0, 4])), $html);
         $this->assertSame(4, substr_count($html, '<span class="visually-hidden"> — ' . esc(lang('Dashboard.onboardingStatePending')) . '</span>'));
         $this->assertStringNotContainsString('href="' . esc(base_url('families'), 'attr') . '"', $html, 'Members without family.view must not receive an unauthorized family-management link.');
@@ -248,6 +265,241 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
         $this->assertFalse($pending['family_linked']);
     }
 
+    public function testProfileOverviewUsesChecklistAndNextStepsInsteadOfDuplicatedDetailCards(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+        $html = $this->renderProfileView([
+            'completionChecklist' => [
+                'name' => true,
+                'phone' => false,
+                'address' => false,
+                'birth_date' => false,
+                'baptism_date' => false,
+                'spiritual_gifts' => false,
+                'profile_picture' => false,
+            ],
+        ]);
+        $overview = $this->paneHtml($html, 'overview-pane', 'personal-pane');
+
+        $this->assertStringContainsString(esc(lang('Profile.overviewChecklistTitle')), $overview);
+        $this->assertStringContainsString(esc(lang('Profile.overviewChecklistProgress', [1, 7])), $overview);
+        $this->assertStringContainsString(esc(lang('Profile.viewParishParticipation')), $overview);
+        $this->assertStringContainsString(esc(lang('Profile.updateContactInformation')), $overview);
+        $this->assertStringContainsString(esc(lang('Auth.manageTrustedDevices')), $overview);
+        $profileEditBase = base_url('profile/edit') . '?return_to=' . rawurlencode('/profile');
+        foreach (['profile-edit-personal', 'profile-edit-contact', 'profile-edit-spiritual', 'profile-edit-picture'] as $section) {
+            $this->assertStringContainsString(
+                'href="' . esc($profileEditBase . '#' . $section, 'attr') . '"',
+                $overview,
+                'Checklist should deep-link to the ' . $section . ' edit section.'
+            );
+        }
+        $this->assertSame(7, substr_count($overview, 'profile-checklist-item'));
+        $this->assertSame(1, substr_count($overview, 'profile-checklist-item is-complete'));
+        $this->assertStringNotContainsString(esc(lang('Profile.accountInformation')), $overview);
+        $this->assertStringNotContainsString(esc(lang('Profile.canonicalPersonId')), $overview);
+        $this->assertStringNotContainsString(esc(lang('Profile.sectionPersonal')), $overview);
+        $this->assertStringNotContainsString(esc(lang('Profile.spiritualInformation')), $overview);
+    }
+
+    public function testProfileDetailTabsKeepCanonicalDataInOnePlace(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+        $html = $this->renderProfileView();
+
+        $personal = $this->paneHtml($html, 'personal-pane', 'contact-pane');
+        $contact = $this->paneHtml($html, 'contact-pane', 'spiritual-pane');
+        $spiritual = $this->paneHtml($html, 'spiritual-pane', 'account-pane');
+        $account = $this->paneHtml($html, 'account-pane');
+
+        $this->assertStringContainsString(esc(lang('Profile.birthDate')), $personal);
+        $this->assertStringNotContainsString(esc(lang('Profile.email')), $personal);
+        $this->assertStringContainsString(esc(lang('Profile.language')), $contact);
+        $this->assertStringNotContainsString(esc(lang('Profile.birthDate')), $spiritual);
+        $this->assertStringContainsString(esc(lang('Profile.baptismDate')), $spiritual);
+        $this->assertStringContainsString(esc(lang('Profile.sacramentalRecordsHint')), $spiritual);
+        $this->assertStringContainsString(esc(lang('Profile.canonicalPersonId')), $account);
+        $this->assertStringContainsString(esc(lang('Profile.email')), $account);
+        $this->assertStringNotContainsString(esc(lang('Profile.parishAffiliation')), $account);
+        $this->assertStringNotContainsString(esc(lang('Profile.membershipStatus')), $account);
+    }
+
+    public function testSpiritualTabLinksToCanonicalSacramentSectionOnParishLife(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+        $html = $this->renderProfileView();
+
+        $this->assertStringContainsString('href="' . esc(base_url('me') . '#sacraments', 'attr') . '"', $html);
+        $this->assertStringContainsString(esc(lang('Profile.viewSacramentalRecords')), $html);
+
+        $dashboard = file_get_contents(ROOTPATH . 'MemberPortal/Views/MyDashboard/index.php');
+        $this->assertNotFalse($dashboard);
+        $this->assertStringContainsString('id="sacraments"', $dashboard);
+    }
+
+    public function testElevatedAdminOverviewShowsAdminScopeAndPersonalPrimaryParishOnce(): void
+    {
+        $this->injectAuthUser(['systemadmin'], ['profile.edit']);
+        $html = $this->renderProfileView([
+            'isElevatedAdmin' => true,
+            'adminScope' => ['type' => 'system', 'name' => 'System-wide'],
+            'parishAffiliation' => ['province' => 'Province II', 'diocese' => 'Diocese X', 'parish' => 'Home Parish'],
+            'otherAffiliations' => [
+                ['parish_id' => 701, 'parish_name' => 'Home Parish', 'membership_status' => 'member', 'is_primary' => true],
+                ['parish_id' => 702, 'parish_name' => 'Secondary Parish', 'membership_status' => 'visitor', 'is_primary' => false],
+            ],
+        ]);
+        $overview = $this->paneHtml($html, 'overview-pane', 'personal-pane');
+
+        $this->assertStringContainsString(esc(lang('Profile.adminScopeLabel')), $overview);
+        $this->assertStringContainsString('System-wide', $overview);
+        $this->assertStringContainsString(esc(lang('Profile.primaryParish')), $overview);
+        $this->assertSame(1, substr_count($overview, 'Home Parish'));
+        $this->assertSame(1, substr_count($overview, 'Secondary Parish'));
+    }
+
+    public function testProfileHidesParishLifeCrossLinksWhenCanonicalContextIsUnavailable(): void
+    {
+        $this->injectAuthUser(['systemadmin'], ['profile.edit']);
+        $html = $this->renderProfileView([
+            'can_access_my_dashboard' => false,
+            'show_parish_life_nav' => false,
+        ]);
+
+        $this->assertStringNotContainsString(esc(lang('Profile.viewParishParticipation')), $html);
+        $this->assertStringNotContainsString(esc(lang('Profile.viewSacramentalRecords')), $html);
+        $this->assertStringNotContainsString(esc('#sacraments', 'attr'), $html);
+    }
+
+    public function testSafeReturnToAcceptsLocalPersonalHubPathsAndRejectsExternalOrUnsafeTargets(): void
+    {
+        $controller = new ProfilePhase4TestController();
+
+        $this->assertSame('/me', $controller->exposeSafeReturnTo('/me'));
+        $this->assertSame('/me#sacraments', $controller->exposeSafeReturnTo('/me#sacraments'));
+        $this->assertSame('/profile', $controller->exposeSafeReturnTo('/profile'));
+        $this->assertSame('/session/devices', $controller->exposeSafeReturnTo('/session/devices'));
+
+        foreach ([
+            'https://evil.example/me',
+            'http://evil.example/me',
+            '//evil.example/me',
+            'javascript:alert(1)',
+            '/\\evil.example',
+            '/logout',
+            '/profile/update',
+            '/profile/delete-picture',
+            '/unknown',
+            '/me evil',
+            '/me?next=https%3A%2F%2Fevil.example',
+            '/me#javascript:alert(1)',
+            "/me\x1f",
+        ] as $candidate) {
+            $this->assertNull($controller->exposeSafeReturnTo($candidate), $candidate . ' must not be accepted.');
+        }
+    }
+
+    public function testProfileEditCarriesSafeReturnToThroughHiddenInputAndCancelAction(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+        $html = $this->renderProfileEdit(['returnTo' => '/me']);
+
+        $escapedReturn = esc('/me', 'attr');
+        $this->assertStringContainsString('name="return_to" value="' . $escapedReturn . '"', $html);
+        $this->assertStringContainsString(
+            'href="' . $escapedReturn . '" class="btn btn-outline-secondary"',
+            $html,
+            'Cancel should return to the original local context.'
+        );
+        foreach (['profile-edit-personal', 'profile-edit-contact', 'profile-edit-spiritual', 'profile-edit-picture'] as $section) {
+            $this->assertStringContainsString('id="' . $section . '"', $html);
+        }
+    }
+
+    public function testDashboardEditActionsOriginatingOnParishLifeUseMeReturnContext(): void
+    {
+        $this->injectAuthUser(['member'], ['profile.edit']);
+        $html = $this->renderDashboard([
+            'onboarding_milestones' => $this->completeMilestones(),
+        ]);
+
+        $expected = esc(base_url('profile/edit') . '?return_to=' . rawurlencode('/me'), 'attr');
+        $this->assertStringContainsString('href="' . $expected . '"', $html);
+        $this->assertStringContainsString(esc(lang('Profile.editProfile')), $html);
+    }
+
+    public function testCompletionChecklistTreatsSecondAddressLineAndRegionSpecificFieldsAsOptional(): void
+    {
+        $controller = new ProfilePhase4TestController();
+        $checklist = $controller->exposeCompletionChecklist([
+            'first_name' => 'Ada',
+            'last_name' => 'Member',
+            'phone' => '+18095550123',
+            'address' => 'Calle 1',
+            'city' => 'San Pedro',
+            'country' => 'DO',
+            'birth_date' => '1990-01-01',
+            'baptism_date' => '1991-01-01',
+            'spiritual_gifts' => 'Teaching',
+            'profile_picture' => 'profile/5/avatar.jpg',
+        ]);
+
+        $this->assertSame([
+            'name' => true,
+            'phone' => true,
+            'address' => true,
+            'birth_date' => true,
+            'baptism_date' => true,
+            'spiritual_gifts' => true,
+            'profile_picture' => true,
+        ], $checklist);
+    }
+
+    public function testPhaseFourProfileLabelsExistInAllSupportedLocales(): void
+    {
+        foreach (['en', 'es', 'fr'] as $locale) {
+            foreach ([
+                'Profile.overviewChecklistTitle',
+                'Profile.overviewChecklistProgress',
+                'Profile.overviewChecklistHelp',
+                'Profile.checklistName',
+                'Profile.checklistPhone',
+                'Profile.checklistAddress',
+                'Profile.checklistBirthDate',
+                'Profile.checklistBaptismDate',
+                'Profile.checklistSpiritualGifts',
+                'Profile.checklistProfilePicture',
+                'Profile.checklistStateComplete',
+                'Profile.checklistStateMissing',
+                'Profile.overviewCompleteTitle',
+                'Profile.overviewCompleteHelp',
+                'Profile.overviewNextSteps',
+                'Profile.viewParishParticipation',
+                'Profile.updateContactInformation',
+                'Profile.sacramentalRecordsTitle',
+                'Profile.sacramentalRecordsHint',
+                'Profile.viewSacramentalRecords',
+            ] as $key) {
+                $label = lang($key, [1, 7], $locale);
+
+                $this->assertNotSame($key, $label, $key . ' should be translated for ' . $locale);
+                $this->assertNotSame('', trim($label), $key . ' should not be empty for ' . $locale);
+            }
+        }
+    }
+
+    public function testProfileEditViewUsesOutlineFirstButtonsAndNeutralCardHeaders(): void
+    {
+        $source = file_get_contents(ROOTPATH . 'MemberPortal/Views/Profile/edit.php');
+
+        $this->assertNotFalse($source);
+        $this->assertStringNotContainsString('card-header bg-', $source);
+        $this->assertStringNotContainsString('btn btn-primary', $source);
+        $this->assertStringNotContainsString('btn btn-success', $source);
+        $this->assertStringNotContainsString('btn btn-warning', $source);
+        $this->assertStringNotContainsString('btn btn-danger', $source);
+    }
+
     /**
      * @return array{profile_completed: bool, parish_affiliated: bool, membership_status_set: bool, family_linked: bool}
      */
@@ -322,6 +574,77 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
             ],
             'sacrament_discrepancies' => [],
         ], $overrides);
+    }
+
+    /**
+     * @param array<string,mixed> $overrides
+     */
+    private function renderProfileEdit(array $overrides = []): string
+    {
+        $this->injectRequestPath('profile/edit');
+
+        return (string) view('MemberPortal\Views\Profile/edit', $this->profileEditViewData($overrides));
+    }
+
+    /**
+     * @param array<string,mixed> $overrides
+     * @return array<string,mixed>
+     */
+    private function profileEditViewData(array $overrides = []): array
+    {
+        return array_merge($this->layoutViewData(), [
+            'user' => auth()->user(),
+            'profile' => [
+                'person_id' => 901,
+                'parish_id' => 701,
+                'first_name' => 'Personal',
+                'last_name' => 'Member',
+                'middle_name' => '',
+                'membership_status' => 'member',
+                'birth_date' => '',
+                'baptism_date' => '',
+                'spiritual_gifts' => '',
+                'phone' => '',
+                'phone_country_code' => '+1',
+                'address' => '',
+                'address_line_2' => '',
+                'city' => '',
+                'state' => '',
+                'zip' => '',
+                'country' => '',
+                'locale' => 'en',
+                'profile_picture' => '',
+            ],
+            'isElevatedAdmin' => false,
+            'isClergy' => false,
+            'isClergyAwaitingAppointment' => false,
+            'adminScope' => null,
+            'parishAffiliation' => ['province' => '', 'diocese' => '', 'parish' => ''],
+            'otherAffiliations' => [],
+            'provinces' => [],
+            'diocesesByProvince' => [],
+            'parishesByDiocese' => [],
+            'membershipStatusOptions' => [],
+            'registrationStatus' => 'approved',
+            'primaryParishId' => 701,
+            'pendingParishId' => 0,
+            'returnTo' => null,
+        ], $overrides);
+    }
+
+    private function paneHtml(string $html, string $paneId, ?string $nextPaneId = null): string
+    {
+        $start = strpos($html, 'id="' . $paneId . '"');
+        $this->assertNotFalse($start, $paneId . ' was not rendered.');
+
+        if ($nextPaneId === null) {
+            return substr($html, (int) $start);
+        }
+
+        $end = strpos($html, 'id="' . $nextPaneId . '"', (int) $start);
+        $this->assertNotFalse($end, $nextPaneId . ' was not rendered after ' . $paneId . '.');
+
+        return substr($html, (int) $start, (int) $end - (int) $start);
     }
 
     /**

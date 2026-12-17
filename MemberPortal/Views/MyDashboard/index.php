@@ -70,7 +70,7 @@ $familyActionLabel = $canManageFamily ? lang('Dashboard.manageFamilies') : lang(
 
 $profileMilestoneHref = !empty($onboardingMilestones['profile_completed'])
     ? base_url('profile')
-    : (!empty($can_edit_profile) ? base_url('profile/edit') : base_url('profile'));
+    : (!empty($can_edit_profile) ? base_url('profile/edit') . '?return_to=' . rawurlencode('/me') : base_url('profile'));
 $parishMilestoneHref = !empty($onboardingMilestones['parish_affiliated'])
     ? base_url('profile')
     : base_url('profile/join-parish');
@@ -150,7 +150,7 @@ $onboardingMilestoneMeta = [
                     </div>
                     <?php if (!empty($can_edit_profile)): ?>
                         <div>
-                            <a href="<?= base_url('profile/edit') ?>" class="btn btn-sm btn-outline-primary">
+                            <a href="<?= esc(base_url('profile/edit') . '?return_to=' . rawurlencode('/me'), 'attr') ?>" class="btn btn-sm btn-outline-primary">
                                 <i class="bi bi-pencil" aria-hidden="true"></i> <?= esc(lang('Profile.editProfile')) ?>
                             </a>
                         </div>

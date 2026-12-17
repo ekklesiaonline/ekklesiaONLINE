@@ -153,6 +153,28 @@ return [
     'profileCompletion'   => 'Profile Completion',
     'profileCompletionHint' => 'Complete your profile to help your parish serve you better.',
 
+    // Overview checklist and canonical cross-links
+    'overviewChecklistTitle' => 'Profile checklist',
+    'overviewChecklistProgress' => '{0} of {1} complete',
+    'overviewChecklistHelp' => 'Use this checklist to keep the information your parish relies on current.',
+    'checklistName' => 'Full name',
+    'checklistPhone' => 'Phone number',
+    'checklistAddress' => 'Mailing address',
+    'checklistBirthDate' => 'Date of birth',
+    'checklistBaptismDate' => 'Baptism date',
+    'checklistSpiritualGifts' => 'Spiritual gifts',
+    'checklistProfilePicture' => 'Profile picture',
+    'checklistStateComplete' => 'Complete',
+    'checklistStateMissing' => 'Missing',
+    'overviewCompleteTitle' => 'Your profile details are complete.',
+    'overviewCompleteHelp' => 'You can still review them at any time to keep them current.',
+    'overviewNextSteps' => 'Next steps',
+    'viewParishParticipation' => 'View my parish participation',
+    'updateContactInformation' => 'Update contact information',
+    'sacramentalRecordsTitle' => 'Sacramental records',
+    'sacramentalRecordsHint' => 'Detailed baptism, confirmation, and other sacramental records are available with your parish participation.',
+    'viewSacramentalRecords' => 'View sacramental records',
+
     // Parish affiliation
     'parishAffiliation'   => 'Parish Affiliation',
     'noAffiliation'       => 'No primary parish',
