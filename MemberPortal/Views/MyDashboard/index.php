@@ -495,7 +495,7 @@ $onboardingMilestoneMeta = [
                             <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                                 <?php foreach ($givingYears as $yr): ?>
                                     <li>
-                                        <a class="dropdown-item" href="<?= base_url('me/statement?year=' . $yr) ?>">
+                                        <a class="dropdown-item" href="<?= esc(base_url('me/statement?year=' . $yr), 'attr') ?>">
                                             <?= esc($yr) ?> <?= lang('Dashboard.annualStatement') ?>
                                         </a>
                                     </li>
@@ -503,7 +503,7 @@ $onboardingMilestoneMeta = [
                             </ul>
                         </div>
                     <?php else: ?>
-                        <a href="<?= base_url('me/statement') ?>" class="btn btn-outline-primary btn-sm">
+                        <a href="<?= esc(base_url('me/statement'), 'attr') ?>" class="btn btn-outline-primary btn-sm">
                             <i class="bi bi-download" aria-hidden="true"></i> <?= lang('Dashboard.downloadStatement') ?>
                         </a>
                     <?php endif; ?>
@@ -529,7 +529,7 @@ $onboardingMilestoneMeta = [
                                         <td><?= esc($donation['fund_name'] ?? '-') ?></td>
                                         <td class="text-end">
                                             <?php if (!empty($donation['receipt_number'])): ?>
-                                                <a href="<?= base_url('me/receipt/' . (int) $donation['id']) ?>" class="badge border border-primary text-primary fw-normal text-decoration-none" title="<?= esc($donation['receipt_number']) ?>">
+                                                <a href="<?= esc(base_url('me/receipt/' . (int) $donation['id']), 'attr') ?>" class="badge border border-primary text-primary fw-normal text-decoration-none" title="<?= esc($donation['receipt_number']) ?>">
                                                     <i class="bi bi-receipt" aria-hidden="true"></i> <?= esc($donation['receipt_number']) ?>
                                                 </a>
                                             <?php else: ?>
@@ -597,7 +597,7 @@ $onboardingMilestoneMeta = [
                             <div>
                                 <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noFamilyMembers')) ?></p>
                                 <?php if ($canViewFamily): ?>
-                                    <a href="<?= base_url('families') ?>" class="btn btn-outline-primary btn-sm">
+                                    <a href="<?= esc(base_url('families'), 'attr') ?>" class="btn btn-outline-primary btn-sm">
                                         <i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc($familyActionLabel) ?>
                                     </a>
                                 <?php endif; ?>
@@ -610,7 +610,7 @@ $onboardingMilestoneMeta = [
                         <div>
                             <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noFamilyAssigned')) ?></p>
                             <?php if ($canViewFamily): ?>
-                                <a href="<?= base_url('families') ?>" class="btn btn-outline-primary btn-sm">
+                                <a href="<?= esc(base_url('families'), 'attr') ?>" class="btn btn-outline-primary btn-sm">
                                     <i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc($familyActionLabel) ?>
                                 </a>
                             <?php endif; ?>

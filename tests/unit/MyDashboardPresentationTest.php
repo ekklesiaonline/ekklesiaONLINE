@@ -97,7 +97,7 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
 
         $this->assertStringContainsString('href="' . esc(base_url('families'), 'attr') . '"', $html, 'The onboarding milestone should link to the family directory.');
         $this->assertMatchesRegularExpression(
-            '/<a href="' . preg_quote((string) base_url('families'), '/') . '" class="btn btn-outline-primary btn-sm">/',
+            '/<a href="' . preg_quote(esc(base_url('families'), 'attr'), '/') . '" class="btn btn-outline-primary btn-sm">/',
             $html,
             'The family empty state should expose the permitted family-directory action.'
         );
@@ -107,6 +107,18 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
         $this->injectAuthUser(['parishadmin'], ['profile.edit', 'family.view', 'family.manage']);
         $manageHtml = $this->renderDashboard();
         $this->assertStringContainsString(esc(lang('Dashboard.manageFamilies')), $manageHtml);
+    }
+
+    public function testDashboardInternalHrefAttributesAreEscaped(): void
+    {
+        $source = file_get_contents(ROOTPATH . 'MemberPortal/Views/MyDashboard/index.php');
+
+        $this->assertNotFalse($source);
+        $this->assertStringNotContainsString(
+            'href="<?= base_url(',
+            $source,
+            'Internal dashboard href attributes should use esc(..., \'attr\') even when the URL is server-generated.'
+        );
     }
 
     public function testOnboardingCardHidesWhenAllDerivedMilestonesAreComplete(): void
