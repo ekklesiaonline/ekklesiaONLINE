@@ -30,9 +30,15 @@ final class ProfileNavigationContextTest extends CIUnitTestCase
                 true,
                 'profile/complete',
             ],
-            'missing profile routes to completion' => [
+            'approved registration with missing profile does not route to completion' => [
                 null,
                 ['status' => 'approved'],
+                false,
+                'profile',
+            ],
+            'legacy account with missing profile routes to completion' => [
+                null,
+                null,
                 true,
                 'profile/complete',
             ],

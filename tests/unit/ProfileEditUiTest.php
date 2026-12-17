@@ -111,6 +111,52 @@ final class ProfileEditUiTest extends CIUnitTestCase
         $this->assertStringContainsString('background-color: transparent;', $html);
     }
 
+    public function testBaptismDateInputIsReadOnlyAndNotSubmitted(): void
+    {
+        $html = $this->renderEditView([
+            'baptismRecordStatus' => [
+                'is_recorded' => true,
+                'baptism_date' => '1992-06-14',
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression(
+            '/<input\b[^>]*id="baptism_date"[^>]*value="1992-06-14"[^>]*disabled/s',
+            $html
+        );
+        $this->assertDoesNotMatchRegularExpression('/<input\b[^>]*name="baptism_date"/s', $html);
+        $this->assertStringContainsString(esc(lang('Profile.baptismDateReadOnly')), $html);
+        $this->assertStringContainsString(esc(lang('Profile.baptismDateChangeContactAdmin')), $html);
+    }
+
+    public function testOldInputValuesAreEscapedOnceWithoutDoubleEscaping(): void
+    {
+        session()->setFlashdata('_ci_old_input', [
+            'get' => [],
+            'post' => [
+                'first_name' => 'O\'Brien "Test" <script>',
+                'spiritual_gifts' => 'Teaching & <Music>',
+            ],
+        ]);
+
+        try {
+            $html = $this->renderEditView();
+        } finally {
+            session()->remove('_ci_old_input');
+        }
+
+        $this->assertStringContainsString(
+            'value="' . esc('O\'Brien "Test" <script>') . '"',
+            $html
+        );
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringNotContainsString('&amp;#039;', $html);
+        $this->assertStringContainsString(
+            '>' . esc('Teaching & <Music>') . '</textarea>',
+            $html
+        );
+    }
+
     /**
      * @param array<string, mixed> $overrides
      */

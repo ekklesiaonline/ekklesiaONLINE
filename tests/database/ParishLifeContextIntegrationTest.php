@@ -53,6 +53,7 @@ final class ParishLifeContextIntegrationTest extends CIUnitTestCase
         $common = $controller->exposeCommonViewData();
 
         $this->assertTrue($context['can_access']);
+        $this->assertTrue($context['has_live_affiliation']);
         $this->assertSame($personId, $context['person_id']);
         $this->assertSame(701, $context['parish_id']);
         $this->assertTrue($context['is_ready']);
@@ -71,6 +72,7 @@ final class ParishLifeContextIntegrationTest extends CIUnitTestCase
         $context = $this->makeController()->exposeParishLifeContext();
 
         $this->assertTrue($context['can_access']);
+        $this->assertFalse($context['has_live_affiliation']);
         $this->assertSame($personId, $context['person_id']);
         $this->assertSame(702, $context['parish_id']);
         $this->assertTrue($context['is_ready']);

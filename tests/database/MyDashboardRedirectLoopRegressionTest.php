@@ -45,9 +45,12 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
 
         $this->withRoutes([
             ['GET', 'me', '\\MemberPortal\\Controllers\\MyDashboard::index'],
+            ['GET', 'me/statement', '\\MemberPortal\\Controllers\\MyDashboard::statement'],
+            ['GET', 'me/receipt/(:num)', '\\MemberPortal\\Controllers\\MyDashboard::receipt/$1'],
             ['GET', 'dashboard', '\\MemberPortal\\Controllers\\Dashboard::index'],
             ['GET', 'profile', '\\MemberPortal\\Controllers\\Profile::index'],
             ['GET', 'profile/complete', '\\MemberPortal\\Controllers\\ProfileOnboarding::complete'],
+            ['GET', 'profile/join-parish', '\\MemberPortal\\Controllers\\ProfileOnboarding::joinParish'],
         ]);
     }
 
@@ -57,7 +60,7 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
         parent::tearDown();
     }
 
-    public function testApprovedMemberWithEndedSoleAffiliationLeavesMeForProfileInsteadOfLooping(): void
+    public function testApprovedMemberWithEndedSoleAffiliationRendersTerminalNoParishEmptyStateOnMe(): void
     {
         $parishId = $this->insertParish('Closed Parish');
         $userId = $this->insertUser('ended.member');
@@ -67,23 +70,26 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
         $this->insertRegistrationRequest($userId, 'approved');
         $this->injectAuthUser($userId, ['member']);
 
-        $me = $this->get('me');
-        $me->assertRedirectTo('/profile');
-
-        $profile = $this->get('profile');
-        $profile->assertOK();
-
-        $complete = $this->get('profile/complete');
-        $complete->assertRedirectTo('/dashboard');
-
         $dashboard = $this->get('dashboard');
         $dashboard->assertRedirectTo('/me');
 
-        $meAgain = $this->get('me');
-        $meAgain->assertRedirectTo('/profile');
+        $me = $this->get('me');
+        $me->assertOK();
+        $me->assertSee(lang('Dashboard.meNoParishBody'));
+        $me->assertSee('profile/join-parish');
+
+        $joinParish = $this->get('profile/join-parish');
+        $joinParish->assertOK();
+
+        $profile = $this->get('profile');
+        $profile->assertOK();
+        $profile->assertSee('profile/join-parish');
+
+        $complete = $this->get('profile/complete');
+        $complete->assertRedirectTo('/dashboard');
     }
 
-    public function testApprovedMemberWithConflictingIdentityLinksLeavesMeForProfile(): void
+    public function testApprovedMemberWithConflictingIdentityLinksRendersTerminalIdentityStateWithoutJoinCta(): void
     {
         $parishId = $this->insertParish('Conflict Parish');
         $userId = $this->insertUser('conflicted.member');
@@ -97,7 +103,65 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
 
         $response = $this->get('me');
 
-        $response->assertRedirectTo('/profile');
+        $response->assertOK();
+        $response->assertSee(lang('Dashboard.meIdentityUnavailableBody'));
+        $response->assertDontSee('profile/join-parish');
+        $response->assertDontSee('profile/complete');
+    }
+
+    public function testApprovedMemberWithMissingProfileRendersIntegrityEmptyStateAndNeverLoopsToComplete(): void
+    {
+        $userId = $this->insertUser('missing.profile.member');
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['member']);
+
+        $dashboard = $this->get('dashboard');
+        $dashboard->assertRedirectTo('/me');
+
+        $me = $this->get('me');
+        $me->assertOK();
+        $me->assertSee(lang('Dashboard.meMissingProfileBody'));
+        $me->assertDontSee('profile/complete');
+        $me->assertDontSee('profile/join-parish');
+
+        $profile = $this->get('profile');
+        $profile->assertRedirectTo('/me');
+
+        $statement = $this->get('me/statement');
+        $statement->assertRedirectTo('/me');
+        $this->assertSame(0, $this->db->table('audit_log')->where('action', 'donation.statement_pdf')->countAllResults());
+    }
+
+    public function testIdentityUnavailableWinsWhenBothPersonAndParishAreInvalid(): void
+    {
+        $parishId = $this->insertParish('Both Invalid Parish');
+        $userId = $this->insertUser('both.invalid.member');
+        $bridgePersonId = $this->insertPerson('Bridge', 'Invalid');
+        $profilePersonId = $this->insertPerson('Profile', 'Invalid');
+        $this->insertProfile($userId, $profilePersonId, $parishId);
+        $this->insertUserPerson($userId, $bridgePersonId);
+        $this->insertAffiliation($bridgePersonId, $parishId, $userId, date('Y-m-d', strtotime('-1 day')));
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['member']);
+
+        $me = $this->get('me');
+        $me->assertOK();
+        $me->assertSee(lang('Dashboard.meIdentityUnavailableBody'));
+        $me->assertDontSee('profile/join-parish');
+    }
+
+    public function testApprovedClergyWithoutParishSeesDiocesanMessageWithoutJoinCta(): void
+    {
+        $userId = $this->insertUser('unassigned.clergy');
+        $personId = $this->insertPerson('Clergy', 'Member');
+        $this->insertProfile($userId, $personId, 0);
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['clergy']);
+
+        $me = $this->get('me');
+        $me->assertOK();
+        $me->assertSee(lang('Profile.clergyJoinParishManagedByDiocese'));
+        $me->assertDontSee('profile/join-parish');
     }
 
     public function testPendingProfileMemberStillUsesCompletionFlow(): void

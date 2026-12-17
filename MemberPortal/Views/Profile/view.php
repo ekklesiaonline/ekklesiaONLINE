@@ -99,7 +99,6 @@ $defaultCompletionChecklist = [
     'phone' => false,
     'address' => false,
     'birth_date' => false,
-    'baptism_date' => false,
     'spiritual_gifts' => false,
     'profile_picture' => false,
 ];
@@ -112,12 +111,19 @@ $canEditProfile = !empty($can_edit_profile);
 $canViewParishLife = !empty($can_access_my_dashboard) && !empty($show_parish_life_nav);
 $profileEditReturnUrl = base_url('profile/edit') . '?return_to=' . rawurlencode('/profile');
 $sacramentalRecordsUrl = base_url('me') . '#sacraments';
+$hasHomeParish = isset($hasHomeParish) ? (bool) $hasHomeParish : !empty($profile['parish_id']);
+$baptismRecordStatus = is_array($baptismRecordStatus ?? null) ? $baptismRecordStatus : [];
+$hasCanonicalBaptismRecord = !empty($baptismRecordStatus['is_recorded']);
+$baptismIndicatorBadgeColor = $hasCanonicalBaptismRecord ? 'success' : 'secondary';
+$baptismDisplayDate = trim((string) ($baptismRecordStatus['baptism_date'] ?? ''));
+if ($baptismDisplayDate === '' || $baptismDisplayDate === '0000-00-00') {
+    $baptismDisplayDate = trim((string) ($profile['baptism_date'] ?? ''));
+}
 $completionChecklistMeta = [
     'name' => ['label' => lang('Profile.checklistName'), 'icon' => 'bi-person', 'section' => 'profile-edit-personal'],
     'phone' => ['label' => lang('Profile.checklistPhone'), 'icon' => 'bi-telephone', 'section' => 'profile-edit-contact'],
     'address' => ['label' => lang('Profile.checklistAddress'), 'icon' => 'bi-geo-alt', 'section' => 'profile-edit-contact'],
     'birth_date' => ['label' => lang('Profile.checklistBirthDate'), 'icon' => 'bi-calendar-event', 'section' => 'profile-edit-personal'],
-    'baptism_date' => ['label' => lang('Profile.checklistBaptismDate'), 'icon' => 'bi-droplet', 'section' => 'profile-edit-personal'],
     'spiritual_gifts' => ['label' => lang('Profile.checklistSpiritualGifts'), 'icon' => 'bi-gift', 'section' => 'profile-edit-spiritual'],
     'profile_picture' => ['label' => lang('Profile.checklistProfilePicture'), 'icon' => 'bi-camera', 'section' => 'profile-edit-picture'],
 ];
@@ -163,7 +169,7 @@ $completionChecklistMeta = [
     <!-- Action Bar -->
     <div class="d-flex justify-content-start align-items-center mb-3 flex-wrap gap-2">
         <div class="d-flex gap-2">
-            <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
+            <?php if (!$hasHomeParish && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                     <button type="button" class="btn btn-outline-warning" disabled>
                         <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishPendingApproval')) ?>
@@ -261,6 +267,22 @@ $completionChecklistMeta = [
                                     </div>
                                 </div>
                             <?php endif; ?>
+                            <div class="profile-parish-record-indicator border-top pt-3 mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="bi bi-droplet text-muted" aria-hidden="true"></i>
+                                    <div>
+                                        <div class="small fw-semibold"><?= esc(lang('Profile.parishSacramentalRecordLabel')) ?></div>
+                                        <span class="badge border border-<?= $baptismIndicatorBadgeColor ?> text-<?= $baptismIndicatorBadgeColor ?> fw-normal">
+                                            <?= esc(lang($hasCanonicalBaptismRecord ? 'Profile.baptismRecordedByParish' : 'Profile.baptismNotRecordedYet')) ?>
+                                        </span>
+                                    </div>
+                                </div>
+                                <?php if ($canViewParishLife): ?>
+                                    <a href="<?= esc($sacramentalRecordsUrl, 'attr') ?>" class="btn btn-outline-secondary btn-sm">
+                                        <i class="bi bi-journal-bookmark" aria-hidden="true"></i> <?= esc(lang('Profile.viewSacramentalRecords')) ?>
+                                    </a>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -285,7 +307,7 @@ $completionChecklistMeta = [
                                 <a href="<?= esc(base_url('session/devices'), 'attr') ?>" class="btn btn-outline-secondary btn-sm text-start">
                                     <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= esc(lang('Auth.manageTrustedDevices')) ?>
                                 </a>
-                                <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy && ($registrationStatus ?? '') !== 'pending_review'): ?>
+                                <?php if (!$hasHomeParish && !$isElevatedAdmin && !$isClergy && ($registrationStatus ?? '') !== 'pending_review'): ?>
                                     <a href="<?= esc(base_url('profile/join-parish'), 'attr') ?>" class="btn btn-outline-success btn-sm text-start">
                                         <i class="bi bi-building-add" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishTitle')) ?>
                                     </a>
@@ -466,8 +488,10 @@ $completionChecklistMeta = [
                         <li class="list-group-item px-0">
                             <div class="text-muted small"><?= esc(lang('Profile.baptismDate')) ?></div>
                             <div>
-                                <?php if (!empty($profile['baptism_date']) && $profile['baptism_date'] !== '0000-00-00'): ?>
-                                    <?= esc($formatLocalizedDate((string) ($profile['baptism_date'] ?? ''), 'MMMM d, y', $locale)) ?>
+                                <?php if ($baptismDisplayDate !== '' && $baptismDisplayDate !== '0000-00-00'): ?>
+                                    <?= esc($formatLocalizedDate($baptismDisplayDate, 'MMMM d, y', $locale)) ?>
+                                <?php elseif ($hasCanonicalBaptismRecord): ?>
+                                    <?= esc(lang('Profile.baptismRecordedByParish')) ?>
                                 <?php else: ?>
                                     <span class="text-muted">-</span>
                                 <?php endif; ?>

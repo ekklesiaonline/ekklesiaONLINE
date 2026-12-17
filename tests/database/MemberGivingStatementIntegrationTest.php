@@ -40,7 +40,7 @@ final class MemberGivingStatementIntegrationTest extends CIUnitTestCase
         SystemSettingsTestHelper::createSystemSettingsTableAndSeed($this->db);
         SystemSettingsTestHelper::createAuditLogTable($this->db);
 
-        foreach (['parish', 'users', 'profile', 'person', 'parish_affiliation', 'user_person', 'audit_log'] as $table) {
+        foreach (['parish', 'users', 'profile', 'person', 'parish_affiliation', 'user_person', 'user_registration_request', 'audit_log'] as $table) {
             CanonicalTestSchema::reset($this->db, $table);
         }
 
@@ -170,6 +170,76 @@ final class MemberGivingStatementIntegrationTest extends CIUnitTestCase
         $response = $this->makeController('GET')->receipt($donId);
 
         $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertStringEndsWith('/me', $response->getHeaderLine('Location'));
+    }
+
+    public function testStatementWithoutUsableParishScopeRedirectsToMeWithoutPdfOrAudit(): void
+    {
+        $this->db->table('profile')->where('user_id', $this->memberUserId)->update(['parish_id' => 0]);
+
+        $response = $this->makeController('GET')->statement();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertStringEndsWith('/me', $response->getHeaderLine('Location'));
+        $this->assertSame(0, $this->db->table('audit_log')->where('action', 'donation.statement_pdf')->countAllResults());
+    }
+
+    public function testStatementWithApprovedMissingProfileRedirectsToMeNotComplete(): void
+    {
+        $this->db->table('profile')->where('user_id', $this->memberUserId)->delete();
+        $reqTable = $this->db->tableExists('user_registration_requests')
+            ? 'user_registration_requests'
+            : 'user_registration_request';
+        $fields = array_flip(array_map('strtolower', $this->db->getFieldNames($reqTable)));
+        $this->db->table($reqTable)->insert(array_intersect_key([
+            'user_id'             => $this->memberUserId,
+            'province_id'         => 1,
+            'diocese_id'          => 1,
+            'parish_id'           => 301,
+            'requested_parish_id' => 301,
+            'status'              => 'approved',
+            'requested_role'      => 'member',
+            'created_at'          => date('Y-m-d H:i:s'),
+            'updated_at'          => date('Y-m-d H:i:s'),
+        ], $fields));
+
+        $response = $this->makeController('GET')->statement();
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertStringEndsWith('/me', $response->getHeaderLine('Location'));
+        $this->assertStringNotContainsString('/profile/complete', $response->getHeaderLine('Location'));
+    }
+
+    public function testReceiptRemainsAccessibleWithoutCurrentParishOrProfile(): void
+    {
+        $fundId = $this->insertFund(301, 'General Fund');
+        $donId  = $this->insertDonation(301, $fundId, $this->memberUserId, '425.00', date('Y-04-12'));
+        $this->insertReceipt($donId, 301, 'REC-HIST-0009', $this->memberUserId);
+
+        // Simulate approved user with missing profile and no current parish scope.
+        $this->db->table('profile')->where('user_id', $this->memberUserId)->delete();
+        $reqTable = $this->db->tableExists('user_registration_requests')
+            ? 'user_registration_requests'
+            : 'user_registration_request';
+        $fields = array_flip(array_map('strtolower', $this->db->getFieldNames($reqTable)));
+        $this->db->table($reqTable)->insert(array_intersect_key([
+            'user_id'             => $this->memberUserId,
+            'province_id'         => 1,
+            'diocese_id'          => 1,
+            'parish_id'           => 301,
+            'requested_parish_id' => 301,
+            'status'              => 'approved',
+            'requested_role'      => 'member',
+            'created_at'          => date('Y-m-d H:i:s'),
+            'updated_at'          => date('Y-m-d H:i:s'),
+        ], $fields));
+
+        $output = $this->makeController('GET')->receipt($donId);
+
+        $this->assertIsString($output);
+        $this->assertStringContainsString('REC-HIST-0009', $output);
+        $this->assertStringContainsString('425.00', $output);
+        $this->assertStringContainsString('member.' . $this->memberUserId, $output);
     }
 
     public function testUnauthenticatedAccessRedirectsToLogin(): void

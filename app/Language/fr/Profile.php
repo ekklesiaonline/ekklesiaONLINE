@@ -89,6 +89,11 @@ return [
     'emailChangeContactAdmin' => 'Pour changer votre courriel, contactez un administrateur',
     'membershipStatusReadOnly' => 'Statut d\'adhesion (lecture seule)',
     'membershipStatusChangeContactAdmin' => 'Pour changer votre statut d\'adhesion, contactez un administrateur',
+    'baptismDateReadOnly' => 'Date de baptême (lecture seule)',
+    'baptismDateChangeContactAdmin' => 'Gérée par votre paroisse dans les registres sacramentels. Contactez le bureau paroissial pour toute mise à jour.',
+    'parishSacramentalRecordLabel' => 'Registre sacramental paroissial',
+    'baptismRecordedByParish' => 'Baptême enregistré par la paroisse',
+    'baptismNotRecordedYet' => 'Aucun registre de baptême saisi pour le moment',
     'spiritualInformation' => 'Informations spirituelles',
     'spiritualGiftsHint'  => 'ex. : Enseignement, Leadership, Louange, Service, etc.',
     'saveChanges'         => 'Enregistrer les modifications',
@@ -182,5 +187,6 @@ return [
     'canonicalIdentityEditHint' => 'La mise à jour de ces champs d’identité met également à jour votre fiche de personne canonique.',
     'identityResolutionUnavailable' => 'Nous n’avons pas pu vérifier en toute sécurité votre identité canonique de membre. Veuillez contacter le bureau de votre paroisse.',
     'parishLifeUnavailable' => 'Votre participation paroissiale n’est pas disponible actuellement. Consultez votre profil ou contactez le bureau de votre paroisse pour obtenir de l’aide.',
+    'missingProfileIntegrityNotice' => 'Votre inscription a été approuvée, mais les informations de votre profil ne sont pas disponibles. Veuillez contacter le bureau de votre paroisse.',
     'clergyJoinParishManagedByDiocese' => 'Les affectations paroissiales du clergé sont gérées par le bureau diocésain une fois la nomination approuvée.',
 ];

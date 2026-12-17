@@ -28,11 +28,16 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile')->with('error', lang('Auth.notEnoughPrivilege'));
         }
 
-        // Same hold /dashboard applies: a pending_review member stays on the
-        // approval page even when an earlier profile already has parish data.
+        // Same hold /dashboard applies: a pending_profile member completes
+        // onboarding first; a pending_review member stays on the approval page
+        // even when an earlier profile already has parish data.
         $registrationRequest = $this->getCurrentRegistrationRequest();
+        $registrationStatus = $this->getRegistrationStatus($registrationRequest);
+        if ($registrationStatus === 'pending_profile') {
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+        }
         if ($registrationRequest
-            && $this->getRegistrationStatus($registrationRequest) === 'pending_review'
+            && $registrationStatus === 'pending_review'
             && !$this->canBypassPendingReviewGate($user)) {
             return view('MemberPortal\Views\Auth/pending_approval', [
                 'title' => 'Awaiting Approval',
@@ -43,14 +48,21 @@ class MyDashboard extends BaseController
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            if ($registrationRequest === null) {
+                return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            }
+
+            return $this->renderEmptyState('missing_profile', $user);
         }
 
-        $personId = (new CanonicalIdentityResolver())->repairPortalPersonLinks((int) $profile['id'], (int) $user->id);
-        $parishId = (int) ($this->getHomeparishId() ?? 0);
+        $personId = (new CanonicalIdentityResolver())->personIdForUser((int) $user->id, $profile);
+        if ($personId <= 0) {
+            return $this->renderEmptyState('identity_unavailable', $user);
+        }
 
-        if ($personId <= 0 || $parishId <= 0) {
-            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
+        $parishId = (int) ($this->getHomeparishId() ?? 0);
+        if ($parishId <= 0) {
+            return $this->renderEmptyState('no_parish', $user);
         }
 
         $service = new MemberDashboardDataService();
@@ -61,13 +73,15 @@ class MyDashboard extends BaseController
         return view('MemberPortal\Views\MyDashboard\index', $viewData);
     }
 
-    private function redirectForUnavailableParishLifeContext(?array $registrationRequest): RedirectResponse
+    private function renderEmptyState(string $kind, $user): string
     {
-        if ($this->getRegistrationStatus($registrationRequest) === 'pending_profile') {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
-        }
-
-        return redirect()->to('/profile')->with('error', lang('Profile.parishLifeUnavailable'));
+        return view('MemberPortal\Views\MyDashboard\empty_state', array_merge(
+            $this->getCommonViewData(lang('App.navMyParishLife')),
+            [
+                'empty_state_kind'      => $kind,
+                'is_clergy_empty_state' => $user !== null && $user->inGroup('clergy'),
+            ]
+        ));
     }
 
     /**
@@ -85,11 +99,16 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile')->with('error', lang('Auth.notEnoughPrivilege'));
         }
 
-        // Same hold /dashboard applies: a pending_review member stays on the
-        // approval page even when an earlier profile already has parish data.
+        // Same hold /dashboard applies: a pending_profile member completes
+        // onboarding first; a pending_review member stays on the approval page
+        // even when an earlier profile already has parish data.
         $registrationRequest = $this->getCurrentRegistrationRequest();
+        $registrationStatus = $this->getRegistrationStatus($registrationRequest);
+        if ($registrationStatus === 'pending_profile') {
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+        }
         if ($registrationRequest
-            && $this->getRegistrationStatus($registrationRequest) === 'pending_review'
+            && $registrationStatus === 'pending_review'
             && !$this->canBypassPendingReviewGate($user)) {
             return view('MemberPortal\Views\Auth/pending_approval', [
                 'title' => 'Awaiting Approval',
@@ -98,12 +117,16 @@ class MyDashboard extends BaseController
 
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            if ($registrationRequest === null) {
+                return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            }
+
+            return redirect()->to('/me')->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $parishId = (int) ($this->getHomeparishId() ?? 0);
         if ($parishId <= 0) {
-            return $this->redirectForUnavailableParishLifeContext($registrationRequest);
+            return redirect()->to('/me')->with('error', lang('Profile.parishLifeUnavailable'));
         }
 
         $requestedYear = (int) ($this->request->getGet('year') ?? date('Y'));
@@ -181,11 +204,16 @@ class MyDashboard extends BaseController
             return redirect()->to('/profile')->with('error', lang('Auth.notEnoughPrivilege'));
         }
 
-        // Same hold /dashboard applies: a pending_review member stays on the
-        // approval page even when an earlier profile already has parish data.
+        // Same hold /dashboard applies: a pending_profile member completes
+        // onboarding first; a pending_review member stays on the approval page
+        // even when an earlier profile already has parish data.
         $registrationRequest = $this->getCurrentRegistrationRequest();
+        $registrationStatus = $this->getRegistrationStatus($registrationRequest);
+        if ($registrationStatus === 'pending_profile') {
+            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+        }
         if ($registrationRequest
-            && $this->getRegistrationStatus($registrationRequest) === 'pending_review'
+            && $registrationStatus === 'pending_review'
             && !$this->canBypassPendingReviewGate($user)) {
             return view('MemberPortal\Views\Auth/pending_approval', [
                 'title' => 'Awaiting Approval',
@@ -198,11 +226,7 @@ class MyDashboard extends BaseController
         }
 
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
-        if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
-        }
-
-        $parishId = (int) ($this->getHomeparishId() ?? 0);
+        $profileData = is_array($profile) ? $profile : [];
 
         $donationModel = model('DonationModel');
         $donation = $donationModel->db->table('donation d')
@@ -221,17 +245,20 @@ class MyDashboard extends BaseController
             return redirect()->to('/me')->with('error', lang('Treasurer.donationNotFound'));
         }
 
-        $receipt = model('DonationReceiptModel')->getForDonation($donationId);
+        $donationParishId = (int) ($donation['parish_id'] ?? 0);
+        $receiptModel = model('DonationReceiptModel');
+        $receipt = $donationParishId > 0
+            ? $receiptModel->forParish($donationParishId)->getForDonation($donationId)
+            : $receiptModel->withoutTenantScope()->getForDonation($donationId);
         if (empty($receipt)) {
             return redirect()->to('/me')->with('error', lang('Dashboard.noReceiptIssued'));
         }
 
-        $donor = trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
+        $donor = trim((string) (($profileData['first_name'] ?? '') . ' ' . ($profileData['last_name'] ?? '')));
         if ($donor === '') {
             $donor = (string) ($user->username ?? (lang('Finance.memberPrefix') . (int) $user->id));
         }
 
-        $donationParishId = (int) ($donation['parish_id'] ?? $parishId);
         $parish = model('ParishModel')->find($donationParishId);
 
         $this->audit()->log('donation.view_receipt', [
@@ -400,7 +427,11 @@ class MyDashboard extends BaseController
             if ($this->request->isAJAX()) {
                 return $this->contractResponse(false, 400, 'PROFILE_INCOMPLETE', lang('Profile.pendingProfileRedirectNotice'));
             }
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            if ($this->getRegistrationStatus($registrationRequest) === 'pending_profile' || $registrationRequest === null) {
+                return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            }
+
+            return redirect()->to('/me')->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $parishId = (int) ($this->getHomeparishId() ?? 0);

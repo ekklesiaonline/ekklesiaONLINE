@@ -26,23 +26,23 @@
                         <div class="row g-3">
                             <div class="col-md-4">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="first_name" name="first_name" placeholder="<?= lang('Profile.firstName') ?>"
-                                        value="<?= old('first_name') ?? esc($profile['first_name'] ?? '') ?>" maxlength="255">
-                                    <label for="first_name"><?= lang('Profile.firstName') ?></label>
+                                    <input type="text" class="form-control" id="first_name" name="first_name" placeholder="<?= esc(lang('Profile.firstName'), 'attr') ?>"
+                                        value="<?= old('first_name') ?? esc($profile['first_name'] ?? '', 'attr') ?>" maxlength="255">
+                                    <label for="first_name"><?= esc(lang('Profile.firstName')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="middle_name" name="middle_name" placeholder="<?= lang('Profile.middleName') ?>"
-                                        value="<?= old('middle_name') ?? esc($profile['middle_name'] ?? '') ?>" maxlength="255">
-                                    <label for="middle_name"><?= lang('Profile.middleName') ?></label>
+                                    <input type="text" class="form-control" id="middle_name" name="middle_name" placeholder="<?= esc(lang('Profile.middleName'), 'attr') ?>"
+                                        value="<?= old('middle_name') ?? esc($profile['middle_name'] ?? '', 'attr') ?>" maxlength="255">
+                                    <label for="middle_name"><?= esc(lang('Profile.middleName')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="last_name" name="last_name" placeholder="<?= lang('Profile.lastName') ?>"
-                                        value="<?= old('last_name') ?? esc($profile['last_name'] ?? '') ?>" maxlength="255">
-                                    <label for="last_name"><?= lang('Profile.lastName') ?></label>
+                                    <input type="text" class="form-control" id="last_name" name="last_name" placeholder="<?= esc(lang('Profile.lastName'), 'attr') ?>"
+                                        value="<?= old('last_name') ?? esc($profile['last_name'] ?? '', 'attr') ?>" maxlength="255">
+                                    <label for="last_name"><?= esc(lang('Profile.lastName')) ?></label>
                                 </div>
                             </div>
 
@@ -62,19 +62,27 @@
                                 <small class="text-muted"><?= lang('Profile.membershipStatusChangeContactAdmin') ?></small>
                             </div>
 
+                            <?php
+                            $rawBirthDate = trim((string) ($profile['birth_date'] ?? ''));
+                            $defaultBirthDate = ($rawBirthDate !== '' && $rawBirthDate !== '0000-00-00') ? $rawBirthDate : '';
+                            $rawBaptismDate = trim((string) (($baptismRecordStatus['baptism_date'] ?? '') !== '' ? $baptismRecordStatus['baptism_date'] : ($profile['baptism_date'] ?? '')));
+                            $editBaptismDate = ($rawBaptismDate !== '' && $rawBaptismDate !== '0000-00-00') ? $rawBaptismDate : '';
+                            ?>
                             <div class="col-md-6">
                                 <div class="form-floating">
                                     <input type="date" class="form-control" id="birth_date" name="birth_date"
-                                        value="<?= old('birth_date') ?? ($profile['birth_date'] && $profile['birth_date'] !== '0000-00-00' ? $profile['birth_date'] : '') ?>">
-                                    <label for="birth_date"><?= lang('Profile.birthDate') ?></label>
+                                        value="<?= old('birth_date') ?? esc($defaultBirthDate, 'attr') ?>">
+                                    <label for="birth_date"><?= esc(lang('Profile.birthDate')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-floating">
-                                    <input type="date" class="form-control" id="baptism_date" name="baptism_date"
-                                        value="<?= old('baptism_date') ?? ($profile['baptism_date'] && $profile['baptism_date'] !== '0000-00-00' ? $profile['baptism_date'] : '') ?>">
-                                    <label for="baptism_date"><?= lang('Profile.baptismDate') ?></label>
+                                    <input type="date" class="form-control" id="baptism_date"
+                                        placeholder="<?= esc(lang('Profile.baptismDateReadOnly'), 'attr') ?>"
+                                        value="<?= esc($editBaptismDate, 'attr') ?>" disabled>
+                                    <label for="baptism_date"><?= esc(lang('Profile.baptismDateReadOnly')) ?></label>
                                 </div>
+                                <small class="text-muted"><?= esc(lang('Profile.baptismDateChangeContactAdmin')) ?></small>
                             </div>
                         </div>
                     </div>
@@ -137,8 +145,8 @@
 
         [$storedCallingCode, $storedLocalPhone] = \App\Libraries\PhoneHelper::fromE164($profile['phone'] ?? '');
         $selectedCallingCode = old('phone_country_code', $profile['phone_country_code'] ?? $storedCallingCode ?? '+1');
-        $localPhoneValue = old('phone', $storedLocalPhone ?? '');
-        $selectedCountry = old('country', $profile['country'] ?? '');
+        $localPhoneValue = old('phone') ?? esc($storedLocalPhone ?? '', 'attr');
+        $selectedCountry = (string) old('country', $profile['country'] ?? '');
         ?>
 
         <div class="row g-3" id="profile-edit-contact">
@@ -157,9 +165,9 @@
                             </select>
                         </div>
                         <div class="form-floating">
-                            <input type="tel" class="form-control" id="phone" name="phone" placeholder="<?= lang('Profile.phoneNumber') ?>"
-                                value="<?= esc($localPhoneValue) ?>">
-                            <label for="phone"><?= lang('Profile.phoneNumber') ?></label>
+                            <input type="tel" class="form-control" id="phone" name="phone" placeholder="<?= esc(lang('Profile.phoneNumber'), 'attr') ?>"
+                                value="<?= $localPhoneValue ?>">
+                            <label for="phone"><?= esc(lang('Profile.phoneNumber')) ?></label>
                         </div>
                     </div>
                 </div>
@@ -183,37 +191,37 @@
                             </div>
                             <div class="col-12">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="address" name="address" placeholder="<?= lang('Profile.address') ?>"
-                                        value="<?= old('address') ?? esc($profile['address'] ?? '') ?>">
-                                    <label for="address"><?= lang('Profile.address') ?></label>
+                                    <input type="text" class="form-control" id="address" name="address" placeholder="<?= esc(lang('Profile.address'), 'attr') ?>"
+                                        value="<?= old('address') ?? esc($profile['address'] ?? '', 'attr') ?>">
+                                    <label for="address"><?= esc(lang('Profile.address')) ?></label>
                                 </div>
                             </div>
                             <div class="col-12">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="address_line_2" name="address_line_2" placeholder="<?= lang('Profile.addressLine2') ?>"
-                                        value="<?= old('address_line_2') ?? esc($profile['address_line_2'] ?? '') ?>">
-                                    <label for="address_line_2"><?= lang('Profile.addressLine2') ?></label>
+                                    <input type="text" class="form-control" id="address_line_2" name="address_line_2" placeholder="<?= esc(lang('Profile.addressLine2'), 'attr') ?>"
+                                        value="<?= old('address_line_2') ?? esc($profile['address_line_2'] ?? '', 'attr') ?>">
+                                    <label for="address_line_2"><?= esc(lang('Profile.addressLine2')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="city" name="city" placeholder="<?= lang('Profile.city') ?>"
-                                        value="<?= old('city') ?? esc($profile['city'] ?? '') ?>" maxlength="255">
-                                    <label for="city"><?= lang('Profile.city') ?></label>
+                                    <input type="text" class="form-control" id="city" name="city" placeholder="<?= esc(lang('Profile.city'), 'attr') ?>"
+                                        value="<?= old('city') ?? esc($profile['city'] ?? '', 'attr') ?>" maxlength="255">
+                                    <label for="city"><?= esc(lang('Profile.city')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="state" name="state" placeholder="<?= lang('Profile.state') ?>"
-                                        value="<?= old('state') ?? esc($profile['state'] ?? '') ?>" maxlength="50">
-                                    <label for="state"><?= lang('Profile.state') ?></label>
+                                    <input type="text" class="form-control" id="state" name="state" placeholder="<?= esc(lang('Profile.state'), 'attr') ?>"
+                                        value="<?= old('state') ?? esc($profile['state'] ?? '', 'attr') ?>" maxlength="50">
+                                    <label for="state"><?= esc(lang('Profile.state')) ?></label>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-floating">
-                                    <input type="text" class="form-control" id="zip" name="zip" placeholder="<?= lang('Profile.zip') ?>"
-                                        value="<?= old('zip') ?? esc($profile['zip'] ?? '') ?>" maxlength="20">
-                                    <label for="zip"><?= lang('Profile.zip') ?></label>
+                                    <input type="text" class="form-control" id="zip" name="zip" placeholder="<?= esc(lang('Profile.zip'), 'attr') ?>"
+                                        value="<?= old('zip') ?? esc($profile['zip'] ?? '', 'attr') ?>" maxlength="20">
+                                    <label for="zip"><?= esc(lang('Profile.zip')) ?></label>
                                 </div>
                             </div>
                         </div>
@@ -230,7 +238,7 @@
             <div class="card-body">
                 <div class="row mb-3">
                     <div class="col-12">
-                        <label for="spiritual_gifts" class="form-label"><?= lang('Profile.spiritualGifts') ?></label>
+                        <label for="spiritual_gifts" class="form-label"><?= esc(lang('Profile.spiritualGifts')) ?></label>
                         <textarea class="form-control" id="spiritual_gifts" name="spiritual_gifts" rows="4"><?= old('spiritual_gifts') ?? esc($profile['spiritual_gifts'] ?? '') ?></textarea>
                         <small class="text-muted"><?= lang('Profile.spiritualGiftsHint') ?></small>
                     </div>
@@ -271,7 +279,9 @@
                         <span><?= esc($primaryLabel) ?></span>
                     </div>
                     <small class="text-muted"><?= lang('Profile.primaryParishReadOnly') ?></small>
-                    <?php if (empty($profile['parish_id']) && !$isElevatedAdmin): ?>
+                    <?php
+                    $hasHomeParish = isset($hasHomeParish) ? (bool) $hasHomeParish : !empty($profile['parish_id']);
+                    if (!$hasHomeParish && !$isElevatedAdmin && !($isClergy ?? false)): ?>
                         <div class="mt-2">
                             <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                                 <button type="button" class="btn btn-outline-warning btn-sm" disabled>
