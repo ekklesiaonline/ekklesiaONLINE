@@ -25,8 +25,7 @@ class LiturgicalCalendar extends BaseController
 
         $entries = $this->getScopedEntries();
 
-        return view('Diocese\Views\LiturgicalCalendar/index', [
-            'page_title' => lang('Diocesan.liturgicalTitle'),
+        return view('Diocese\Views\LiturgicalCalendar/index', array_merge($this->getCommonViewData(lang('Diocesan.liturgicalTitle')), [
             'entries' => $entries,
             'seasons' => $this->getSeasonOptions(),
             'observance_types' => $this->getObservanceTypeOptions(),
@@ -35,7 +34,7 @@ class LiturgicalCalendar extends BaseController
             'is_province_admin' => $this->isProvinceAdmin(),
             'can_manage_liturgical_source' => $this->canManageLiturgicalSource(),
             'liturgical_write_base' => $this->liturgicalWriteBasePath(),
-        ]);
+        ]));
     }
 
     public function store()
@@ -124,14 +123,13 @@ class LiturgicalCalendar extends BaseController
             return redirect()->to(base_url($this->liturgicalWriteBasePath()))->with('error', lang('Diocesan.liturgicalEntryNotEditable'));
         }
 
-        return view('Diocese\Views\LiturgicalCalendar/edit', [
-            'page_title' => lang('Diocesan.liturgicalEditEntryTitle'),
+        return view('Diocese\Views\LiturgicalCalendar/edit', array_merge($this->getCommonViewData(lang('Diocesan.liturgicalEditEntryTitle')), [
             'entry' => $entry,
             'seasons' => $this->getSeasonOptions(),
             'observance_types' => $this->getObservanceTypeOptions(),
             'liturgical_colors' => $this->getColorOptions(),
             'liturgical_write_base' => $this->liturgicalWriteBasePath(),
-        ]);
+        ]));
     }
 
     public function update($id)

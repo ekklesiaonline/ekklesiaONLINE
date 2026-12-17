@@ -66,4 +66,17 @@ final class EmailFailureClassifierTest extends CIUnitTestCase
         $this->assertSame('SMTP_TLS_FAILED', EmailFailureClassifier::classify('TLS handshake failed'));
         $this->assertSame('SMTP_SEND_FAILED', EmailFailureClassifier::classify('unknown failure'));
     }
+
+    public function testGmailDailySendingLimitDoesNotMisclassifyAsTlsFailure(): void
+    {
+        $transcript = <<<'TEXT'
+starttls: 220 2.0.0 Ready to start TLS
+hello: 250-smtp.gmail.com at your service
+data: 550-5.4.5 Daily user sending limit exceeded. For more information on Gmail
+550 5.4.5 sending limits go to https://support.google.com/a/answer/166852
+The following SMTP error was encountered:
+TEXT;
+
+        $this->assertSame('SMTP_RATE_LIMITED', EmailFailureClassifier::classify($transcript));
+    }
 }

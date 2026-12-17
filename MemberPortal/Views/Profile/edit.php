@@ -87,26 +87,37 @@
                         <h5 class="mb-0"><?= lang('Profile.profilePicture') ?></h5>
                     </div>
                     <div class="card-body text-center">
-                        <?php if (!empty($profile['profile_picture'])): ?>
-                            <img src="<?= base_url('media/profile-picture/' . (int) ($user->id ?? 0)) ?>"
-                                alt="<?= lang('Profile.profilePicture') ?>"
-                                class="img-fluid mb-3 profile-avatar"
+                        <?php
+                        $hasProfilePicture = isset($hasProfilePicture)
+                            ? (bool) $hasProfilePicture
+                            : (trim((string) ($profile['profile_picture'] ?? '')) !== '');
+                        $currentPictureUrl = $hasProfilePicture
+                            ? base_url('media/profile-picture/' . (int) ($user->id ?? 0))
+                            : '';
+                        ?>
+                        <div class="mb-3" id="profilePictureDisplay">
+                            <img <?php if ($hasProfilePicture): ?>src="<?= esc($currentPictureUrl, 'attr') ?>" <?php endif; ?>alt="<?= esc(lang('Profile.profilePicture'), 'attr') ?>"
+                                class="img-fluid mx-auto d-block profile-avatar<?= $hasProfilePicture ? '' : ' d-none' ?>"
                                 id="currentPicture"
-                                data-img-fallback="next">
-                            <div class="mb-3 mx-auto profile-avatar-wrap d-none">
+                                data-original-src="<?= esc($currentPictureUrl, 'attr') ?>"<?= $hasProfilePicture ? ' data-img-fallback="next"' : '' ?>>
+                            <div class="mx-auto profile-avatar-wrap<?= $hasProfilePicture ? ' d-none' : '' ?>" id="profilePicturePlaceholder">
                                 <i class="bi bi-person-circle profile-avatar-placeholder" aria-hidden="true"></i>
                             </div>
-                            <div class="mb-3">
-                                <button type="button" class="btn btn-sm btn-outline-danger" id="deleteProfilePictureBtn">
-                                    <i class="bi bi-trash" aria-hidden="true"></i> <?= lang('Profile.removePicture') ?>
-                                </button>
-                            </div>
-                        <?php else: ?>
-                            <div class="mb-3 mx-auto profile-avatar-wrap">
-                                <i class="bi bi-person-circle profile-avatar-placeholder" aria-hidden="true"></i>
-                            </div>
-                            <small class="text-muted d-block mb-3"><?= lang('Profile.noPictureUploaded') ?></small>
+                            <small class="text-muted d-block mt-2 d-none" id="profilePicturePreviewBadge"><?= esc(lang('Profile.preview')) ?></small>
+                        </div>
+
+                        <?php if (!$hasProfilePicture): ?>
+                            <small class="text-muted d-block mb-3" id="noPictureUploadedHint"><?= esc(lang('Profile.noPictureUploaded')) ?></small>
                         <?php endif; ?>
+
+                        <div class="mb-3">
+                            <button type="button"
+                                class="btn btn-sm btn-outline-danger"
+                                id="deleteProfilePictureBtn"
+                                <?= $hasProfilePicture ? '' : 'disabled aria-disabled="true"' ?>>
+                                <i class="bi bi-trash" aria-hidden="true"></i> <?= esc(lang('Profile.removePicture')) ?>
+                            </button>
+                        </div>
 
                         <label for="profile_picture" class="form-label"><?= lang('Profile.uploadNewPicture') ?></label>
                         <input type="file"
@@ -115,11 +126,6 @@
                             name="profile_picture"
                             accept="image/jpeg,image/jpg,image/png,image/gif">
                         <small class="text-muted d-block mt-2"><?= lang('Profile.acceptedFormats') ?></small>
-
-                        <div id="profile_preview" class="mt-3 ui-hidden">
-                            <p class="small text-muted mb-2"><?= lang('Profile.preview') ?></p>
-                            <img id="profile_preview_img" src="" alt="<?= lang('Profile.preview') ?>" class="img-thumbnail ui-thumb-200">
-                        </div>
                     </div>
                 </div>
             </div>
@@ -448,20 +454,47 @@
     }
 
     function previewProfilePicture(event) {
-        const file = event.target.files[0];
+        const file = event.target && event.target.files ? event.target.files[0] : null;
+        const currentPicture = document.getElementById('currentPicture');
+        const placeholder = document.getElementById('profilePicturePlaceholder');
+        const previewBadge = document.getElementById('profilePicturePreviewBadge');
+        const noPictureHint = document.getElementById('noPictureUploadedHint');
+
+        if (!currentPicture) {
+            return;
+        }
+
         if (file) {
             const reader = new FileReader();
             reader.onload = function(e) {
-                document.getElementById('profile_preview_img').src = e.target.result;
-                document.getElementById('profile_preview').style.display = 'block';
+                currentPicture.src = e.target.result;
+                currentPicture.classList.remove('d-none');
+                if (placeholder) placeholder.classList.add('d-none');
+                if (noPictureHint) noPictureHint.classList.add('d-none');
+                if (previewBadge) previewBadge.classList.remove('d-none');
             };
             reader.readAsDataURL(file);
         } else {
-            document.getElementById('profile_preview').style.display = 'none';
+            const originalSrc = currentPicture.dataset.originalSrc || '';
+            if (previewBadge) previewBadge.classList.add('d-none');
+            if (originalSrc !== '') {
+                currentPicture.src = originalSrc;
+                currentPicture.classList.remove('d-none');
+                if (placeholder) placeholder.classList.add('d-none');
+            } else {
+                currentPicture.removeAttribute('src');
+                currentPicture.classList.add('d-none');
+                if (placeholder) placeholder.classList.remove('d-none');
+                if (noPictureHint) noPictureHint.classList.remove('d-none');
+            }
         }
     }
 
     function deletePicture() {
+        const deleteBtn = document.getElementById('deleteProfilePictureBtn');
+        if (deleteBtn && deleteBtn.disabled) {
+            return;
+        }
         showAppConfirm(
             '<?= esc(lang('App.confirm'), 'js') ?>',
             '<?= esc(lang('Profile.deletePictureConfirm'), 'js') ?>',

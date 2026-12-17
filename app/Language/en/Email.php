@@ -39,6 +39,7 @@ return [
     'recipientPolicyRejected' => 'The recipient provider rejected the message under its local anti-spam policy. Verify sender authentication and reputation, check for a later bounce, and contact the recipient provider with its transaction ID if the rejection continues.',
     'smtpConnectionFailed' => 'Could not connect to the SMTP server. Verify the host and port.',
     'smtpTlsFailed'     => 'Could not establish a secure SMTP connection. Verify the encryption setting and port.',
+    'smtpRateLimited'   => 'The SMTP provider sending limit was reached. Wait for the provider quota window to reset or use an authorized higher-volume System transport.',
     'smtpGmailHelp'     => 'For Gmail, use a 16-character App Password—not your regular Google account password.',
     'systemSettingsTitle'   => 'System Email Settings',
     'provinceSettingsTitle' => 'Province Email Settings',

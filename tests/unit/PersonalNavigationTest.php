@@ -126,7 +126,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
             'Editing from a personal-hub page should preserve that page as the post-save context.'
         );
         $this->assertStringContainsString('href="' . esc(base_url('logout'), 'attr') . '"', $html);
-        $this->assertStringNotContainsString(esc(lang('App.navWorkspaceDashboard')), $html, 'A member landing on /me should not see a duplicate workspace-dashboard item.');
+        $this->assertStringNotContainsString(esc(lang('App.navDashboard')), $this->extractAccountMenuHtml($html), 'A member landing on /me should not see a duplicate dashboard item.');
         $this->assertStringNotContainsString('href="' . esc(base_url('me/clergy-transfer'), 'attr') . '"', $html);
     }
 
@@ -226,8 +226,9 @@ final class PersonalNavigationTest extends CIUnitTestCase
             'dashboard_landing_path' => '/parish/dashboard',
         ]);
 
-        $this->assertStringContainsString(esc(lang('App.navWorkspaceDashboard')), $html);
-        $this->assertStringContainsString('href="' . esc(base_url('parish/dashboard'), 'attr') . '"', $html);
+        $menuHtml = $this->extractAccountMenuHtml($html);
+        $this->assertStringContainsString(esc(lang('App.navDashboard')), $menuHtml);
+        $this->assertStringContainsString('href="' . esc(base_url('parish/dashboard'), 'attr') . '"', $menuHtml);
     }
 
 
@@ -256,8 +257,9 @@ final class PersonalNavigationTest extends CIUnitTestCase
 
         $html = (string) view('MemberPortal\Views\Session/devices', $data);
 
-        $this->assertStringNotContainsString(esc(lang('App.navWorkspaceDashboard')), $html);
-        $this->assertStringContainsString('href="' . esc(base_url('profile'), 'attr') . '"', $html);
+        $menuHtml = $this->extractAccountMenuHtml($html);
+        $this->assertStringNotContainsString(esc(lang('App.navDashboard')), $menuHtml);
+        $this->assertStringContainsString('href="' . esc(base_url('profile'), 'attr') . '"', $menuHtml);
     }
 
     public function testWorkspaceAccountMenuEditLinkDoesNotInventPersonalReturnContext(): void
@@ -287,25 +289,94 @@ final class PersonalNavigationTest extends CIUnitTestCase
         foreach ([
             'account-dropdown',
             'account-toggle-btn',
+            'account-avatar-img',
+            'account-avatar-fallback',
+            'data-img-fallback="next"',
+            'account-menu-header',
+            'account-menu-name',
             'data-bs-toggle="dropdown"',
             "base_url('me')",
             "base_url('profile/edit')",
             "base_url('session/devices')",
             "base_url('me/clergy-transfer')",
             "base_url('logout')",
-            'navWorkspaceDashboard',
+            'navDashboard',
         ] as $needle) {
             $this->assertStringContainsString($needle, $partial);
         }
 
         $this->assertSame(2, substr_count($layout, 'bi-globe2'), 'Language selector and menu items should use the globe icon.');
         $this->assertSame(0, substr_count($layout, 'bi-person-circle'), 'The person icon belongs to the shared account-menu partial.');
-        $this->assertSame(1, substr_count($partial, 'bi-person-circle'), 'Only the account toggle should use the person icon.');
+        $this->assertSame(0, substr_count($partial, 'bi-person-circle'), 'The account toggle should render an avatar or monogram instead of a person icon.');
         $this->assertStringNotContainsString('badge text-bg-secondary', $partial, 'The account role badge should follow outline-first badge styling.');
 
-        foreach (['account-toggle-btn', 'account-menu', 'personal-hub-nav'] as $cssSelector) {
+        foreach (['account-toggle-btn', 'account-avatar-img', 'account-avatar-fallback', 'account-menu', 'account-menu-header', 'personal-hub-nav'] as $cssSelector) {
             $this->assertStringContainsString($cssSelector, $sharedCss);
         }
+    }
+
+    public function testAccountMenuRendersPhotoThumbnailAndDropdownIdentityHeader(): void
+    {
+        $this->injectAuthUser(['dioceseadmin'], ['dashboard.view', 'profile.edit', 'diocese.admin']);
+        $html = $this->renderSessionDevicesPage([
+            'profile' => [
+                'first_name' => 'Elena',
+                'last_name' => 'Vargas',
+                'profile_picture' => 'profile/5/avatar/elena.jpg',
+            ],
+            'role_label' => 'Diocesan Administrator',
+            'dashboard_landing_path' => '/diocese/dashboard',
+        ]);
+
+        $toggleHtml = $this->extractAccountToggleHtml($html);
+        $this->assertStringContainsString('src="' . esc(base_url('media/profile-picture/5'), 'attr') . '"', $toggleHtml);
+        $this->assertStringContainsString('class="account-avatar-img"', $toggleHtml);
+        $this->assertStringContainsString('data-img-fallback="next"', $toggleHtml);
+        $this->assertStringContainsString('<span class="account-avatar-fallback d-none"', $toggleHtml);
+        $this->assertStringContainsString('>E</span>', $toggleHtml);
+
+        $toggleVisibleText = trim(strip_tags($toggleHtml));
+        $this->assertSame('E', $toggleVisibleText);
+        $this->assertStringNotContainsString('Diocesan Administrator', $toggleHtml);
+
+        $menuHtml = $this->extractAccountMenuHtml($html);
+        $this->assertStringContainsString('account-menu-header', $menuHtml);
+        $headerPos = strpos($menuHtml, 'Elena Vargas');
+        $rolePos = strpos($menuHtml, 'Diocesan Administrator');
+        $dashboardPos = strpos($menuHtml, esc(lang('App.navDashboard')));
+        $profilePos = strpos($menuHtml, esc(lang('App.navProfileSettings')));
+
+        $this->assertNotFalse($headerPos);
+        $this->assertNotFalse($rolePos);
+        $this->assertNotFalse($dashboardPos);
+        $this->assertNotFalse($profilePos);
+        $this->assertLessThan($rolePos, $headerPos);
+        $this->assertLessThan($dashboardPos, $rolePos);
+        $this->assertLessThan($profilePos, $dashboardPos);
+    }
+
+    public function testAccountMenuRendersUnicodeInitialMonogramWhenNoProfilePicture(): void
+    {
+        $this->injectAuthUser(['member'], ['dashboard.view', 'profile.edit']);
+        $html = $this->renderSessionDevicesPage([
+            'profile' => [
+                'first_name' => 'Álvaro',
+                'last_name' => 'Núñez',
+                'profile_picture' => '',
+            ],
+            'role_label' => 'Member',
+        ]);
+
+        $toggleHtml = $this->extractAccountToggleHtml($html);
+        $this->assertStringNotContainsString('account-avatar-img', $toggleHtml);
+        $this->assertStringContainsString('<span class="account-avatar-fallback"', $toggleHtml);
+        $this->assertStringContainsString('>Á</span>', $toggleHtml);
+        $this->assertSame('Á', trim(strip_tags($toggleHtml)));
+
+        $menuHtml = $this->extractAccountMenuHtml($html);
+        $this->assertStringContainsString('account-menu-header', $menuHtml);
+        $this->assertStringContainsString('Álvaro Núñez', $menuHtml);
+        $this->assertStringContainsString('Member', $menuHtml);
     }
 
     public function testActiveModuleLayoutsUseSharedAccountMenuAndGlobeLanguageIcon(): void
@@ -360,6 +431,24 @@ final class PersonalNavigationTest extends CIUnitTestCase
             'volunteer workspace' => ['Volunteer\Views\layouts/main'],
             'worship workspace' => ['Worship\Views\layouts/main'],
         ];
+    }
+
+    private function extractAccountToggleHtml(string $html): string
+    {
+        if (preg_match('/<button\s+class="btn account-toggle-btn".*?<\/button>/s', $html, $matches) === 1) {
+            return $matches[0];
+        }
+
+        return '';
+    }
+
+    private function extractAccountMenuHtml(string $html): string
+    {
+        if (preg_match('/<ul\s+class="dropdown-menu dropdown-menu-end account-menu shadow-sm">.*?<\/ul>/s', $html, $matches) === 1) {
+            return $matches[0];
+        }
+
+        return '';
     }
 
     /**

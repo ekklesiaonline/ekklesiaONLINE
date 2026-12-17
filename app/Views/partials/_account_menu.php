@@ -17,11 +17,34 @@
  */
 
 $accountMenuUser = auth()->user();
+$accountProfile = is_array($profile ?? null) ? $profile : [];
+$accountUserId = (int) ($accountMenuUser->id ?? 0);
 $accountMenuName = isset($loggedInName) && trim((string) $loggedInName) !== ''
     ? trim((string) $loggedInName)
-    : trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
+    : trim((string) (($accountProfile['first_name'] ?? '') . ' ' . ($accountProfile['last_name'] ?? '')));
 if ($accountMenuName === '') {
     $accountMenuName = $accountMenuUser->username ?? $accountMenuUser->email ?? 'User';
+}
+
+$accountProfilePicturePath = trim((string) ($accountProfile['profile_picture'] ?? ''));
+$accountProfilePictureUrl = ($accountProfilePicturePath !== '' && $accountUserId > 0)
+    ? base_url('media/profile-picture/' . $accountUserId)
+    : '';
+
+$accountInitialSource = '';
+foreach ([$accountProfile['first_name'] ?? '', $accountProfile['last_name'] ?? '', $accountMenuName] as $candidate) {
+    $trimmed = trim((string) $candidate);
+    if ($trimmed !== '') {
+        $accountInitialSource = $trimmed;
+        break;
+    }
+}
+if ($accountInitialSource === '') {
+    $accountInitial = 'U';
+} elseif (function_exists('mb_substr') && function_exists('mb_strtoupper')) {
+    $accountInitial = mb_strtoupper(mb_substr($accountInitialSource, 0, 1, 'UTF-8'), 'UTF-8');
+} else {
+    $accountInitial = strtoupper(substr($accountInitialSource, 0, 1));
 }
 
 $isElevatedAccountMenuUser = $accountMenuUser !== null
@@ -60,22 +83,35 @@ if ($personalAccountMenuReturnTo !== null && $personalAccountMenuReturnTo !== '/
 ?>
 
 <div class="dropdown account-dropdown">
-    <button class="btn btn-outline-secondary btn-sm dropdown-toggle account-toggle-btn"
-        type="button" data-bs-toggle="dropdown" aria-expanded="false"
-        aria-label="<?= esc(lang('App.navAccount') . ': ' . $accountMenuName, 'attr') ?>">
-        <i class="bi bi-person-circle" aria-hidden="true"></i>
-        <span class="account-name"><?= esc($accountMenuName) ?></span>
-        <?php if (!empty($role_label)): ?>
-            <span class="badge border border-secondary text-secondary fw-normal"
-                title="<?= esc(lang('App.roleBadgeTitle'), 'attr') ?>"><?= esc($role_label) ?></span>
+    <button class="btn account-toggle-btn"
+        type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true"
+        aria-label="<?= esc(lang('App.navAccount') . ': ' . $accountMenuName, 'attr') ?>"
+        title="<?= esc($accountMenuName, 'attr') ?>">
+        <?php if ($accountProfilePictureUrl !== ''): ?>
+            <img src="<?= esc($accountProfilePictureUrl, 'attr') ?>"
+                alt=""
+                class="account-avatar-img"
+                data-img-fallback="next">
         <?php endif; ?>
+        <span class="account-avatar-fallback<?= $accountProfilePictureUrl !== '' ? ' d-none' : '' ?>"
+            aria-hidden="true"><?= esc($accountInitial) ?></span>
     </button>
     <ul class="dropdown-menu dropdown-menu-end account-menu shadow-sm">
+        <li class="account-menu-header">
+            <div class="account-menu-name"><?= esc($accountMenuName) ?></div>
+            <?php if (!empty($role_label)): ?>
+                <div class="account-menu-role">
+                    <span class="badge border border-secondary text-secondary fw-normal"
+                        title="<?= esc(lang('App.roleBadgeTitle'), 'attr') ?>"><?= esc($role_label) ?></span>
+                </div>
+            <?php endif; ?>
+        </li>
+        <li><hr class="dropdown-divider"></li>
         <?php if ($showWorkspaceDashboardAccountMenu): ?>
             <li>
                 <a class="dropdown-item" href="<?= esc(base_url($dashboardLandingPathAccountMenu), 'attr') ?>">
                     <i class="bi bi-speedometer2" aria-hidden="true"></i>
-                    <span><?= esc(lang('App.navWorkspaceDashboard')) ?></span>
+                    <span><?= esc(lang('App.navDashboard')) ?></span>
                 </a>
             </li>
             <li><hr class="dropdown-divider"></li>
