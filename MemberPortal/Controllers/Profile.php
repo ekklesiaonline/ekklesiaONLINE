@@ -65,6 +65,9 @@ class Profile extends BaseController
         ]);
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
+        $storedPicturePath = trim((string) ($profile['profile_picture'] ?? ''));
+        $data['hasProfilePicture'] = $storedPicturePath !== ''
+            && $this->resolveStoredUploadAbsolutePath($storedPicturePath, (int) $user->id) !== null;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
         $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);
@@ -113,6 +116,9 @@ class Profile extends BaseController
         ]);
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
+        $storedPicturePath = trim((string) ($profile['profile_picture'] ?? ''));
+        $data['hasProfilePicture'] = $storedPicturePath !== ''
+            && $this->resolveStoredUploadAbsolutePath($storedPicturePath, (int) $user->id) !== null;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
         $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);

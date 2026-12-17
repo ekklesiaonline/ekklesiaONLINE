@@ -1357,7 +1357,7 @@ abstract class BaseController extends Controller
      * Get common view data that should be available in all views
      * (profile, parish, page_title, role flags, etc.)
      */
-    protected function getCommonViewData($pageTitle = null): array
+    protected function getCommonViewData($pageTitle = null, bool $resolveOperationalParish = true): array
     {
         $data = [
             'profile' => $this->getProfile(),
@@ -1388,7 +1388,9 @@ abstract class BaseController extends Controller
         $data['show_parish_life_nav'] = $parishLifeContext['is_ready'];
 
         // Get current parish info
-        $parishId = $this->getOperationalparishId();
+        $parishId = $resolveOperationalParish
+            ? $this->getOperationalparishId()
+            : $this->getDeliberateParishSelectionId();
         if ($parishId) {
             $parishModel = model('ParishModel');
             $data['parish'] = $parishModel->findWithHierarchy((int) $parishId) ?? $parishModel->find($parishId);

@@ -37,7 +37,7 @@ return [
     'navAccount'          => 'Compte',
     'navPersonalSection'  => 'Espace personnel',
     'personalHubNavigation' => 'Navigation de l’espace personnel',
-    'navWorkspaceDashboard' => 'Tableau de travail',
+    'navWorkspaceDashboard' => 'Tableau de bord',
     'navSecurity'         => 'Sécurité',
     'navLogout'           => 'Se déconnecter',
     'navParishes' => 'Paroisses',

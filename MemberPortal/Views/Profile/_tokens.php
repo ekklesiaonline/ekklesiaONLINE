@@ -162,4 +162,10 @@
     .profile-page .form-section-card {
         margin-bottom: 1rem;
     }
+
+    /* Match Bootstrap 5.3.0 disabled/readonly floating-label backdrop to the field background */
+    .profile-page .form-floating > .form-control:disabled ~ label::after,
+    .profile-page .form-floating > .form-control[readonly] ~ label::after {
+        background-color: transparent;
+    }
 </style>

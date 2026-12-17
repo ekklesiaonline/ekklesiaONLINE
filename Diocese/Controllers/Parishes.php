@@ -89,6 +89,7 @@ class Parishes extends BaseController
             );
 
             return view('Diocese\Views\Parishes/index', array_merge(
+                $this->getCommonViewData(lang('Parishes.pageTitle'), false),
                 $paginated,
                 [
                     'parishes'           => $paginated['parish'] ?? [],
@@ -139,6 +140,7 @@ class Parishes extends BaseController
         );
 
         return view('Diocese\Views\Parishes/index', array_merge(
+            $this->getCommonViewData(lang('Parishes.pageTitle'), false),
             $paginated,
             [
                 'parishes'           => $paginated['parish'] ?? [],
