@@ -132,3 +132,58 @@
 .ui-indent-6 { padding-left: 7.5rem; }
 .ui-indent-7 { padding-left: 8.75rem; }
 .ui-indent-8 { padding-left: 10rem; }
+
+/* Shared Personal Hub navigation and account menu */
+.account-menu .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.account-toggle-btn {
+    max-width: 18rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+}
+
+.account-toggle-btn .account-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-menu {
+    min-width: 15rem;
+    white-space: normal;
+}
+
+.personal-hub-nav .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: 1px solid var(--app-border);
+    background-color: var(--app-surface);
+}
+
+.personal-hub-nav .nav-link:not(.active) {
+    color: var(--bs-body-color);
+}
+
+.personal-hub-nav .nav-link:not(.active):hover,
+.personal-hub-nav .nav-link:not(.active):focus {
+    color: var(--bs-primary);
+    border-color: rgba(var(--bs-primary-rgb), 0.45);
+}
+
+@media (max-width: 767.98px) {
+    .top-header-meta {
+        flex-wrap: wrap;
+    }
+
+    .account-toggle-btn {
+        max-width: 11rem;
+    }
+}

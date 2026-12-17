@@ -98,16 +98,26 @@
             }
             $dashboardHref = $clergyParishId > 0 ? 'parish/worship' : 'clergy/dashboard';
             $dashboardActive = (uri_string() == 'parish/worship' || uri_string() == 'clergy/dashboard');
-        } elseif ($isWorshipCoordSidebar) {
-            $dashboardHref = 'parish/worship';
-            $dashboardActive = (uri_string() == 'parish/worship');
-        } elseif ($isFollowupCoordSidebar) {
-            $dashboardHref = 'parish/followup';
-            $dashboardActive = (uri_string() == 'parish/followup');
         } elseif ($isVolunteerCoordSidebar) {
             $dashboardHref = 'parish/volunteers';
             $dashboardActive = (uri_string() == 'parish/volunteers');
+        } elseif ($isFollowupCoordSidebar) {
+            $dashboardHref = 'parish/followup';
+            $dashboardActive = (uri_string() == 'parish/followup');
+        } elseif ($isWorshipCoordSidebar) {
+            $dashboardHref = 'parish/worship';
+            $dashboardActive = (uri_string() == 'parish/worship');
         }
+        $canonicalDashboardHref = isset($dashboard_landing_path) && trim((string) $dashboard_landing_path) !== ''
+            ? trim((string) $dashboard_landing_path, '/')
+            : '';
+        if ($canonicalDashboardHref !== '') {
+            $dashboardHref = $canonicalDashboardHref;
+            $currentSidebarUri = uri_string();
+            $dashboardActive = $currentSidebarUri === $dashboardHref
+                || ($dashboardHref !== 'me' && str_starts_with($currentSidebarUri, $dashboardHref . '/'));
+        }
+
         $dashboardIsParishLife = $dashboardHref === 'me';
         $dashboardLabel = $dashboardIsParishLife
             ? lang('App.navMyParishLife')
@@ -343,22 +353,20 @@
             <?php endif; ?>
 
             <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar && auth()->user()->can('member.view')): ?>
-                <?php if (!$isProvinceAdminSidebar): ?>
-                    <li class="nav-item">
-                        <a class="nav-link <?= (str_starts_with(uri_string(), 'people')) ? 'active' : '' ?> d-flex align-items-center justify-content-between" href="<?= base_url('people') ?>">
-                            <span><i class="bi bi-people-fill" aria-hidden="true"></i> <?= lang('App.navPeople') ?></span>
-                            <?php if (!empty($pending_registrations_sidebar_count) && (int) $pending_registrations_sidebar_count > 0): ?>
-                                <span class="badge border border-warning text-warning fw-normal"><?= (int) $pending_registrations_sidebar_count ?></span>
-                            <?php endif; ?>
-                        </a>
-                    </li>
-                <?php endif; ?>
                 <li class="nav-item">
-                    <a class="nav-link <?= (str_starts_with(uri_string(), 'members') && !str_starts_with(uri_string(), 'members/dedup')) ? 'active' : '' ?>" href="<?= base_url('members') ?>">
-                        <i class="bi bi-people" aria-hidden="true"></i> <?= $isProvinceAdminSidebar ? lang('App.navStaff') : lang('App.navMembers') ?>
+                    <a class="nav-link <?= (str_starts_with(uri_string(), 'people')) ? 'active' : '' ?> d-flex align-items-center justify-content-between" href="<?= base_url('people') ?>">
+                        <span><i class="bi bi-people-fill" aria-hidden="true"></i> <?= lang('App.navPeople') ?></span>
+                        <?php if (!empty($pending_registrations_sidebar_count) && (int) $pending_registrations_sidebar_count > 0): ?>
+                            <span class="badge border border-warning text-warning fw-normal"><?= (int) $pending_registrations_sidebar_count ?></span>
+                        <?php endif; ?>
                     </a>
                 </li>
-                <?php if (!$isProvinceAdminSidebar && auth()->user()->can('member.delete')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= (str_starts_with(uri_string(), 'members') && !str_starts_with(uri_string(), 'members/dedup')) ? 'active' : '' ?>" href="<?= base_url('members') ?>">
+                        <i class="bi bi-people" aria-hidden="true"></i> <?= lang('App.navMembers') ?>
+                    </a>
+                </li>
+                <?php if (auth()->user()->can('member.delete')): ?>
                     <li class="nav-item">
                         <a class="nav-link <?= str_starts_with(uri_string(), 'members/dedup') ? 'active' : '' ?>" href="<?= base_url('members/dedup') ?>">
                             <i class="bi bi-person-exclamation" aria-hidden="true"></i> <?= lang('Members.navDedup') ?>

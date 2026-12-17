@@ -1,0 +1,119 @@
+<?php
+/**
+ * Shared top-right account menu.
+ *
+ * Expected layout variable:
+ * - string $loggedInName
+ *
+ * Optional controller common-view variables:
+ * - bool $can_access_my_dashboard
+ * - bool $show_parish_life_nav
+ * - bool $can_edit_profile
+ * - bool $is_clergy
+ * - bool $profile_pending
+ * - string $profile_nav_url
+ * - string $dashboard_landing_path
+ * - string $role_label
+ */
+
+$accountMenuUser = auth()->user();
+$accountMenuName = isset($loggedInName) && trim((string) $loggedInName) !== ''
+    ? trim((string) $loggedInName)
+    : trim((string) (($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? '')));
+if ($accountMenuName === '') {
+    $accountMenuName = $accountMenuUser->username ?? $accountMenuUser->email ?? 'User';
+}
+
+$isElevatedAccountMenuUser = $accountMenuUser !== null
+    && $accountMenuUser->inGroup('systemadmin', 'provinceadmin', 'dioceseadmin');
+$canAccessParishLifeAccountMenu = isset($can_access_my_dashboard)
+    ? (bool) $can_access_my_dashboard
+    : ($accountMenuUser !== null && ! $isElevatedAccountMenuUser);
+$showParishLifeAccountMenu = isset($show_parish_life_nav)
+    ? (bool) $show_parish_life_nav
+    : $canAccessParishLifeAccountMenu;
+$profilePendingAccountMenu = (bool) ($profile_pending ?? false);
+$canEditProfileAccountMenu = ! $profilePendingAccountMenu && (isset($can_edit_profile)
+    ? (bool) $can_edit_profile
+    : ($accountMenuUser !== null && $accountMenuUser->can('profile.edit')));
+$isClergyAccountMenu = isset($is_clergy)
+    ? (bool) $is_clergy
+    : ($accountMenuUser !== null && $accountMenuUser->inGroup('clergy'));
+$profileNavUrlAccountMenu = isset($profile_nav_url) && trim((string) $profile_nav_url) !== ''
+    ? trim((string) $profile_nav_url)
+    : 'profile';
+$profileAccountMenuLabel = $profilePendingAccountMenu
+    ? lang('Profile.completeProfileNow')
+    : lang('App.navProfileSettings');
+$dashboardLandingPathAccountMenu = isset($dashboard_landing_path) && trim((string) $dashboard_landing_path) !== ''
+    ? trim((string) $dashboard_landing_path, '/')
+    : '';
+$showWorkspaceDashboardAccountMenu = $dashboardLandingPathAccountMenu !== '' && $dashboardLandingPathAccountMenu !== 'me';
+?>
+
+<div class="dropdown account-dropdown">
+    <button class="btn btn-outline-secondary btn-sm dropdown-toggle account-toggle-btn"
+        type="button" data-bs-toggle="dropdown" aria-expanded="false"
+        aria-label="<?= esc(lang('App.navAccount') . ': ' . $accountMenuName, 'attr') ?>">
+        <i class="bi bi-person-circle" aria-hidden="true"></i>
+        <span class="account-name"><?= esc($accountMenuName) ?></span>
+        <?php if (!empty($role_label)): ?>
+            <span class="badge border border-secondary text-secondary fw-normal"
+                title="<?= esc(lang('App.roleBadgeTitle'), 'attr') ?>"><?= esc($role_label) ?></span>
+        <?php endif; ?>
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end account-menu shadow-sm">
+        <?php if ($showWorkspaceDashboardAccountMenu): ?>
+            <li>
+                <a class="dropdown-item" href="<?= esc(base_url($dashboardLandingPathAccountMenu), 'attr') ?>">
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                    <span><?= esc(lang('App.navWorkspaceDashboard')) ?></span>
+                </a>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+        <?php endif; ?>
+        <?php if ($showParishLifeAccountMenu): ?>
+            <li>
+                <a class="dropdown-item" href="<?= esc(base_url('me'), 'attr') ?>">
+                    <i class="bi bi-house-heart" aria-hidden="true"></i>
+                    <span><?= esc(lang('App.navMyParishLife')) ?></span>
+                </a>
+            </li>
+        <?php endif; ?>
+        <li>
+            <a class="dropdown-item" href="<?= esc(base_url($profileNavUrlAccountMenu), 'attr') ?>">
+                <i class="bi bi-person-gear" aria-hidden="true"></i>
+                <span><?= esc($profileAccountMenuLabel) ?></span>
+            </a>
+        </li>
+        <?php if ($canEditProfileAccountMenu): ?>
+            <li>
+                <a class="dropdown-item" href="<?= esc(base_url('profile/edit'), 'attr') ?>">
+                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                    <span><?= esc(lang('Profile.editProfile')) ?></span>
+                </a>
+            </li>
+        <?php endif; ?>
+        <li>
+            <a class="dropdown-item" href="<?= esc(base_url('session/devices'), 'attr') ?>">
+                <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                <span><?= esc(lang('App.navSecurityDevices')) ?></span>
+            </a>
+        </li>
+        <?php if ($isClergyAccountMenu): ?>
+            <li>
+                <a class="dropdown-item" href="<?= esc(base_url('me/clergy-transfer'), 'attr') ?>">
+                    <i class="bi bi-envelope-paper" aria-hidden="true"></i>
+                    <span><?= esc(lang('Clergy.navMyTransfer')) ?></span>
+                </a>
+            </li>
+        <?php endif; ?>
+        <li><hr class="dropdown-divider"></li>
+        <li>
+            <a class="dropdown-item" href="<?= esc(base_url('logout'), 'attr') ?>">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                <span><?= esc(lang('App.navLogout')) ?></span>
+            </a>
+        </li>
+    </ul>
+</div>

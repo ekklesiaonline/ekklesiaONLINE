@@ -3,23 +3,9 @@
 <?= $this->section('content') ?>
 <?= view('MemberPortal\\Views\\Profile\\_tokens') ?>
 
+<?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
+
 <div class="profile-page">
-
-    <!-- Breadcrumbs -->
-    <nav aria-label="breadcrumb" class="mb-2">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?= base_url('dashboard') ?>"><?= lang('App.navDashboard') ?></a></li>
-            <li class="breadcrumb-item"><a href="<?= base_url('profile') ?>"><?= lang('App.navProfileSettings') ?></a></li>
-            <li class="breadcrumb-item active" aria-current="page"><?= lang('Profile.editProfile') ?></li>
-        </ol>
-    </nav>
-
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="mb-0"><?= lang('Profile.editProfile') ?></h4>
-        <a href="<?= base_url('profile') ?>" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i> <?= lang('Profile.back') ?>
-        </a>
-    </div>
 
     <form method="post" action="<?= base_url('profile/update') ?>" class="needs-validation" novalidate enctype="multipart/form-data">
         <?= csrf_field() ?>

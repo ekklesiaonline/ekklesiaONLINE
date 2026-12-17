@@ -36,6 +36,7 @@ return [
     'navSecurityDevices'  => 'Sécurité et appareils',
     'navAccount'          => 'Compte',
     'navPersonalSection'  => 'Espace personnel',
+    'personalHubNavigation' => 'Navigation de l’espace personnel',
     'navWorkspaceDashboard' => 'Tableau de travail',
     'navSecurity'         => 'Sécurité',
     'navLogout'           => 'Se déconnecter',
