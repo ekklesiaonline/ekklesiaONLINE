@@ -608,6 +608,8 @@
         // CI4 accepts the token via the X-CSRF-TOKEN request header.
         (function () {
             var token = document.querySelector('meta[name="csrf-token"]');
+            var headerMeta = document.querySelector('meta[name="csrf-header"]');
+            var csrfHeaderName = (headerMeta && headerMeta.getAttribute('content')) || 'X-CSRF-TOKEN';
             var pendingWrites = {};
 
             function requestKey(url, method) {
@@ -617,7 +619,7 @@
             if (token) {
                 $.ajaxSetup({
                     beforeSend: function (xhr) {
-                        xhr.setRequestHeader('X-CSRF-TOKEN', token.getAttribute('content'));
+                        xhr.setRequestHeader(csrfHeaderName, token.getAttribute('content'));
                     }
                 });
             }
@@ -667,7 +669,7 @@
             // token via the X-CSRF-TOKEN header (csrfTokenHeader filter).
             $(document).ajaxComplete(function (_event, xhr) {
                 var newToken = xhr && typeof xhr.getResponseHeader === 'function'
-                    ? xhr.getResponseHeader('X-CSRF-TOKEN')
+                    ? xhr.getResponseHeader(csrfHeaderName)
                     : null;
                 if (newToken && token) {
                     token.setAttribute('content', newToken);

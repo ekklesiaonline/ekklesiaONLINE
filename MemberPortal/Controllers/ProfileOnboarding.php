@@ -345,11 +345,11 @@ class ProfileOnboarding extends Profile
         $profile = $this->getProfileModel()->where('user_id', $user->id)->first();
         $registrationRequest = $this->getCurrentRegistrationRequest();
 
-        if ($profile && !empty($profile['parish_id'])) {
-            return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
-        }
-        if ($user->inGroup('clergy') && empty($profile['parish_id'])) {
+        if ($user->inGroup('clergy')) {
             return redirect()->to('/profile')->with('error', lang('Profile.clergyJoinParishManagedByDiocese'));
+        }
+        if ((int) ($this->getHomeparishId() ?? 0) > 0) {
+            return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
         }
 
         $status = $this->getRegistrationStatus($registrationRequest);
@@ -392,11 +392,11 @@ class ProfileOnboarding extends Profile
         $registrationRequest = $this->getCurrentRegistrationRequest();
         $isElevatedAdmin = $this->isElevatedAdmin($user);
 
-        if ($profile && !empty($profile['parish_id'])) {
-            return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
-        }
-        if ($user->inGroup('clergy') && empty($profile['parish_id'])) {
+        if ($user->inGroup('clergy')) {
             return redirect()->to('/profile')->with('error', lang('Profile.clergyJoinParishManagedByDiocese'));
+        }
+        if ((int) ($this->getHomeparishId() ?? 0) > 0) {
+            return redirect()->to('/profile')->with('error', lang('Profile.joinParishAlreadyAssigned'));
         }
 
         $status = $this->getRegistrationStatus($registrationRequest);

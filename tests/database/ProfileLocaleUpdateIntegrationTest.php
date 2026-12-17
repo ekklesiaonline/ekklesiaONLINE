@@ -155,6 +155,169 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
         $this->assertStringNotContainsString('evil.example', $fallbackResult->getHeaderLine('Location'));
     }
 
+    public function testProfileUpdateIgnoresPostedBaptismDateAndIndexReadsCanonicalSacramentRecord(): void
+    {
+        $this->ensureCoreTablesExist();
+        $this->ensureBaptismRecordTablesExist();
+
+        $provinceId = $this->insertProvince();
+        $dioceseId = $this->insertDiocese($provinceId);
+        $parishId = $this->insertParish($dioceseId);
+        $userId = $this->insertUser();
+
+        $personTable = $this->resolveTableName('person');
+        $this->db->table($personTable)->insert([
+            'first_name' => 'Canonical',
+            'last_name' => 'Member',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $personId = (int) $this->db->insertID();
+
+        $profileId = $this->insertProfile($userId, $parishId, 'en');
+        $profileTable = $this->resolveTableName('profile');
+        $this->ensureColumnExists($profileTable, 'person_id', 'INTEGER NULL');
+        $this->db->table($profileTable)->where('id', $profileId)->update([
+            'person_id' => $personId,
+            'baptism_date' => '1995-04-10',
+        ]);
+
+        $fakeUser = new class($userId) extends User {
+            public function __construct(private int $userId)
+            {
+                parent::__construct([
+                    'id' => $userId,
+                    'username' => 'baptism.readonly.user',
+                    'email' => 'baptism.readonly@example.org',
+                ]);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                return true;
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                return in_array('member', $groups, true);
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $userId)
+            {
+                parent::__construct($config);
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): int
+            {
+                return $this->userId;
+            }
+
+            public function user(): User
+            {
+                return $this->fakeUser;
+            }
+        };
+        Services::injectMock('auth', $auth);
+
+        $request = service('request');
+        $response = service('response');
+        $logger = service('logger');
+
+        // 1. Valid-looking posted baptism_date must be ignored.
+        $request->setGlobal('post', [
+            'first_name' => 'Updated',
+            'last_name' => 'Member',
+            'baptism_date' => '2020-01-01',
+            'locale' => 'en',
+        ]);
+        $controller = new \MemberPortal\Controllers\Profile();
+        $controller->initController($request, $response, $logger);
+        $result = $controller->update();
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result);
+        $updated = $this->db->table($profileTable)->where('id', $profileId)->get()->getRowArray();
+        $this->assertSame('Updated', (string) ($updated['first_name'] ?? ''));
+        $this->assertSame('1995-04-10', (string) ($updated['baptism_date'] ?? ''));
+
+        // 2. Invalid posted baptism_date must not fail validation and must leave DB untouched.
+        $request->setGlobal('post', [
+            'first_name' => 'StillUpdated',
+            'last_name' => 'Member',
+            'baptism_date' => 'not-a-date',
+            'locale' => 'en',
+        ]);
+        $invalidController = new \MemberPortal\Controllers\Profile();
+        $invalidController->initController($request, $response, $logger);
+        $invalidResult = $invalidController->update();
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $invalidResult);
+        $afterInvalid = $this->db->table($profileTable)->where('id', $profileId)->get()->getRowArray();
+        $this->assertSame('StillUpdated', (string) ($afterInvalid['first_name'] ?? ''));
+        $this->assertSame('1995-04-10', (string) ($afterInvalid['baptism_date'] ?? ''));
+
+        // 3. Undated canonical sacramental_record drives the overview indicator and 6-item checklist.
+        $this->db->table($this->resolveTableName('sacramental_record'))->insert([
+            'parish_id' => $parishId,
+            'person_id' => $personId,
+            'sacrament_type' => 'Baptism',
+            'sacrament_date' => null,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $indexController = new \MemberPortal\Controllers\Profile();
+        $indexController->initController($request, $response, $logger);
+        $html = (string) $indexController->index();
+
+        $this->assertSame(6, substr_count($html, 'profile-checklist-item'));
+        $this->assertStringContainsString(esc(lang('Profile.baptismRecordedByParish')), $html);
+    }
+
+    private function ensureBaptismRecordTablesExist(): void
+    {
+        $personTable = $this->createTableName('person');
+        if (!$this->tableExists('person')) {
+            $this->db->query('CREATE TABLE IF NOT EXISTS ' . $personTable . ' (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                first_name TEXT NULL,
+                last_name TEXT NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL,
+                deleted_at TEXT NULL
+            )');
+        }
+
+        $sacramentTable = $this->createTableName('sacramental_record');
+        if (!$this->tableExists('sacramental_record')) {
+            $this->db->query('CREATE TABLE IF NOT EXISTS ' . $sacramentTable . ' (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                parish_id INTEGER NOT NULL,
+                person_id INTEGER NOT NULL,
+                sacrament_type TEXT NOT NULL,
+                sacrament_date TEXT NULL,
+                register_ref TEXT NULL,
+                certificate_number TEXT NULL,
+                officiant_person_id INTEGER NULL,
+                location_notes TEXT NULL,
+                notes TEXT NULL,
+                created_at TEXT NULL,
+                updated_at TEXT NULL
+            )');
+        }
+    }
+
     private function ensureCoreTablesExist(): void
     {
         $usersTable = $this->createTableName('users');

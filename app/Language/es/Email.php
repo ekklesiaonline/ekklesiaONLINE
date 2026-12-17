@@ -39,6 +39,7 @@ return [
     'recipientPolicyRejected' => 'El proveedor del destinatario rechazó el mensaje según su política local contra correo no deseado. Verifique la autenticación y reputación del remitente, revise avisos de devolución y contacte al proveedor con su ID de transacción si continúa.',
     'smtpConnectionFailed' => 'No se pudo conectar al servidor SMTP. Verifique el servidor y el puerto.',
     'smtpTlsFailed'     => 'No se pudo establecer una conexión SMTP segura. Verifique el cifrado y el puerto.',
+    'smtpRateLimited'   => 'Se alcanzó el límite de envío del proveedor SMTP. Espere a que se restablezca la cuota del proveedor o use un transporte del sistema autorizado con mayor capacidad.',
     'smtpGmailHelp'     => 'Para Gmail, use una contraseña de aplicación de 16 caracteres, no la contraseña normal de su cuenta de Google.',
     'systemSettingsTitle'   => 'Configuración de correo del sistema',
     'provinceSettingsTitle' => 'Configuración de correo de la provincia',

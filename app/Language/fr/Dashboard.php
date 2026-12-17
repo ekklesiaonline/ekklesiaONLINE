@@ -498,4 +498,14 @@ return [
     'clergyPendingOfficesLabel'        => 'Charges en attente d\'approbation',
     'clergyUnverifiedOrdinationsLabel' => 'Ordinations non vérifiées',
     'manageClergyBtn'                  => 'Gérer le Clergé',
+
+    // Personal /me empty states
+    'meMissingProfileTitle'            => 'Informations de profil indisponibles',
+    'meMissingProfileBody'             => 'Votre inscription a été approuvée, mais les informations de votre profil ne sont pas disponibles. Veuillez contacter le bureau de votre paroisse.',
+    'meIdentityUnavailableTitle'       => 'Impossible d’associer votre dossier de membre',
+    'meIdentityUnavailableBody'        => 'Nous n’avons pas pu associer votre compte en toute sécurité à un dossier de membre. Veuillez contacter le bureau de votre paroisse ou un administrateur pour obtenir de l’aide.',
+    'meNoParishTitle'                  => 'Aucune paroisse associée',
+    'meNoParishBody'                   => 'Vous n’êtes actuellement associé à aucune paroisse. Envoyez une demande pour rejoindre une paroisse afin qu’un administrateur examine et relie votre compte.',
+    'meClergyNoParishTitle'            => 'En attente d’affectation paroissiale',
+    'meEmptyStateStatusBadge'          => 'Action requise',
 ];

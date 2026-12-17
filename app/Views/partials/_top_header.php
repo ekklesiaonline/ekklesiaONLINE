@@ -51,6 +51,9 @@ if ($headerProfile === [] && $currentUser !== null && !empty($currentUser->id)) 
         $headerProfile = $loadedHeaderProfile;
     }
 }
+if ($headerProfile === [] && is_array($profile ?? null)) {
+    $headerProfile = $profile;
+}
 $scopeIcon = trim((string) ($scope_icon ?? 'bi-geo-alt'));
 if ($scopeIcon === '') {
     $scopeIcon = 'bi-geo-alt';
@@ -237,7 +240,8 @@ $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
                 type="button" data-bs-toggle="dropdown" aria-expanded="false"
                 aria-label="<?= esc(lang('App.userMenu') . ': ' . $loggedInName, 'attr') ?>">
                 <?php if ($profilePictureUrl !== ''): ?>
-                    <img src="<?= esc($profilePictureUrl, 'attr') ?>" class="app-header-user-avatar rounded-circle" alt="">
+                    <img src="<?= esc($profilePictureUrl, 'attr') ?>" class="app-header-user-avatar rounded-circle" alt="" data-img-fallback="next">
+                    <span class="app-header-user-fallback d-none" aria-hidden="true"><?= esc($userInitials) ?></span>
                 <?php else: ?>
                     <span class="app-header-user-fallback" aria-hidden="true"><?= esc($userInitials) ?></span>
                 <?php endif; ?>
@@ -275,7 +279,8 @@ $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
                                     <span><?= esc($workspaceDashboardLabel) ?></span>
                                 </a>
                             </div>
-                        <?php elseif ($showParishLifeLink): ?>
+                        <?php endif; ?>
+                        <?php if ($showParishLifeLink): ?>
                             <div class="col-4">
                                 <a class="app-header-quick-link" href="<?= esc(base_url('me'), 'attr') ?>">
                                     <i class="bi bi-house-heart" aria-hidden="true"></i>

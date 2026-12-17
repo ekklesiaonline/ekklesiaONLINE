@@ -114,7 +114,7 @@ final class TopHeaderPartialTest extends CIUnitTestCase
 
             $this->assertStringContainsString('media/profile-picture/' . $userId, html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             $this->assertStringContainsString('Alexander Pierce', $html);
-            $this->assertStringNotContainsString('>AP</span>', $html);
+            $this->assertStringNotContainsString('<span class="app-header-user-fallback" aria-hidden="true">AP</span>', $html);
         } finally {
             $db->table('profile')->where('user_id', $userId)->delete();
         }

@@ -501,4 +501,14 @@ return [
     'clergyPendingOfficesLabel'        => 'Cargos pendientes de aprobación',
     'clergyUnverifiedOrdinationsLabel' => 'Ordenaciones sin verificar',
     'manageClergyBtn'                  => 'Gestionar Clero',
+
+    // Personal /me empty states
+    'meMissingProfileTitle'            => 'Información de perfil no disponible',
+    'meMissingProfileBody'             => 'Tu registro fue aprobado, pero la información de tu perfil no está disponible. Comunícate con la oficina de tu parroquia.',
+    'meIdentityUnavailableTitle'       => 'No se pudo vincular tu registro de miembro',
+    'meIdentityUnavailableBody'        => 'No pudimos vincular con seguridad tu cuenta a un registro de miembro. Comunícate con la oficina de tu parroquia o con un administrador para recibir ayuda.',
+    'meNoParishTitle'                  => 'Sin parroquia conectada',
+    'meNoParishBody'                   => 'Actualmente no estás conectado a una parroquia. Envía una solicitud para unirte a una parroquia para que un administrador revise y conecte tu cuenta.',
+    'meClergyNoParishTitle'            => 'En espera de asignación parroquial',
+    'meEmptyStateStatusBadge'          => 'Acción requerida',
 ];

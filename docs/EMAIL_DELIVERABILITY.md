@@ -151,7 +151,8 @@ but it can still generate a delayed bounce or filter the message later.
 5. Interpret the result code:
    - `SMTP_AUTHENTICATION_FAILED`: credentials/App Password rejected.
    - `SMTP_CONNECTION_FAILED`: host, port, firewall, or timeout problem.
-   - `SMTP_TLS_FAILED`: encryption mode/port mismatch.
+   - `SMTP_TLS_FAILED`: encryption mode/port mismatch or TLS negotiation failure.
+   - `SMTP_RATE_LIMITED`: provider sending quota/rate limit reached (for example Gmail `550 5.4.5`).
    - `EMAIL_AUTHENTICATION_FAILED`: SPF/DKIM/DMARC rejection such as Gmail
      `550 5.7.30`.
    - `EMAIL_TEST_SENT`: SMTP provider accepted the message.

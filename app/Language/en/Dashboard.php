@@ -531,4 +531,14 @@ return [
     'clergyPendingOfficesLabel'        => 'Offices awaiting approval',
     'clergyUnverifiedOrdinationsLabel' => 'Unverified ordinations',
     'manageClergyBtn'                  => 'Manage Clergy',
+
+    // Personal /me empty states
+    'meMissingProfileTitle'            => 'Profile Information Unavailable',
+    'meMissingProfileBody'             => 'Your registration was approved, but your profile information is unavailable. Please contact your parish office.',
+    'meIdentityUnavailableTitle'       => 'Member Record Could Not Be Matched',
+    'meIdentityUnavailableBody'        => 'We could not safely match your account to a member record. Please contact your parish office or administrator for assistance.',
+    'meNoParishTitle'                  => 'No Parish Connected',
+    'meNoParishBody'                   => 'You are not currently connected to a parish. Submit a request to join a parish so an administrator can review and connect your account.',
+    'meClergyNoParishTitle'            => 'Awaiting Parish Assignment',
+    'meEmptyStateStatusBadge'          => 'Action Required',
 ];

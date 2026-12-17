@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
+    <meta name="csrf-header" content="<?= esc(config('Security')->headerName, 'attr') ?>">
     <script {csp-script-nonce}>
         (function() {
             var storageKey = 'ekklesiaONLINE-theme';
@@ -36,6 +37,9 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- Chart.js -->
     <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+    <!-- L4: Shared CSRF helper for native fetch POST calls -->
+    <script {csp-script-nonce} src="<?= base_url('assets/js/csrf.js') ?>"></script>
 
     <style {csp-style-nonce}>
         :root {
@@ -566,6 +570,8 @@
         // CI4 accepts the token via the X-CSRF-TOKEN request header.
         (function() {
             var token = document.querySelector('meta[name="csrf-token"]');
+            var headerMeta = document.querySelector('meta[name="csrf-header"]');
+            var csrfHeaderName = (headerMeta && headerMeta.getAttribute('content')) || 'X-CSRF-TOKEN';
             var pendingWrites = {};
 
             function requestKey(url, method) {
@@ -575,7 +581,7 @@
             if (token) {
                 $.ajaxSetup({
                     beforeSend: function(xhr) {
-                        xhr.setRequestHeader('X-CSRF-TOKEN', token.getAttribute('content'));
+                        xhr.setRequestHeader(csrfHeaderName, token.getAttribute('content'));
                     }
                 });
             }
@@ -618,6 +624,18 @@
                         delete pendingWrites[key];
                     }
                 });
+            });
+
+            // Keep the meta token in sync: session CSRF regenerates the hash
+            // after each verified request, and AJAX responses echo the new
+            // token via the configured CSRF header (csrfTokenHeader filter).
+            $(document).ajaxComplete(function(_event, xhr) {
+                var newToken = xhr && typeof xhr.getResponseHeader === 'function' ?
+                    xhr.getResponseHeader(csrfHeaderName) :
+                    null;
+                if (newToken && token) {
+                    token.setAttribute('content', newToken);
+                }
             });
 
             $(document).ajaxError(function(_event, xhr) {

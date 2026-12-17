@@ -257,6 +257,7 @@ class EmailSettingsService
             'RECIPIENT_POLICY_REJECTED'  => lang('Email.recipientPolicyRejected'),
             'SMTP_CONNECTION_FAILED'     => lang('Email.smtpConnectionFailed'),
             'SMTP_TLS_FAILED'            => lang('Email.smtpTlsFailed'),
+            'SMTP_RATE_LIMITED'          => lang('Email.smtpRateLimited'),
             'GMAIL_GRANT_INVALID'        => lang('Email.gmailGrantInvalid'),
             'GMAIL_SCOPE_INSUFFICIENT'   => lang('Email.gmailScopeInsufficient'),
             'GMAIL_RATE_LIMITED'         => lang('Email.gmailRateLimited'),

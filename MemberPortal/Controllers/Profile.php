@@ -55,7 +55,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -65,6 +69,9 @@ class Profile extends BaseController
         ]);
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
+        $storedPicturePath = trim((string) ($profile['profile_picture'] ?? ''));
+        $data['hasProfilePicture'] = $storedPicturePath !== ''
+            && $this->resolveStoredUploadAbsolutePath($storedPicturePath, (int) $user->id) !== null;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
         $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);
@@ -73,6 +80,8 @@ class Profile extends BaseController
         $data['otherAffiliations'] = $this->resolveAllParishAffiliations((int) $user->id, (int) ($profile['parish_id'] ?? 0));
         $data['completionPct'] = $this->calculateCompletionPct($profile);
         $data['completionChecklist'] = $this->resolveCompletionChecklist($profile);
+        $data['baptismRecordStatus'] = $this->resolveBaptismRecordStatus($profile, $user);
+        $data['hasHomeParish'] = ((int) ($this->getHomeparishId() ?? 0)) > 0;
         $data['registrationStatus'] = $state['status'];
         $data['userGroups'] = $this->resolveLoggedInGroups($user);
         $data['securityStatus'] = $this->resolveTrustedDeviceStatus((int) $user->id);
@@ -103,7 +112,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -113,6 +126,9 @@ class Profile extends BaseController
         ]);
         // Override profile with the one we just fetched
         $data['profile'] = $profile;
+        $storedPicturePath = trim((string) ($profile['profile_picture'] ?? ''));
+        $data['hasProfilePicture'] = $storedPicturePath !== ''
+            && $this->resolveStoredUploadAbsolutePath($storedPicturePath, (int) $user->id) !== null;
         $data['isElevatedAdmin'] = $isElevatedAdmin;
         $data['isClergy'] = $user->inGroup('clergy');
         $data['isClergyAwaitingAppointment'] = $this->isClergyAwaitingAppointment($user, $profile);
@@ -127,6 +143,8 @@ class Profile extends BaseController
             $statusOptions[$status] = MembershipStatusService::label($status);
         }
         $data['membershipStatusOptions'] = $statusOptions;
+        $data['baptismRecordStatus'] = $this->resolveBaptismRecordStatus($profile, $user);
+        $data['hasHomeParish'] = ((int) ($this->getHomeparishId() ?? 0)) > 0;
         $data['registrationStatus'] = $state['status'];
         $data['primaryParishId'] = (int) ($profile['parish_id'] ?? 0);
         $data['pendingParishId'] = (int) ($state['registration_request']['parish_id'] ?? 0);
@@ -163,7 +181,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $rules = [
@@ -179,7 +201,6 @@ class Profile extends BaseController
             'zip' => 'permit_empty|string|max_length[20]',
             'country' => 'permit_empty|valid_country',
             'birth_date' => 'permit_empty|valid_date',
-            'baptism_date' => 'permit_empty|valid_date',
             'spiritual_gifts' => 'permit_empty|string',
             'locale' => 'permit_empty|in_list[en,es,fr]',
             'profile_picture' => 'permit_empty|uploaded[profile_picture]|max_size[profile_picture,2048]|is_image[profile_picture]|mime_in[profile_picture,image/jpg,image/jpeg,image/png,image/gif]',
@@ -206,7 +227,6 @@ class Profile extends BaseController
             'zip' => $this->request->getPost('zip'),
             'country' => $this->request->getPost('country') ?: null,
             'birth_date' => $this->request->getPost('birth_date') ?: null,
-            'baptism_date' => $this->request->getPost('baptism_date') ?: null,
             'spiritual_gifts' => $this->request->getPost('spiritual_gifts'),
             'locale' => $this->request->getPost('locale') ?: 'en',
         ];
@@ -373,12 +393,14 @@ class Profile extends BaseController
             || $user->inGroup('dioceseadmin')
             || $user->inGroup('parishadmin');
 
+        $isLegacyMissingProfile = $registrationRequest === null && !$profile;
+
         return [
             'profile' => $profile,
             'registration_request' => $registrationRequest,
             'status' => $status,
             'requires_completion' => !$isStaffAdmin
-                && (($status === 'pending_profile') || !$profile),
+                && ($status === 'pending_profile' || $isLegacyMissingProfile),
         ];
     }
 
@@ -621,7 +643,7 @@ class Profile extends BaseController
      * Resolve the member-facing completion checklist shown on the profile overview.
      * Optional address lines and region-specific postal fields are intentionally not required.
      *
-     * @return array{name: bool, phone: bool, address: bool, birth_date: bool, baptism_date: bool, spiritual_gifts: bool, profile_picture: bool}
+     * @return array{name: bool, phone: bool, address: bool, birth_date: bool, spiritual_gifts: bool, profile_picture: bool}
      */
     protected function resolveCompletionChecklist(?array $profile): array
     {
@@ -630,7 +652,6 @@ class Profile extends BaseController
             'phone' => false,
             'address' => false,
             'birth_date' => false,
-            'baptism_date' => false,
             'spiritual_gifts' => false,
             'profile_picture' => false,
         ];
@@ -651,7 +672,6 @@ class Profile extends BaseController
             && $filled('city')
             && $filled('country');
         $checklist['birth_date'] = $filled('birth_date');
-        $checklist['baptism_date'] = $filled('baptism_date');
         $checklist['spiritual_gifts'] = $filled('spiritual_gifts');
         $checklist['profile_picture'] = $filled('profile_picture');
 
@@ -662,12 +682,51 @@ class Profile extends BaseController
      * Calculate profile completion percentage from the same checklist the
      * member sees, rather than an unrelated field-weighted score.
      */
-    private function calculateCompletionPct(?array $profile): int
+    protected function calculateCompletionPct(?array $profile): int
     {
         $checklist = $this->resolveCompletionChecklist($profile);
         $filled = count(array_filter($checklist));
 
         return (int) round(($filled / count($checklist)) * 100);
+    }
+
+    /**
+     * Resolve canonical parish-recorded baptism status from sacramental_record
+     * without falling back to raw profile.baptism_date.
+     *
+     * @return array{is_recorded: bool, baptism_date: ?string}
+     */
+    protected function resolveBaptismRecordStatus(?array $profile, $user = null): array
+    {
+        $status = [
+            'is_recorded' => false,
+            'baptism_date' => null,
+        ];
+
+        $personId = (int) ($profile['person_id'] ?? 0);
+        if ($personId <= 0) {
+            return $status;
+        }
+
+        $parishId = $this->getHomeparishId();
+        if ($parishId <= 0) {
+            $parishId = (int) ($profile['parish_id'] ?? 0);
+        }
+        if ($parishId <= 0) {
+            return $status;
+        }
+
+        $db = db_connect();
+        if (!$db->tableExists('sacramental_record') || !$db->tableExists('person')) {
+            return $status;
+        }
+
+        $computed = (new \App\Services\SacramentFlagSyncService())->recomputeForPerson($personId, $parishId);
+
+        return [
+            'is_recorded' => (bool) ($computed['is_baptized'] ?? false),
+            'baptism_date' => $computed['baptism_date'] ?? null,
+        ];
     }
 
     /**

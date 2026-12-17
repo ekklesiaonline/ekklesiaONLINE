@@ -374,6 +374,72 @@ abstract class BaseController extends Controller
     }
 
     /**
+     * Resolve the user's live primary/member parish affiliation ID without
+     * falling back to the legacy profile.parish_id mirror.
+     */
+    protected function resolveLiveHomeParishId(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $db = db_connect();
+        $today = date('Y-m-d');
+        $hasEndDate = false;
+        $hasIsMember = false;
+        $hasMembershipStatus = false;
+
+        try {
+            if (! $db->tableExists('parish_affiliation')) {
+                return 0;
+            }
+            $hasEndDate          = $db->fieldExists('end_date', 'parish_affiliation');
+            $hasIsMember         = $db->fieldExists('is_member', 'parish_affiliation');
+            $hasMembershipStatus = $db->fieldExists('membership_status', 'parish_affiliation');
+        } catch (\Throwable $e) {
+            return 0;
+        }
+
+        try {
+            $builder = $db->table('parish_affiliation')
+                ->select('parish_id')
+                ->where('linked_user_id', $userId)
+                ->where('deleted_at IS NULL', null, false);
+
+            if ($hasEndDate) {
+                $builder->groupStart()
+                    ->where('end_date IS NULL', null, false)
+                    ->orWhere('end_date >', $today)
+                    ->groupEnd();
+            }
+
+            if ($hasIsMember) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhere('is_member', 1)
+                    ->groupEnd();
+            } elseif ($hasMembershipStatus) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhereIn('membership_status', ['member', 'inactive'])
+                    ->groupEnd();
+            } else {
+                $builder->where('is_primary', 1);
+            }
+
+            $affiliation = $builder
+                ->orderBy('is_primary', 'DESC')
+                ->orderBy('updated_at', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            return (int) ($affiliation['parish_id'] ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
      * Home parish is the user's primary active parish affiliation, falling
      * back to the profile parish for accounts without an affiliation yet
      * (e.g. registration pending review).
@@ -382,81 +448,33 @@ abstract class BaseController extends Controller
     {
         if ($this->parishId === null) {
             $userId = (int) (auth()->id() ?? 0);
-            $db = db_connect();
-            $today = date('Y-m-d');
-            $hasEndDate = false;
-            $hasIsMember = false;
-            $hasMembershipStatus = false;
-
-            if ($userId > 0) {
-                try {
-                    if ($db->tableExists('parish_affiliation')) {
-                        $hasEndDate          = $db->fieldExists('end_date', 'parish_affiliation');
-                        $hasIsMember         = $db->fieldExists('is_member', 'parish_affiliation');
-                        $hasMembershipStatus = $db->fieldExists('membership_status', 'parish_affiliation');
-                    }
-                } catch (\Throwable $e) {
-                    $hasEndDate          = false;
-                    $hasIsMember         = false;
-                    $hasMembershipStatus = false;
-                }
-
-                try {
-                    $builder = $db->table('parish_affiliation')
-                        ->select('parish_id')
-                        ->where('linked_user_id', $userId)
-                        ->where('deleted_at IS NULL', null, false);
-
-                    if ($hasEndDate) {
-                        $builder->groupStart()
-                            ->where('end_date IS NULL', null, false)
-                            ->orWhere('end_date >', $today)
-                            ->groupEnd();
-                    }
-
-                    if ($hasIsMember) {
-                        $builder->groupStart()
-                            ->where('is_primary', 1)
-                            ->orWhere('is_member', 1)
-                            ->groupEnd();
-                    } elseif ($hasMembershipStatus) {
-                        $builder->groupStart()
-                            ->where('is_primary', 1)
-                            ->orWhereIn('membership_status', ['member', 'inactive'])
-                            ->groupEnd();
-                    } else {
-                        $builder->where('is_primary', 1);
-                    }
-
-                    $affiliation = $builder
-                        ->orderBy('is_primary', 'DESC')
-                        ->orderBy('updated_at', 'DESC')
-                        ->get()
-                        ->getRowArray();
-                    $this->parishId = (int) ($affiliation['parish_id'] ?? 0);
-                } catch (\Throwable $e) {
-                    $this->parishId = 0;
-                }
-            }
+            $this->parishId = $this->resolveLiveHomeParishId($userId);
 
             if (! $this->parishId) {
                 $profile = $this->getProfile();
                 if ($profile) {
                     $profileParishId = (int) ($profile['parish_id'] ?? 0);
-                    if ($profileParishId > 0 && $userId > 0 && $hasEndDate) {
+                    if ($profileParishId > 0 && $userId > 0) {
+                        $db = db_connect();
+                        $today = date('Y-m-d');
                         try {
-                            $endedRow = $db->table('parish_affiliation')
-                                ->select('id')
-                                ->where('linked_user_id', $userId)
-                                ->where('parish_id', $profileParishId)
-                                ->where('deleted_at IS NULL', null, false)
-                                ->where('end_date IS NOT NULL', null, false)
-                                ->where('end_date <=', $today)
-                                ->get()
-                                ->getRowArray();
+                            if ($db->tableExists('parish_affiliation')) {
+                                $hasEndDate = $db->fieldExists('end_date', 'parish_affiliation');
+                                $inactiveRowBuilder = $db->table('parish_affiliation')
+                                    ->select('id')
+                                    ->where('linked_user_id', $userId)
+                                    ->where('parish_id', $profileParishId);
 
-                            if ($endedRow !== null) {
-                                $profileParishId = 0;
+                                $inactiveRowBuilder->groupStart()
+                                    ->where('deleted_at IS NOT NULL', null, false);
+                                if ($hasEndDate) {
+                                    $inactiveRowBuilder->orWhere('end_date <=', $today);
+                                }
+                                $inactiveRowBuilder->groupEnd();
+
+                                if ($inactiveRowBuilder->get()->getRowArray() !== null) {
+                                    $profileParishId = 0;
+                                }
                             }
                         } catch (\Throwable $e) {
                             // Leave profile parish as-is if table unavailable.
@@ -907,6 +925,7 @@ abstract class BaseController extends Controller
     {
         $hasProfile = is_array($profile) && !empty($profile['id']);
         $status = $this->getRegistrationStatus($registrationRequest);
+        $isLegacyMissingProfile = $registrationRequest === null && !$hasProfile;
 
         $user = auth()->user();
         $isStaffAdmin = $user && (
@@ -917,7 +936,7 @@ abstract class BaseController extends Controller
         );
 
         $profilePending = !$isStaffAdmin
-            && (($status === 'pending_profile') || !$hasProfile);
+            && ($status === 'pending_profile' || $isLegacyMissingProfile);
 
         return [
             'profile_pending' => $profilePending,
@@ -1237,7 +1256,7 @@ abstract class BaseController extends Controller
      * can_access is the authorization decision; is_ready also requires the
      * canonical person and home parish needed for /me to render usefully.
      *
-     * @return array{can_access: bool, has_profile: bool, person_id: int, parish_id: int, is_ready: bool}
+     * @return array{can_access: bool, has_profile: bool, has_live_affiliation: bool, person_id: int, parish_id: int, is_ready: bool}
      */
     protected function resolveParishLifeContext(?array $profile = null): array
     {
@@ -1246,10 +1265,12 @@ abstract class BaseController extends Controller
         $personId = 0;
         $parishId = 0;
         $hasProfile = false;
+        $hasLiveAffiliation = false;
 
         if ($user !== null) {
             $profile = $profile ?? $this->getProfile();
             $hasProfile = is_array($profile) && (int) ($profile['id'] ?? 0) > 0;
+            $hasLiveAffiliation = $this->resolveLiveHomeParishId((int) $user->id) > 0;
             $personId = $this->resolveCanonicalPersonIdForUser((int) $user->id, $profile);
             $parishId = (int) ($this->getHomeparishId() ?? 0);
         }
@@ -1257,6 +1278,7 @@ abstract class BaseController extends Controller
         return [
             'can_access' => $canAccess,
             'has_profile' => $hasProfile,
+            'has_live_affiliation' => $hasLiveAffiliation,
             'person_id' => $personId,
             'parish_id' => $parishId,
             'is_ready' => $canAccess && $hasProfile && $personId > 0 && $parishId > 0,
@@ -1357,7 +1379,7 @@ abstract class BaseController extends Controller
      * Get common view data that should be available in all views
      * (profile, parish, page_title, role flags, etc.)
      */
-    protected function getCommonViewData($pageTitle = null): array
+    protected function getCommonViewData($pageTitle = null, bool $resolveOperationalParish = true): array
     {
         $currentProfile = $this->getProfile();
 
@@ -1392,7 +1414,9 @@ abstract class BaseController extends Controller
         $data['show_parish_life_nav'] = $parishLifeContext['is_ready'];
 
         // Get current parish info
-        $parishId = $this->getOperationalparishId();
+        $parishId = $resolveOperationalParish
+            ? $this->getOperationalparishId()
+            : $this->getDeliberateParishSelectionId();
         if ($parishId) {
             $parishModel = model('ParishModel');
             $data['parish'] = $parishModel->findWithHierarchy((int) $parishId) ?? $parishModel->find($parishId);

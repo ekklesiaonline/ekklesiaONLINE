@@ -99,11 +99,19 @@ final class LayoutAndAssetExtractionTest extends CIUnitTestCase
 
         foreach ($layouts as $layout) {
             $source = file_get_contents(ROOTPATH . $layout);
-            $this->assertStringContainsString(
-                'csrf-token',
-                $source,
-                "Layout {$layout} must have the CSRF meta tag."
-            );
+            foreach ([
+                'meta name="csrf-token"',
+                'meta name="csrf-header"',
+                'assets/js/csrf.js',
+                '$(document).ajaxComplete',
+                'getResponseHeader(csrfHeaderName)',
+            ] as $needle) {
+                $this->assertStringContainsString(
+                    $needle,
+                    $source,
+                    "Layout {$layout} must include CSRF contract needle: {$needle}."
+                );
+            }
         }
     }
 

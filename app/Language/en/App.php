@@ -39,7 +39,7 @@ return [
     'navAccount'          => 'Account',
     'navPersonalSection'  => 'Personal',
     'personalHubNavigation' => 'Personal Hub navigation',
-    'navWorkspaceDashboard' => 'Workspace Dashboard',
+    'navWorkspaceDashboard' => 'Dashboard',
     'navSecurity'         => 'Security',
     'navLogout'           => 'Logout',
     'userMenu'            => 'User menu',
