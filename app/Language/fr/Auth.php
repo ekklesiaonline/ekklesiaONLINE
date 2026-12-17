@@ -144,6 +144,10 @@ return [
     // Trusted devices (Security page)
     'trustedDevicesTitle'        => 'Appareils de confiance',
     'trustedDevicesIntro'        => 'Les appareils que vous avez vérifiés peuvent se connecter sans code courriel jusqu\'à leur expiration ou révocation.',
+    'trustedDevicesActiveCount'  => '{0} appareil(s) de confiance actif(s)',
+    'thisDeviceTrusted'          => 'Cet appareil est de confiance',
+    'thisDeviceNotTrusted'       => 'Cet appareil n\'est pas de confiance',
+    'manageTrustedDevices'       => 'Gérer la sécurité et les appareils',
     'noTrustedDevices'           => 'Aucun appareil de confiance pour le moment. Après la vérification d\'un nouvel appareil, il apparaîtra ici.',
     'deviceColumn'               => 'Appareil',
     'lastIpColumn'               => 'Dernière IP',

@@ -120,7 +120,11 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $this->assertStringContainsString('account-dropdown', $html);
         $this->assertStringContainsString('data-bs-toggle="dropdown"', $html);
         $this->assertStringContainsString('href="' . esc(base_url('session/devices'), 'attr') . '"', $html);
-        $this->assertStringContainsString('href="' . esc(base_url('profile/edit'), 'attr') . '"', $html);
+        $this->assertStringContainsString(
+            'href="' . esc(base_url('profile/edit') . '?return_to=' . rawurlencode('/session/devices'), 'attr') . '"',
+            $html,
+            'Editing from a personal-hub page should preserve that page as the post-save context.'
+        );
         $this->assertStringContainsString('href="' . esc(base_url('logout'), 'attr') . '"', $html);
         $this->assertStringNotContainsString(esc(lang('App.navWorkspaceDashboard')), $html, 'A member landing on /me should not see a duplicate workspace-dashboard item.');
         $this->assertStringNotContainsString('href="' . esc(base_url('me/clergy-transfer'), 'attr') . '"', $html);
@@ -254,6 +258,19 @@ final class PersonalNavigationTest extends CIUnitTestCase
 
         $this->assertStringNotContainsString(esc(lang('App.navWorkspaceDashboard')), $html);
         $this->assertStringContainsString('href="' . esc(base_url('profile'), 'attr') . '"', $html);
+    }
+
+    public function testWorkspaceAccountMenuEditLinkDoesNotInventPersonalReturnContext(): void
+    {
+        $this->injectAuthUser(['parishadmin'], ['dashboard.view', 'profile.edit', 'member.view']);
+        $this->injectRequestPath('parish/dashboard');
+
+        $html = (string) view('MemberPortal\Views\Session/devices', $this->commonLayoutViewData([
+            'dashboard_landing_path' => '/parish/dashboard',
+        ]));
+
+        $this->assertStringContainsString('href="' . esc(base_url('profile/edit'), 'attr') . '"', $html);
+        $this->assertStringNotContainsString('return_to=', $html);
     }
 
     public function testTopRightAccountMenuStructureAndLanguageIcon(): void

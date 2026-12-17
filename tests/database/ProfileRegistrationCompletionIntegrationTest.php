@@ -139,8 +139,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
 
         if (in_array('requested_parish_id', $registrationColumns, true)) {
             $this->assertSame($parishId, (int) ($registration['requested_parish_id'] ?? 0));
-        } elseif (in_array('requested_parish_id', $registrationColumns, true)) {
-            $this->assertSame($parishId, (int) ($registration['requested_parish_id'] ?? 0));
         }
 
         $auditRows = [];
@@ -299,8 +297,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         $profileScopeId = $this->profileScopeParishId(null);
         if ($this->columnExists($profileTable, 'parish_id')) {
             $profilePayload['parish_id'] = $profileScopeId;
-        } elseif ($this->columnExists($profileTable, 'parish_id')) {
-            $profilePayload['parish_id'] = $profileScopeId;
         }
 
         $profilePayload = $this->filterPayloadByColumns($profileTable, $profilePayload);
@@ -335,9 +331,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         if (in_array('requested_parish_id', $requestColumns, true)) {
             $requestPayload['requested_parish_id'] = null;
         }
-        if (in_array('requested_parish_id', $requestColumns, true)) {
-            $requestPayload['requested_parish_id'] = null;
-        }
         $this->db->table($requestTable)->insert($requestPayload);
 
         return [$userId, $provinceId, $dioceseId, $parishId];
@@ -358,8 +351,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
             $profilePayload['locale'] = 'en';
         }
         if ($this->columnExists($profileTable, 'parish_id')) {
-            $profilePayload['parish_id'] = $parishId;
-        } elseif ($this->columnExists($profileTable, 'parish_id')) {
             $profilePayload['parish_id'] = $parishId;
         }
 
@@ -451,12 +442,12 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
                 return true;
             }
 
-            public function id(): ?int
+            public function id(): int
             {
                 return $this->userIdForTest;
             }
 
-            public function user(): ?User
+            public function user(): User
             {
                 return $this->fakeUser;
             }
@@ -648,7 +639,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
                 province_id INTEGER NULL,
                 diocese_id INTEGER NULL,
                 requested_parish_id INTEGER NULL,
-                requested_parish_id INTEGER NULL,
                 status TEXT NULL,
                 requested_role TEXT NULL,
                 reviewed_by INTEGER NULL,
@@ -663,7 +653,6 @@ final class ProfileRegistrationCompletionIntegrationTest extends CIUnitTestCase
         $resolved = $this->resolveTableName('user_registration_request');
         $this->ensureColumnExists($resolved, 'province_id', 'INTEGER NULL');
         $this->ensureColumnExists($resolved, 'diocese_id', 'INTEGER NULL');
-        $this->ensureColumnExists($resolved, 'requested_parish_id', 'INTEGER NULL');
         $this->ensureColumnExists($resolved, 'requested_parish_id', 'INTEGER NULL');
         $this->ensureColumnExists($resolved, 'requested_role', 'TEXT NULL');
         $this->ensureColumnExists($resolved, 'reviewed_by', 'INTEGER NULL');

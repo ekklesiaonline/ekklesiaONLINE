@@ -49,6 +49,14 @@ $dashboardLandingPathAccountMenu = isset($dashboard_landing_path) && trim((strin
     ? trim((string) $dashboard_landing_path, '/')
     : '';
 $showWorkspaceDashboardAccountMenu = $dashboardLandingPathAccountMenu !== '' && $dashboardLandingPathAccountMenu !== 'me';
+$currentAccountMenuPath = '/' . trim((string) uri_string(), '/');
+$personalAccountMenuReturnTo = in_array($currentAccountMenuPath, ['/me', '/profile', '/session/devices', '/me/clergy-transfer'], true)
+    ? $currentAccountMenuPath
+    : null;
+$editProfileAccountMenuUrl = base_url('profile/edit');
+if ($personalAccountMenuReturnTo !== null && $personalAccountMenuReturnTo !== '/profile') {
+    $editProfileAccountMenuUrl .= '?return_to=' . rawurlencode($personalAccountMenuReturnTo);
+}
 ?>
 
 <div class="dropdown account-dropdown">
@@ -88,7 +96,7 @@ $showWorkspaceDashboardAccountMenu = $dashboardLandingPathAccountMenu !== '' && 
         </li>
         <?php if ($canEditProfileAccountMenu): ?>
             <li>
-                <a class="dropdown-item" href="<?= esc(base_url('profile/edit'), 'attr') ?>">
+                <a class="dropdown-item" href="<?= esc($editProfileAccountMenuUrl, 'attr') ?>">
                     <i class="bi bi-pencil" aria-hidden="true"></i>
                     <span><?= esc(lang('Profile.editProfile')) ?></span>
                 </a>

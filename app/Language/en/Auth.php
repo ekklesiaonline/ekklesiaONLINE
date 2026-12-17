@@ -166,6 +166,10 @@ return [
     // Trusted devices (Security page)
     'trustedDevicesTitle'        => 'Trusted Devices',
     'trustedDevicesIntro'        => 'Devices you have verified can sign in without an email code until they expire or are revoked.',
+    'trustedDevicesActiveCount'  => '{0} trusted device(s) active',
+    'thisDeviceTrusted'          => 'This device is trusted',
+    'thisDeviceNotTrusted'       => 'This device is not trusted',
+    'manageTrustedDevices'       => 'Manage security & devices',
     'noTrustedDevices'           => 'No trusted devices yet. After verifying a new device it will appear here.',
     'deviceColumn'               => 'Device',
     'lastIpColumn'               => 'Last IP',
