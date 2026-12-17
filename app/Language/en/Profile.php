@@ -142,6 +142,7 @@ return [
     'canonicalIdentityEditHint' => 'Updates to these identity fields also update your canonical person record.',
     'identityResolutionUnavailable' => 'We could not safely verify your canonical member identity. Please contact your parish office.',
     'parishLifeUnavailable' => 'Your parish participation is currently unavailable. Review your profile or contact your parish office for assistance.',
+    'missingProfileIntegrityNotice' => 'Your registration was approved, but your profile information is unavailable. Please contact your parish office.',
     'username'            => 'Username',
     'memberSince'         => 'Member Since',
     'lastUpdated'         => 'Last Updated',

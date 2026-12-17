@@ -55,7 +55,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -77,6 +81,7 @@ class Profile extends BaseController
         $data['completionPct'] = $this->calculateCompletionPct($profile);
         $data['completionChecklist'] = $this->resolveCompletionChecklist($profile);
         $data['baptismRecordStatus'] = $this->resolveBaptismRecordStatus($profile, $user);
+        $data['hasHomeParish'] = ((int) ($this->getHomeparishId() ?? 0)) > 0;
         $data['registrationStatus'] = $state['status'];
         $data['userGroups'] = $this->resolveLoggedInGroups($user);
         $data['securityStatus'] = $this->resolveTrustedDeviceStatus((int) $user->id);
@@ -107,7 +112,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $isElevatedAdmin = $this->isElevatedAdmin($user);
@@ -135,6 +144,7 @@ class Profile extends BaseController
         }
         $data['membershipStatusOptions'] = $statusOptions;
         $data['baptismRecordStatus'] = $this->resolveBaptismRecordStatus($profile, $user);
+        $data['hasHomeParish'] = ((int) ($this->getHomeparishId() ?? 0)) > 0;
         $data['registrationStatus'] = $state['status'];
         $data['primaryParishId'] = (int) ($profile['parish_id'] ?? 0);
         $data['pendingParishId'] = (int) ($state['registration_request']['parish_id'] ?? 0);
@@ -171,7 +181,11 @@ class Profile extends BaseController
         $profile = $state['profile'];
 
         if (!$profile) {
-            return redirect()->to('/profile/complete')->with('error', lang('Profile.pendingProfileRedirectNotice'));
+            $fallbackPath = $this->canAccessMyDashboard($user)
+                ? '/me'
+                : $this->resolveDashboardScope($user)['route'];
+
+            return redirect()->to($fallbackPath)->with('error', lang('Profile.missingProfileIntegrityNotice'));
         }
 
         $rules = [
@@ -379,12 +393,14 @@ class Profile extends BaseController
             || $user->inGroup('dioceseadmin')
             || $user->inGroup('parishadmin');
 
+        $isLegacyMissingProfile = $registrationRequest === null && !$profile;
+
         return [
             'profile' => $profile,
             'registration_request' => $registrationRequest,
             'status' => $status,
             'requires_completion' => !$isStaffAdmin
-                && (($status === 'pending_profile') || !$profile),
+                && ($status === 'pending_profile' || $isLegacyMissingProfile),
         ];
     }
 

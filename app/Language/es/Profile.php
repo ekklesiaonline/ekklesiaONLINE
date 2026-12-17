@@ -187,5 +187,6 @@ return [
     'canonicalIdentityEditHint' => 'Las actualizaciones de estos campos de identidad también actualizan su registro de persona canónica.',
     'identityResolutionUnavailable' => 'No pudimos verificar con seguridad tu identidad canónica de miembro. Comunícate con la oficina de tu parroquia.',
     'parishLifeUnavailable' => 'Tu participación parroquial no está disponible actualmente. Revisa tu perfil o comunícate con la oficina de tu parroquia para obtener ayuda.',
+    'missingProfileIntegrityNotice' => 'Tu registro fue aprobado, pero la información de tu perfil no está disponible. Comunícate con la oficina de tu parroquia.',
     'clergyJoinParishManagedByDiocese' => 'Las asignaciones parroquiales del clero son gestionadas por la oficina diocesana una vez aprobado el nombramiento.',
 ];

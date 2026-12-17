@@ -552,6 +552,15 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'Profile.parishSacramentalRecordLabel',
                 'Profile.baptismRecordedByParish',
                 'Profile.baptismNotRecordedYet',
+                'Profile.missingProfileIntegrityNotice',
+                'Dashboard.meMissingProfileTitle',
+                'Dashboard.meMissingProfileBody',
+                'Dashboard.meIdentityUnavailableTitle',
+                'Dashboard.meIdentityUnavailableBody',
+                'Dashboard.meNoParishTitle',
+                'Dashboard.meNoParishBody',
+                'Dashboard.meClergyNoParishTitle',
+                'Dashboard.meEmptyStateStatusBadge',
             ] as $key) {
                 $label = lang($key, [1, 6], $locale);
 

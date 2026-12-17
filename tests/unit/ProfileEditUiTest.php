@@ -146,7 +146,7 @@ final class ProfileEditUiTest extends CIUnitTestCase
         }
 
         $this->assertStringContainsString(
-            'value="' . esc('O\'Brien "Test" <script>', 'attr') . '"',
+            'value="' . esc('O\'Brien "Test" <script>') . '"',
             $html
         );
         $this->assertStringNotContainsString('<script>', $html);

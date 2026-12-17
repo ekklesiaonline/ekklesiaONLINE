@@ -111,6 +111,7 @@ $canEditProfile = !empty($can_edit_profile);
 $canViewParishLife = !empty($can_access_my_dashboard) && !empty($show_parish_life_nav);
 $profileEditReturnUrl = base_url('profile/edit') . '?return_to=' . rawurlencode('/profile');
 $sacramentalRecordsUrl = base_url('me') . '#sacraments';
+$hasHomeParish = isset($hasHomeParish) ? (bool) $hasHomeParish : !empty($profile['parish_id']);
 $baptismRecordStatus = is_array($baptismRecordStatus ?? null) ? $baptismRecordStatus : [];
 $hasCanonicalBaptismRecord = !empty($baptismRecordStatus['is_recorded']);
 $baptismIndicatorBadgeColor = $hasCanonicalBaptismRecord ? 'success' : 'secondary';
@@ -168,7 +169,7 @@ $completionChecklistMeta = [
     <!-- Action Bar -->
     <div class="d-flex justify-content-start align-items-center mb-3 flex-wrap gap-2">
         <div class="d-flex gap-2">
-            <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
+            <?php if (!$hasHomeParish && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                     <button type="button" class="btn btn-outline-warning" disabled>
                         <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishPendingApproval')) ?>
@@ -306,7 +307,7 @@ $completionChecklistMeta = [
                                 <a href="<?= esc(base_url('session/devices'), 'attr') ?>" class="btn btn-outline-secondary btn-sm text-start">
                                     <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= esc(lang('Auth.manageTrustedDevices')) ?>
                                 </a>
-                                <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy && ($registrationStatus ?? '') !== 'pending_review'): ?>
+                                <?php if (!$hasHomeParish && !$isElevatedAdmin && !$isClergy && ($registrationStatus ?? '') !== 'pending_review'): ?>
                                     <a href="<?= esc(base_url('profile/join-parish'), 'attr') ?>" class="btn btn-outline-success btn-sm text-start">
                                         <i class="bi bi-building-add" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishTitle')) ?>
                                     </a>
