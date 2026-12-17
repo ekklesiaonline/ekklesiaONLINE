@@ -12,6 +12,7 @@ $filterMailingDiffers = (bool) ($filterMailingDiffers ?? false);
 $perPage         = (int) ($perPage ?? 10);
 $isSystemAdmin   = (bool) ($isSystemAdmin ?? false);
 $isProvinceAdmin = (bool) ($isProvinceAdmin ?? false);
+$canCreateParish = (bool) ($canCreateParish ?? (!$isProvinceAdmin && (($isDiocesanAdmin ?? false) || $isSystemAdmin)));
 $name = '';
 $current_page = (int) ($current_page ?? 1);
 $total_pages = (int) ($total_pages ?? 1);
@@ -53,10 +54,18 @@ $mailingDiffersOffUrl = base_url('parish_list?' . http_build_query($chipParams))
 ?>
 
 <div class="d-flex justify-content-start align-items-center mb-3">
-    <?php if ($isProvinceAdmin || ($isDiocesanAdmin ?? false) || $isSystemAdmin): ?>
+    <?php if ($canCreateParish): ?>
         <a href="<?= base_url('parish_list/create') ?>" class="btn btn-outline-primary me-2">
             <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Parishes.btn_addParish') ?>
         </a>
+    <?php elseif ($isProvinceAdmin): ?>
+        <button type="button"
+            class="btn btn-outline-secondary me-2"
+            disabled
+            aria-disabled="true"
+            title="<?= esc(lang('Diocesan.parishCreateRestricted')) ?>">
+            <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Parishes.btn_addParish') ?>
+        </button>
     <?php endif; ?>
     <a href="<?= $filterMailingDiffers ? $mailingDiffersOffUrl : $mailingDiffersOnUrl ?>"
         class="btn btn-sm <?= $filterMailingDiffers ? 'btn-primary' : 'btn-outline-secondary' ?> me-2">

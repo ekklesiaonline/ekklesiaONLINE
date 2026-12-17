@@ -68,7 +68,7 @@ class Parishes extends BaseController
 
         $isSystemAdmin = $this->isSystemAdmin();
 
-        if ($this->isProvinceAdmin()) {
+        if (!$isSystemAdmin && $this->isProvinceAdmin()) {
             $provinceId        = $this->resolveAdminProvinceId();
             $selectedDioceseId = (int) (session()->get('province_selected_diocese_id') ?? 0);
             $dioceseId         = $selectedDioceseId > 0 ? $selectedDioceseId : null;
@@ -97,6 +97,7 @@ class Parishes extends BaseController
                     'isProvinceAdmin'    => true,
                     'isDiocesanAdmin'    => false,
                     'isSystemAdmin'      => false,
+                    'canCreateParish'    => false,
                     'page_title'         => lang('Parishes.pageTitle'),
                     'search'             => $search,
                     'letter'             => $letter,
@@ -147,6 +148,7 @@ class Parishes extends BaseController
                 'isProvinceAdmin'    => false,
                 'isDiocesanAdmin'    => $isDiocesanAdmin,
                 'isSystemAdmin'      => $isSystemAdmin,
+                'canCreateParish'    => $this->canCreateParish(),
                 'page_title'         => lang('Parishes.pageTitle'),
                 'search'             => $search,
                 'letter'             => $letter,
@@ -189,45 +191,106 @@ class Parishes extends BaseController
             return redirect()->to('/parish_list')->with('error', lang('Diocesan.parishCreateRestricted'));
         }
 
-        $builder = db_connect()->table('diocese d')
-            ->select('d.id, d.name, p.province_number, p.name AS province_name')
-            ->join('province p', 'p.id = d.province_id', 'left')
-            ->orderBy('p.sort_order', 'ASC')
-            ->orderBy('p.province_number', 'ASC')
-            ->orderBy('d.name', 'ASC');
+        $isSystemAdmin = $this->isSystemAdmin();
 
-        if ($this->isDioceseAdmin() && !$this->isSystemAdmin()) {
-            $scopeDioceseId = $this->resolveDiocesanScopeId();
-            if ($scopeDioceseId <= 0) {
-                return redirect()->to('/parish_list')->with('error', lang('Diocesan.diocesanScopeResolveFailed'));
+        if ($isSystemAdmin) {
+            $provinces = $this->getProvinceOptions();
+            $diocesesByProvince = $this->getDiocesesByProvince();
+
+            if ($provinces === [] || $diocesesByProvince === []) {
+                return redirect()->to('/parish_list')->with('error', lang('Diocesan.dioceseNotFound'));
             }
-            $builder->where('d.id', $scopeDioceseId);
+
+            return view('Diocese\Views\Parishes/create', array_merge($this->getCommonViewData(lang('Parishes.createPageTitle')), [
+                'isSystemAdmin' => true,
+                'provinces' => $provinces,
+                'diocesesByProvince' => $diocesesByProvince,
+                'scopedDiocese' => null,
+            ]));
         }
 
-        $dioceses = $builder->get()->getResultArray();
+        $scopeDioceseId = $this->resolveDiocesanScopeId();
+        if ($scopeDioceseId <= 0) {
+            return redirect()->to('/parish_list')->with('error', lang('Diocesan.diocesanScopeResolveFailed'));
+        }
 
-        if ($dioceses === []) {
+        $scopedDiocese = db_connect()->table('diocese d')
+            ->select('d.id, d.name, d.province_id, p.province_number, p.name AS province_name')
+            ->join('province p', 'p.id = d.province_id', 'left')
+            ->where('d.id', $scopeDioceseId)
+            ->get()
+            ->getRowArray();
+
+        if (!is_array($scopedDiocese) || empty($scopedDiocese['id'])) {
             return redirect()->to('/parish_list')->with('error', lang('Diocesan.dioceseNotFound'));
         }
 
         return view('Diocese\Views\Parishes/create', array_merge($this->getCommonViewData(lang('Parishes.createPageTitle')), [
-            'dioceses' => $dioceses,
+            'isSystemAdmin' => false,
+            'provinces' => [],
+            'diocesesByProvince' => [],
+            'scopedDiocese' => $scopedDiocese,
         ]));
     }
 
     public function store()
     {
+        $isAjax = $this->request->isAJAX();
+
         if (!$this->canCreateParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.parishCreateRestricted'), 403, 'PARISH_CREATE_FORBIDDEN'), 403);
+            if ($isAjax) {
+                return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.parishCreateRestricted'), 403, 'PARISH_CREATE_FORBIDDEN'), 403);
+            }
+
+            return redirect()->to('/parish_list')->with('error', lang('Diocesan.parishCreateRestricted'));
         }
 
-        $dioceseId = (int) ($this->request->getPost('diocese_id') ?? 0);
-        if ($dioceseId <= 0) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.dioceseNotFound'), 400, 'MALFORMED_REQUEST'), 400);
+        $isSystemAdmin = $this->isSystemAdmin();
+        if ($isSystemAdmin) {
+            $rawDioceseId = trim((string) ($this->request->getPost('diocese_id') ?? ''));
+            $dioceseId = ctype_digit($rawDioceseId) ? (int) $rawDioceseId : 0;
+            if ($dioceseId <= 0) {
+                if ($isAjax) {
+                    return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.dioceseNotFound'), 400, 'MALFORMED_REQUEST'), 400);
+                }
+
+                return redirect()->back()->withInput()->with('error', lang('Diocesan.dioceseNotFound'));
+            }
+        } else {
+            $scopeDioceseId = $this->resolveDiocesanScopeId();
+            if ($scopeDioceseId <= 0) {
+                if ($isAjax) {
+                    return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.diocesanScopeResolveFailed'), 403, 'SCOPE_FORBIDDEN'), 403);
+                }
+
+                return redirect()->to('/parish_list')->with('error', lang('Diocesan.diocesanScopeResolveFailed'));
+            }
+
+            $rawDioceseId = $this->request->getPost('diocese_id');
+            $trimmedDioceseId = $rawDioceseId === null ? '' : trim((string) $rawDioceseId);
+            if ($trimmedDioceseId === '') {
+                $dioceseId = $scopeDioceseId;
+            } elseif (ctype_digit($trimmedDioceseId)) {
+                $dioceseId = (int) $trimmedDioceseId;
+            } else {
+                $dioceseId = 0;
+            }
+
+            if ($dioceseId <= 0) {
+                if ($isAjax) {
+                    return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.dioceseNotFound'), 400, 'MALFORMED_REQUEST'), 400);
+                }
+
+                return redirect()->back()->withInput()->with('error', lang('Diocesan.dioceseNotFound'));
+            }
         }
 
         if (!$this->canManageDioceseScope($dioceseId)) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.selectedParishOutsideScope'), 403, 'SCOPE_FORBIDDEN'), 403);
+            if ($isAjax) {
+                return $this->jsonResponse($this->apiErrorPayload(lang('Diocesan.selectedParishOutsideScope'), 403, 'SCOPE_FORBIDDEN'), 403);
+            }
+
+            return redirect()->to('/parish_list')->with('error', lang('Diocesan.selectedParishOutsideScope'));
         }
 
         $rules = [
@@ -251,8 +314,37 @@ class Parishes extends BaseController
             'mailing_country' => 'permit_empty|max_length[100]',
         ];
 
-        if (!$this->validate($rules)) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorInvalidInput'), 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
+        $validationInput = array_merge((array) $this->request->getPost(), ['diocese_id' => $dioceseId]);
+        if (!$this->validateData($validationInput, $rules)) {
+            if ($isAjax) {
+                return $this->jsonResponse($this->apiErrorPayload(lang('App.errorInvalidInput'), 422, 'VALIDATION_FAILED', $this->validator->getErrors()), 422);
+            }
+
+            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        if ($isSystemAdmin) {
+            $rawProvinceId = $this->request->getPost('province_id');
+            $trimmedProvinceId = $rawProvinceId === null ? '' : trim((string) $rawProvinceId);
+            if ($trimmedProvinceId !== '') {
+                $postedProvinceId = ctype_digit($trimmedProvinceId) ? (int) $trimmedProvinceId : 0;
+                $dioceseRow = $postedProvinceId > 0
+                    ? db_connect()->table('diocese')
+                        ->select('province_id')
+                        ->where('id', $dioceseId)
+                        ->get()
+                        ->getRowArray()
+                    : null;
+
+                if ($postedProvinceId <= 0 || (int) ($dioceseRow['province_id'] ?? 0) !== $postedProvinceId) {
+                    $errors = ['diocese_id' => lang('Parishes.dioceseProvinceMismatch')];
+                    if ($isAjax) {
+                        return $this->jsonResponse($this->apiErrorPayload(lang('Parishes.dioceseProvinceMismatch'), 422, 'VALIDATION_FAILED', $errors), 422);
+                    }
+
+                    return redirect()->back()->withInput()->with('errors', $errors);
+                }
+            }
         }
 
         $parishId = $this->parishModel->insert([
@@ -761,6 +853,10 @@ class Parishes extends BaseController
             return true;
         }
 
+        if ($this->isProvinceAdmin()) {
+            return false;
+        }
+
         return $this->hasParishEditPermission() && $this->isDioceseAdmin();
     }
 
@@ -770,6 +866,10 @@ class Parishes extends BaseController
             return true;
         }
 
+        if ($this->isProvinceAdmin()) {
+            return false;
+        }
+
         return $this->hasParishEditPermission() && $this->isDioceseAdmin();
     }
 
@@ -777,6 +877,10 @@ class Parishes extends BaseController
     {
         if ($this->isSystemAdmin()) {
             return true;
+        }
+
+        if ($this->isProvinceAdmin()) {
+            return false;
         }
 
         if (!$this->isDioceseAdmin() || !$this->hasParishEditPermission()) {
@@ -833,25 +937,6 @@ class Parishes extends BaseController
             || $this->checkPermission('diocese.admin');
     }
 
-    protected function resolveDiocesanScopeId(): int
-    {
-        $profile = $this->getProfile();
-
-        if (!empty($profile['diocese_id'])) {
-            return (int) $profile['diocese_id'];
-        }
-
-        $parishId = (int) ($this->getOperationalparishId() ?? 0);
-        if ($parishId > 0) {
-            $parish = $this->parishModel->find($parishId);
-            if (!empty($parish['diocese_id'])) {
-                return (int) $parish['diocese_id'];
-            }
-        }
-
-        return 0;
-    }
-
     protected function allowedAssignableRoles(): array
     {
         // Only diocesan/system administrators may create or remove parish admin accounts.
@@ -880,7 +965,7 @@ class Parishes extends BaseController
             ->orderBy('d.name', 'ASC');
 
         // Province admins may only assign parishes to dioceses within their province.
-        if ($this->isProvinceAdmin()) {
+        if (!$this->isSystemAdmin() && $this->isProvinceAdmin()) {
             $adminProvinceId = $this->resolveAdminProvinceId();
             if ($adminProvinceId > 0) {
                 $builder->where('d.province_id', $adminProvinceId);

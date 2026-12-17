@@ -2,32 +2,85 @@
 
 <?= $this->section('content') ?>
 
+<?php
+$isSystemAdmin = (bool) ($isSystemAdmin ?? false);
+$provinces = is_array($provinces ?? null) ? $provinces : [];
+$diocesesByProvince = is_array($diocesesByProvince ?? null) ? $diocesesByProvince : [];
+$scopedDiocese = is_array($scopedDiocese ?? null) ? $scopedDiocese : null;
+
+$rawProvinceOld = trim((string) old('province_id', ''));
+$rawDioceseOld = trim((string) old('diocese_id', ''));
+$selectedProvinceId = ctype_digit($rawProvinceOld) ? $rawProvinceOld : '';
+$selectedDioceseId = ctype_digit($rawDioceseOld) ? $rawDioceseOld : '';
+if ($isSystemAdmin && $selectedProvinceId === '' && $selectedDioceseId !== '') {
+    foreach ($diocesesByProvince as $provinceIdKey => $items) {
+        foreach ($items as $item) {
+            if ((string) ($item['id'] ?? '') === $selectedDioceseId) {
+                $selectedProvinceId = (string) $provinceIdKey;
+                break 2;
+            }
+        }
+    }
+}
+?>
+
 <div class="d-flex justify-content-start align-items-center mb-3">
     <a href="<?= base_url('parish_list') ?>" class="btn btn-outline-secondary"><?= lang('Parishes.btn_back') ?></a>
 </div>
 
 <div class="card">
+    <?php if (!$isSystemAdmin && $scopedDiocese !== null): ?>
+        <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-building-check text-primary" aria-hidden="true"></i>
+            <span>
+                <span class="text-muted"><?= lang('Parishes.dioceseScopeLabel') ?></span>
+                <strong class="ms-1"><?= esc((string) ($scopedDiocese['name'] ?? '')) ?></strong>
+            </span>
+        </div>
+    <?php endif; ?>
     <div class="card-body">
         <form method="post" action="<?= base_url('parish_list/store') ?>">
             <?= csrf_field() ?>
+            <?php if (!$isSystemAdmin && $scopedDiocese !== null): ?>
+                <input type="hidden" name="diocese_id" value="<?= (int) ($scopedDiocese['id'] ?? 0) ?>">
+            <?php endif; ?>
 
             <h5 class="mb-3"><?= lang('Parishes.sectionCongregationId') ?></h5>
             <div class="row g-3 mb-4">
-                <div class="col-md-8">
-                    <label for="name" class="form-label"><?= lang('Parishes.labelParishName') ?> *</label>
-                    <input type="text" class="form-control" id="name" name="name" value="<?= old('name') ?>" minlength="3" maxlength="255" required>
-                </div>
-                <div class="col-md-4">
-                    <label for="diocese_id" class="form-label"><?= lang('Parishes.labelDiocese') ?> *</label>
-                    <select class="form-select" id="diocese_id" name="diocese_id" required>
-                        <option value=""><?= lang('Parishes.placeholderSelectDiocese') ?></option>
-                        <?php foreach (($dioceses ?? []) as $diocese): ?>
-                            <option value="<?= (int) ($diocese['id'] ?? 0) ?>" <?= (string) old('diocese_id') === (string) ($diocese['id'] ?? 0) ? 'selected' : '' ?>>
-                                <?= esc((string) (($diocese['province_number'] ?? '') . ' - ' . ($diocese['name'] ?? ''))) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
+                <?php if ($isSystemAdmin): ?>
+                    <div class="col-lg-4 col-md-12">
+                        <label for="name" class="form-label"><?= lang('Parishes.labelParishName') ?> *</label>
+                        <input type="text" class="form-control" id="name" name="name" value="<?= old('name') ?>" minlength="3" maxlength="255" required>
+                    </div>
+                    <div class="col-lg-4 col-md-6">
+                        <label for="province_id" class="form-label"><?= lang('Parishes.labelProvince') ?> *</label>
+                        <select class="form-select" id="province_id" name="province_id" required>
+                            <option value=""><?= lang('Parishes.placeholderSelectProvince') ?></option>
+                            <?php foreach ($provinces as $province): ?>
+                                <?php
+                                $provinceId = (int) ($province['id'] ?? 0);
+                                $provinceNumber = trim((string) ($province['province_number'] ?? ''));
+                                $provinceName = trim((string) ($province['name'] ?? ''));
+                                $provinceLabel = $provinceNumber !== '' ? ($provinceNumber . ' - ' . $provinceName) : $provinceName;
+                                ?>
+                                <option value="<?= $provinceId ?>" <?= $selectedProvinceId === (string) $provinceId ? 'selected' : '' ?>>
+                                    <?= esc($provinceLabel) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-lg-4 col-md-6">
+                        <label for="diocese_id" class="form-label"><?= lang('Parishes.labelDiocese') ?> *</label>
+                        <select class="form-select" id="diocese_id" name="diocese_id" required <?= $selectedProvinceId === '' ? 'disabled' : '' ?>>
+                            <option value=""><?= lang('Parishes.placeholderSelectProvinceFirst') ?></option>
+                        </select>
+                    </div>
+                <?php else: ?>
+                    <div class="col-12">
+                        <label for="name" class="form-label"><?= lang('Parishes.labelParishName') ?> *</label>
+                        <input type="text" class="form-control" id="name" name="name" value="<?= old('name') ?>" minlength="3" maxlength="255" required>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <h5 class="mb-3"><?= lang('Parishes.sectionLocation') ?></h5>
@@ -122,6 +175,57 @@
 
 <script {csp-script-nonce}>
     document.addEventListener('DOMContentLoaded', function() {
+        <?php if ($isSystemAdmin): ?>
+            const diocesesByProvince = <?= json_encode($diocesesByProvince, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            const provinceSelect = document.getElementById('province_id');
+            const dioceseSelect = document.getElementById('diocese_id');
+            const selectProvinceFirstLabel = <?= json_encode(lang('Parishes.placeholderSelectProvinceFirst'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            const selectDioceseLabel = <?= json_encode(lang('Parishes.placeholderSelectDiocese'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            let initialDioceseId = <?= json_encode($selectedDioceseId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+            const populateCreateDioceses = function() {
+                if (!provinceSelect || !dioceseSelect) {
+                    return;
+                }
+
+                const selectedProvince = provinceSelect.value;
+                const items = Object.prototype.hasOwnProperty.call(diocesesByProvince, selectedProvince)
+                    ? diocesesByProvince[selectedProvince]
+                    : [];
+
+                dioceseSelect.replaceChildren();
+
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = selectedProvince === '' ? selectProvinceFirstLabel : selectDioceseLabel;
+                dioceseSelect.appendChild(placeholder);
+
+                if (selectedProvince === '' || items.length === 0) {
+                    dioceseSelect.disabled = true;
+                    initialDioceseId = '';
+                    return;
+                }
+
+                dioceseSelect.disabled = false;
+                items.forEach(function(item) {
+                    const option = document.createElement('option');
+                    option.value = String(item.id);
+                    option.textContent = String(item.name || '');
+                    if (initialDioceseId !== '' && String(item.id) === String(initialDioceseId)) {
+                        option.selected = true;
+                    }
+                    dioceseSelect.appendChild(option);
+                });
+
+                initialDioceseId = '';
+            };
+
+            if (provinceSelect && dioceseSelect) {
+                populateCreateDioceses();
+                provinceSelect.addEventListener('change', populateCreateDioceses);
+            }
+        <?php endif; ?>
+
         const toggle = document.getElementById('same_address_toggle_create');
         const keys = ['street', 'city', 'state', 'zip', 'county', 'country'];
         const buildingFields = keys.map(function(key) {
