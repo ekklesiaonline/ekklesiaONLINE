@@ -39,6 +39,7 @@ return [
     'recipientPolicyRejected' => 'Le fournisseur destinataire a rejeté le message selon sa politique anti-spam locale. Vérifiez l\'authentification et la réputation de l\'expéditeur, recherchez un avis d\'échec et contactez le fournisseur avec son identifiant de transaction si le rejet persiste.',
     'smtpConnectionFailed' => 'Impossible de se connecter au serveur SMTP. Vérifiez l\'hôte et le port.',
     'smtpTlsFailed'     => 'Impossible d\'établir une connexion SMTP sécurisée. Vérifiez le chiffrement et le port.',
+    'smtpRateLimited'   => 'La limite d’envoi du fournisseur SMTP a été atteinte. Attendez la réinitialisation du quota du fournisseur ou utilisez un transport système autorisé de plus grande capacité.',
     'smtpGmailHelp'     => 'Pour Gmail, utilisez un mot de passe d\'application de 16 caractères, et non le mot de passe habituel de votre compte Google.',
     'systemSettingsTitle'   => 'Paramètres de messagerie système',
     'provinceSettingsTitle' => 'Paramètres de messagerie de la province',

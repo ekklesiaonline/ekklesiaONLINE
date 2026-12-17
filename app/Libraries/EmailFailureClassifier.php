@@ -54,7 +54,21 @@ final class EmailFailureClassifier
             return 'SMTP_CONNECTION_FAILED';
         }
 
-        if (str_contains($normalized, 'tls') && (str_contains($normalized, 'failed') || str_contains($normalized, 'error'))) {
+        if (str_contains($normalized, '550 5.4.5')
+            || str_contains($normalized, 'daily user sending limit exceeded')
+            || str_contains($normalized, 'sending limit exceeded')
+            || str_contains($normalized, 'rate limit')
+        ) {
+            return 'SMTP_RATE_LIMITED';
+        }
+
+        $tlsNegotiationFailure = (str_contains($normalized, 'tls') || str_contains($normalized, 'ssl'))
+            && (str_contains($normalized, 'handshake')
+                || str_contains($normalized, 'crypto')
+                || str_contains($normalized, 'certificate')
+                || str_contains($normalized, 'wrong version number'))
+            && (str_contains($normalized, 'failed') || str_contains($normalized, 'error') || str_contains($normalized, 'unable'));
+        if ($tlsNegotiationFailure) {
             return 'SMTP_TLS_FAILED';
         }
 
