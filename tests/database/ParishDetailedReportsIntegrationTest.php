@@ -44,6 +44,9 @@ final class ParishDetailedReportsIntegrationTest extends CIUnitTestCase
             'auth_groups_users',
             'auth_permissions_users',
             'profile',
+            'person',
+            'parish_affiliation',
+            'user_person',
             'audit_log',
         ] as $table) {
             CanonicalTestSchema::reset($this->db, $table);

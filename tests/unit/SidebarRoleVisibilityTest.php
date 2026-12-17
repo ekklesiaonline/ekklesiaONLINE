@@ -76,6 +76,46 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
         $this->assertStringNotContainsString('href="' . $logoutUrl . '"', $html);
     }
 
+    public function testMemberParishLifeLinkAppearsOnlyOnce(): void
+    {
+        $this->injectAuthUser(['member'], ['dashboard.view']);
+
+        $html = (string) view('partials/sidebar');
+
+        $this->assertSame(
+            1,
+            substr_count($html, 'href="' . base_url('me') . '"'),
+            'A personal member should see exactly one /me navigation link.'
+        );
+        $this->assertStringContainsString(lang('App.navMyParishLife'), $html);
+        $this->assertStringNotContainsString(lang('Dashboard.myDashboard'), $html);
+    }
+
+    public function testAffiliatedElevatedAdminCanSeeParishLifeWhenContextAllows(): void
+    {
+        $this->injectAuthUser(['dioceseadmin'], ['diocese.admin']);
+
+        $html = (string) view('partials/sidebar', [
+            'can_access_my_dashboard' => true,
+            'show_parish_life_nav' => true,
+        ]);
+
+        $this->assertContainsHref($html, 'me');
+        $this->assertStringContainsString(lang('App.navPersonalSection'), $html);
+    }
+
+    public function testElevatedAdminWithoutUsableParishLifeContextDoesNotSeeParishLife(): void
+    {
+        $this->injectAuthUser(['dioceseadmin'], ['diocese.admin']);
+
+        $html = (string) view('partials/sidebar', [
+            'can_access_my_dashboard' => false,
+            'show_parish_life_nav' => false,
+        ]);
+
+        $this->assertNotContainsHref($html, 'me');
+    }
+
     public function testDiocesanSidebarShowsScopedLeadershipButNotBlockedParishReports(): void
     {
         $this->injectAuthUser(['dioceseadmin', 'clergy'], [

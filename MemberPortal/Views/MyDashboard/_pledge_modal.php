@@ -57,7 +57,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal"><?= esc(lang('App.cancel')) ?></button>
-                    <button type="submit" class="btn btn-primary btn-sm" id="selfPledgeSubmitBtn">
+                    <button type="submit" class="btn btn-outline-primary btn-sm" id="selfPledgeSubmitBtn">
                         <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>
                         <span id="selfPledgeSubmitText"><?= esc(lang('Pledges.submitPledge')) ?></span>
                     </button>

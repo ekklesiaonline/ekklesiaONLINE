@@ -2,7 +2,9 @@
 /**
  * Shared application header.
  * Optional data: page_title, header_profile, scope_icon, scope_name, role_label,
- * profile_nav_url, dashboard_url, profile_pending, show_followup_tasks_badge.
+ * profile_nav_url, dashboard_url, dashboard_landing_path, profile_pending,
+ * can_access_my_dashboard, show_parish_life_nav, can_edit_profile, is_clergy,
+ * show_followup_tasks_badge.
  */
 $headerTitle = $page_title ?? null;
 if (empty($headerTitle)) {
@@ -128,15 +130,50 @@ $dashboardUrl = ltrim((string) ($dashboard_url ?? 'me'), '/');
 if ($dashboardUrl === '') {
     $dashboardUrl = 'me';
 }
+$hasDashboardLandingPath = array_key_exists('dashboard_landing_path', get_defined_vars());
+$dashboardLandingPath = $hasDashboardLandingPath
+    ? trim((string) ($dashboard_landing_path ?? ''), '/')
+    : $dashboardUrl;
+$showWorkspaceDashboardLink = $hasDashboardLandingPath
+    ? ($dashboardLandingPath !== '' && $dashboardLandingPath !== 'me')
+    : ($dashboardUrl !== 'me');
+$workspaceDashboardHref = $hasDashboardLandingPath ? $dashboardLandingPath : $dashboardUrl;
+$workspaceDashboardLabel = $hasDashboardLandingPath ? lang('App.navWorkspaceDashboard') : lang('App.navDashboard');
+
+$isElevatedHeaderUser = $currentUser !== null
+    && $currentUser->inGroup('systemadmin', 'provinceadmin', 'dioceseadmin');
+$canAccessParishLife = isset($can_access_my_dashboard)
+    ? (bool) $can_access_my_dashboard
+    : ($currentUser !== null && ! $isElevatedHeaderUser);
+$showParishLifeLink = isset($show_parish_life_nav)
+    ? (bool) $show_parish_life_nav
+    : $canAccessParishLife;
+
 $profilePending = (bool) ($profile_pending ?? false);
 $showFollowupTasksBadge = (bool) ($show_followup_tasks_badge ?? false);
+$canEditProfile = ! $profilePending && (isset($can_edit_profile)
+    ? (bool) $can_edit_profile
+    : ($currentUser !== null && $currentUser->can('profile.edit')));
+$isClergyMenuUser = isset($is_clergy)
+    ? (bool) $is_clergy
+    : ($currentUser !== null && $currentUser->inGroup('clergy'));
+
+$currentHeaderPath = '/' . trim((string) uri_string(), '/');
+$personalReturnTo = in_array($currentHeaderPath, ['/me', '/session/devices', '/me/clergy-transfer'], true)
+    ? $currentHeaderPath
+    : null;
+$editProfileUrl = base_url('profile/edit');
+if ($personalReturnTo !== null) {
+    $editProfileUrl .= '?return_to=' . rawurlencode($personalReturnTo);
+}
+
 $profileActionUrl = null;
 $profileActionLabel = null;
 if ($profilePending) {
-    $profileActionUrl = $profileNavUrl;
+    $profileActionUrl = base_url($profileNavUrl);
     $profileActionLabel = lang('Profile.completeProfileNow');
-} elseif ($currentUser !== null && $currentUser->can('profile.edit')) {
-    $profileActionUrl = 'profile/edit';
+} elseif ($canEditProfile) {
+    $profileActionUrl = $editProfileUrl;
     $profileActionLabel = lang('Profile.editProfile');
 }
 
@@ -231,29 +268,46 @@ $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
                 </li>
                 <li class="app-header-user-body">
                     <div class="row g-2 text-center">
+                        <?php if ($showWorkspaceDashboardLink): ?>
+                            <div class="col-4">
+                                <a class="app-header-quick-link" href="<?= esc(base_url($workspaceDashboardHref), 'attr') ?>">
+                                    <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                                    <span><?= esc($workspaceDashboardLabel) ?></span>
+                                </a>
+                            </div>
+                        <?php elseif ($showParishLifeLink): ?>
+                            <div class="col-4">
+                                <a class="app-header-quick-link" href="<?= esc(base_url('me'), 'attr') ?>">
+                                    <i class="bi bi-house-heart" aria-hidden="true"></i>
+                                    <span><?= esc(lang('App.navMyParishLife')) ?></span>
+                                </a>
+                            </div>
+                        <?php endif; ?>
                         <div class="col-4">
-                            <a class="app-header-quick-link" href="<?= base_url($dashboardUrl) ?>">
-                                <i class="bi bi-speedometer2" aria-hidden="true"></i>
-                                <span><?= lang('App.navDashboard') ?></span>
+                            <a class="app-header-quick-link" href="<?= esc(base_url($profileNavUrl), 'attr') ?>">
+                                <i class="bi bi-person-gear" aria-hidden="true"></i>
+                                <span><?= esc($profilePending ? lang('Profile.completeProfileNow') : lang('App.navProfileSettings')) ?></span>
                             </a>
                         </div>
                         <div class="col-4">
-                            <a class="app-header-quick-link" href="<?= base_url($profileNavUrl) ?>">
-                                <i class="bi bi-person" aria-hidden="true"></i>
-                                <span><?= lang('App.navProfile') ?></span>
-                            </a>
-                        </div>
-                        <div class="col-4">
-                            <a class="app-header-quick-link" href="<?= base_url('session/devices') ?>">
+                            <a class="app-header-quick-link" href="<?= esc(base_url('session/devices'), 'attr') ?>">
                                 <i class="bi bi-shield-lock" aria-hidden="true"></i>
-                                <span><?= lang('App.navSecurity') ?></span>
+                                <span><?= esc(lang('App.navSecurityDevices')) ?></span>
                             </a>
                         </div>
+                        <?php if ($isClergyMenuUser): ?>
+                            <div class="col-12">
+                                <a class="app-header-quick-link" href="<?= esc(base_url('me/clergy-transfer'), 'attr') ?>">
+                                    <i class="bi bi-envelope-paper" aria-hidden="true"></i>
+                                    <span><?= esc(lang('Clergy.navMyTransfer')) ?></span>
+                                </a>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </li>
                 <li class="app-header-user-footer">
                     <?php if ($profileActionUrl !== null && $profileActionLabel !== null): ?>
-                        <a href="<?= base_url($profileActionUrl) ?>" class="btn btn-outline-secondary btn-sm">
+                        <a href="<?= esc($profileActionUrl, 'attr') ?>" class="btn btn-outline-secondary btn-sm">
                             <?= esc($profileActionLabel) ?>
                         </a>
                     <?php endif; ?>

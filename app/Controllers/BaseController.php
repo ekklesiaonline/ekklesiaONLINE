@@ -141,8 +141,6 @@ abstract class BaseController extends Controller
             $this->profile = $profileModel->where('user_id', $this->user->id)->first();
 
             if ($this->profile) {
-                $this->parishId = (int) ($this->profile['parish_id'] ?? 0);
-
                 // profile.membership_status was dropped; the canonical status
                 // lives on parish_affiliation. Decorate the row so views keep
                 // reading $profile['membership_status'].
@@ -1041,7 +1039,7 @@ abstract class BaseController extends Controller
             'Mark Attendance' => 'App.headerMarkAttendance',
             'Member Details' => 'App.headerMemberDetails',
             'Members' => 'App.navMembers',
-            'My Profile' => 'App.navProfile',
+            'My Profile' => 'App.navProfileSettings',
             'Province Dashboard' => 'App.headerProvinceDashboard',
             'Record Donation' => 'App.headerRecordDonation',
             'Record Expense' => 'App.headerRecordExpense',
@@ -1229,6 +1227,42 @@ abstract class BaseController extends Controller
         return false;
     }
 
+    protected function resolveCanonicalPersonIdForUser(int $userId, ?array $profile = null): int
+    {
+        return (new \App\Services\CanonicalIdentityResolver())->personIdForUser($userId, $profile);
+    }
+
+    /**
+     * Resolve the current user's usable personal parish-life context.
+     * can_access is the authorization decision; is_ready also requires the
+     * canonical person and home parish needed for /me to render usefully.
+     *
+     * @return array{can_access: bool, has_profile: bool, person_id: int, parish_id: int, is_ready: bool}
+     */
+    protected function resolveParishLifeContext(?array $profile = null): array
+    {
+        $user = $this->user ?? auth()->user();
+        $canAccess = $this->canAccessMyDashboard($user);
+        $personId = 0;
+        $parishId = 0;
+        $hasProfile = false;
+
+        if ($user !== null) {
+            $profile = $profile ?? $this->getProfile();
+            $hasProfile = is_array($profile) && (int) ($profile['id'] ?? 0) > 0;
+            $personId = $this->resolveCanonicalPersonIdForUser((int) $user->id, $profile);
+            $parishId = (int) ($this->getHomeparishId() ?? 0);
+        }
+
+        return [
+            'can_access' => $canAccess,
+            'has_profile' => $hasProfile,
+            'person_id' => $personId,
+            'parish_id' => $parishId,
+            'is_ready' => $canAccess && $hasProfile && $personId > 0 && $parishId > 0,
+        ];
+    }
+
     protected function resolveAuthenticatedLandingPath($user, ?array $registrationRequest = null): string
     {
         if ($this->getRegistrationStatus($registrationRequest) === 'pending_profile') {
@@ -1341,6 +1375,9 @@ abstract class BaseController extends Controller
             'scope_name' => lang('App.scopeAllParishes'),
             'role_label' => $this->resolveLoggedInRoleLabel($this->user),
             'dashboard_url' => ltrim($this->resolveDashboardScope($this->user)['route'], '/'),
+            'dashboard_landing_path' => $this->resolveDashboardScope($this->user)['route'],
+            'can_edit_profile' => $this->user !== null && $this->user->can('profile.edit'),
+            'is_clergy' => $this->user !== null && $this->user->inGroup('clergy'),
         ];
 
         $profileNavContext = $this->resolveProfileNavigationContext(
@@ -1349,6 +1386,10 @@ abstract class BaseController extends Controller
         );
         $data['profile_pending'] = $profileNavContext['profile_pending'];
         $data['profile_nav_url'] = $profileNavContext['profile_nav_url'];
+
+        $parishLifeContext = $this->resolveParishLifeContext($data['profile']);
+        $data['can_access_my_dashboard'] = $parishLifeContext['can_access'];
+        $data['show_parish_life_nav'] = $parishLifeContext['is_ready'];
 
         // Get current parish info
         $parishId = $this->getOperationalparishId();

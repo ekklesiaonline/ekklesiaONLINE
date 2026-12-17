@@ -37,10 +37,10 @@ final class TopHeaderPartialTest extends CIUnitTestCase
         $this->assertStringContainsString('Parish Admin', $html);
         $this->assertStringContainsString('All Saints', $html);
         $this->assertStringContainsString(lang('Profile.memberSince'), $html);
-        $this->assertStringContainsString('href="' . base_url('parish/dashboard') . '"', $html);
-        $this->assertStringContainsString('href="' . base_url('session/devices') . '"', $html);
-        $this->assertStringContainsString('href="' . base_url('profile') . '"', $html);
-        $this->assertStringContainsString('href="' . base_url('profile/edit') . '"', $html);
+        $this->assertStringContainsString('href="' . base_url('parish/dashboard') . '"', $unescapedHtml);
+        $this->assertStringContainsString('href="' . base_url('session/devices') . '"', $unescapedHtml);
+        $this->assertStringContainsString('href="' . base_url('profile') . '"', $unescapedHtml);
+        $this->assertStringContainsString('href="' . base_url('profile/edit') . '"', $unescapedHtml);
         $this->assertStringContainsString(lang('Profile.editProfile'), $html);
         $this->assertStringNotContainsString('id="pendingCallsBadge"', $html);
         $this->assertStringContainsString('<form method="post" action="' . base_url('logout') . '"', $html);
@@ -129,10 +129,11 @@ final class TopHeaderPartialTest extends CIUnitTestCase
             'profile_pending' => true,
         ]);
 
-        $this->assertStringContainsString('href="' . base_url('profile/complete') . '"', $html);
+        $unescapedHtml = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $this->assertStringContainsString('href="' . base_url('profile/complete') . '"', $unescapedHtml);
         $this->assertStringContainsString(lang('Profile.completeProfileNow'), $html);
         $this->assertStringContainsString(lang('App.statusPending'), $html);
-        $this->assertStringNotContainsString('href="' . base_url('profile/edit') . '"', $html);
+        $this->assertStringNotContainsString('href="' . base_url('profile/edit') . '"', $unescapedHtml);
     }
 
     public function testMainLayoutRendersSharedHeaderPartial(): void

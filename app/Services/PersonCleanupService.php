@@ -141,7 +141,7 @@ class PersonCleanupService
 
         $this->deleteChildRows($personId);
 
-        $personModel = model(PersonModel::class);
+        $personModel = new PersonModel($this->db);
         $personModel->delete($personId, true);
 
         return true;

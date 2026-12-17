@@ -1,0 +1,290 @@
+<?php
+
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Entities\User;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\FeatureTestTrait;
+use Config\Services;
+use Tests\Support\Database\CanonicalTestSchema;
+
+/**
+ * Route-level regression coverage for approved members whose parish-life
+ * context becomes unavailable after onboarding.
+ *
+ * @internal
+ */
+final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+    use FeatureTestTrait;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        helper(['auth', 'url']);
+        Services::reset(true);
+        CanonicalTestSchema::ensure($this->db);
+
+        foreach ([
+            'users',
+            'person',
+            'profile',
+            'parish',
+            'parish_affiliation',
+            'user_person',
+            'user_registration_request',
+            'auth_groups_users',
+            'auth_permissions_users',
+            'settings',
+            'audit_log',
+        ] as $table) {
+            CanonicalTestSchema::reset($this->db, $table);
+        }
+
+        $this->withRoutes([
+            ['GET', 'me', '\\MemberPortal\\Controllers\\MyDashboard::index'],
+            ['GET', 'dashboard', '\\MemberPortal\\Controllers\\Dashboard::index'],
+            ['GET', 'profile', '\\MemberPortal\\Controllers\\Profile::index'],
+            ['GET', 'profile/complete', '\\MemberPortal\\Controllers\\ProfileOnboarding::complete'],
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        Services::reset(true);
+        parent::tearDown();
+    }
+
+    public function testApprovedMemberWithEndedSoleAffiliationLeavesMeForProfileInsteadOfLooping(): void
+    {
+        $parishId = $this->insertParish('Closed Parish');
+        $userId = $this->insertUser('ended.member');
+        $personId = $this->insertPerson('Ended', 'Member');
+        $this->insertProfile($userId, $personId, $parishId);
+        $this->insertAffiliation($personId, $parishId, $userId, date('Y-m-d', strtotime('-1 day')));
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['member']);
+
+        $me = $this->get('me');
+        $me->assertRedirectTo('/profile');
+
+        $profile = $this->get('profile');
+        $profile->assertOK();
+
+        $complete = $this->get('profile/complete');
+        $complete->assertRedirectTo('/dashboard');
+
+        $dashboard = $this->get('dashboard');
+        $dashboard->assertRedirectTo('/me');
+
+        $meAgain = $this->get('me');
+        $meAgain->assertRedirectTo('/profile');
+    }
+
+    public function testApprovedMemberWithConflictingIdentityLinksLeavesMeForProfile(): void
+    {
+        $parishId = $this->insertParish('Conflict Parish');
+        $userId = $this->insertUser('conflicted.member');
+        $bridgePersonId = $this->insertPerson('Bridge', 'Person');
+        $profilePersonId = $this->insertPerson('Profile', 'Person');
+        $this->insertProfile($userId, $profilePersonId, $parishId);
+        $this->insertUserPerson($userId, $bridgePersonId);
+        $this->insertAffiliation($bridgePersonId, $parishId, $userId, null);
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['member']);
+
+        $response = $this->get('me');
+
+        $response->assertRedirectTo('/profile');
+    }
+
+    public function testPendingProfileMemberStillUsesCompletionFlow(): void
+    {
+        $parishId = $this->insertParish('Pending Parish');
+        $userId = $this->insertUser('pending.member');
+        $personId = $this->insertPerson('Pending', 'Member');
+        $this->insertProfile($userId, $personId, $parishId);
+        $this->insertAffiliation($personId, $parishId, $userId, date('Y-m-d', strtotime('-1 day')));
+        $this->insertRegistrationRequest($userId, 'pending_profile');
+        $this->injectAuthUser($userId, ['member']);
+
+        $response = $this->get('me');
+
+        $response->assertRedirectTo('/profile/complete');
+    }
+
+    private function insertUser(string $username): int
+    {
+        $this->db->table('users')->insert([
+            'username'   => $username,
+            'email'      => $username . '@example.org',
+            'active'     => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertPerson(string $firstName, string $lastName): int
+    {
+        $this->db->table('person')->insert([
+            'first_name' => $firstName,
+            'last_name'  => $lastName,
+            'is_active'  => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertProfile(int $userId, int $personId, int $parishId): int
+    {
+        $this->db->table('profile')->insert([
+            'user_id'       => $userId,
+            'person_id'     => $personId,
+            'parish_id'     => $parishId,
+            'first_name'    => 'Redirect',
+            'last_name'     => 'Regression',
+            'locale'        => 'en',
+            'portal_access' => 'enabled',
+            'created_at'    => date('Y-m-d H:i:s'),
+            'updated_at'    => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertParish(string $name): int
+    {
+        $this->db->table('parish')->insert([
+            'name'       => $name,
+            'is_active'  => 1,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    private function insertAffiliation(int $personId, int $parishId, int $userId, ?string $endDate): void
+    {
+        $this->db->table('parish_affiliation')->insert([
+            'person_id'         => $personId,
+            'parish_id'         => $parishId,
+            'linked_user_id'    => $userId,
+            'membership_status' => 'member',
+            'is_primary'        => 1,
+            'start_date'        => date('Y-m-d', strtotime('-1 year')),
+            'end_date'          => $endDate,
+            'created_at'        => date('Y-m-d H:i:s'),
+            'updated_at'        => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    private function insertUserPerson(int $userId, int $personId): void
+    {
+        $this->db->table('user_person')->insert([
+            'user_id'    => $userId,
+            'person_id'  => $personId,
+            'is_primary' => 1,
+            'linked_at'  => date('Y-m-d H:i:s'),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    private function insertRegistrationRequest(int $userId, string $status): void
+    {
+        $table = $this->db->tableExists('user_registration_requests')
+            ? 'user_registration_requests'
+            : 'user_registration_request';
+        $fields = array_flip(array_map('strtolower', $this->db->getFieldNames($table)));
+        $payload = array_intersect_key([
+            'user_id'             => $userId,
+            'province_id'         => 1,
+            'diocese_id'          => 1,
+            'parish_id'           => 1,
+            'requested_parish_id' => 1,
+            'status'              => $status,
+            'requested_role'      => 'member',
+            'created_at'          => date('Y-m-d H:i:s'),
+            'updated_at'          => date('Y-m-d H:i:s'),
+        ], $fields);
+
+        $this->db->table($table)->insert($payload);
+    }
+
+    /**
+     * @param array<int,string> $groups
+     */
+    private function injectAuthUser(int $userId, array $groups): void
+    {
+        $fakeUser = new class($userId, $groups) extends User {
+            /**
+             * @param array<int,string> $testGroups
+             */
+            public function __construct(private int $testUserId, private array $testGroups)
+            {
+                parent::__construct([
+                    'id'       => $testUserId,
+                    'username' => 'redirect.regression.' . $testUserId,
+                    'email'    => 'redirect.regression.' . $testUserId . '@example.org',
+                ]);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                return false;
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                foreach ($groups as $group) {
+                    if (in_array($group, $this->testGroups, true)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            public function getGroups(): array
+            {
+                return $this->testGroups;
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $testUserId)
+            {
+                parent::__construct($config);
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): int
+            {
+                return $this->testUserId;
+            }
+
+            public function user(): User
+            {
+                return $this->fakeUser;
+            }
+        };
+
+        Services::injectMock('auth', $auth);
+    }
+}

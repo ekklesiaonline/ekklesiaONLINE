@@ -57,6 +57,18 @@ final class SidebarLandingPathAlignmentTest extends CIUnitTestCase
         );
     }
 
+    public function testSidebarPrefersCanonicalLandingPathViewDataOverGroupFallback(): void
+    {
+        $this->injectAuthUser(['member'], ['dashboard.view']);
+
+        $sidebarHtml = (string) view('partials/sidebar', [
+            'dashboard_landing_path' => '/parish/finance',
+        ]);
+        $dashboardPath = $this->toPath($this->extractDashboardHref($sidebarHtml));
+
+        $this->assertSame('/parish/finance', $dashboardPath);
+    }
+
     public static function roleLandingProvider(): array
     {
         return [
@@ -105,6 +117,16 @@ final class SidebarLandingPathAlignmentTest extends CIUnitTestCase
                 ['worship.view', 'worship.manage', 'service.view'],
                 '/parish/worship',
             ],
+            'volunteer coordinator takes canonical precedence over other coordinator roles' => [
+                ['volunteer_coordinator', 'followup_coordinator', 'worship_coordinator'],
+                ['volunteer.view', 'followup.manage', 'worship.view', 'dashboard.view'],
+                '/parish/volunteers',
+            ],
+            'followup coordinator takes canonical precedence over worship coordinator' => [
+                ['followup_coordinator', 'worship_coordinator'],
+                ['followup.manage', 'worship.view', 'dashboard.view'],
+                '/parish/followup',
+            ],
             'member' => [
                 ['member'],
                 ['dashboard.view'],
@@ -152,7 +174,7 @@ final class SidebarLandingPathAlignmentTest extends CIUnitTestCase
                 return $this;
             }
 
-            public function user(): ?User
+            public function user(): User
             {
                 return $this->fakeUser;
             }
@@ -169,7 +191,7 @@ final class SidebarLandingPathAlignmentTest extends CIUnitTestCase
             // Continue with href extraction below; this guard keeps intent explicit.
         }
 
-        if (!preg_match('/<a class="nav-link[^\"]*" href="([^"]+)">\s*<i class="bi bi-speedometer2"[^>]*><\/i>/m', $html, $matches)) {
+        if (!preg_match('/<ul class="nav flex-column">\s*<li class="nav-item">\s*<a class="nav-link[^\"]*" href="([^"]+)"/m', $html, $matches)) {
             $this->fail('Could not find dashboard link in sidebar markup.');
         }
 

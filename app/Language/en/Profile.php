@@ -135,6 +135,8 @@ return [
     'canonicalPersonId'     => 'Canonical Person ID',
     'canonicalPersonIdHint' => 'This identity number stays the same across parishes.',
     'canonicalIdentityEditHint' => 'Updates to these identity fields also update your canonical person record.',
+    'identityResolutionUnavailable' => 'We could not safely verify your canonical member identity. Please contact your parish office.',
+    'parishLifeUnavailable' => 'Your parish participation is currently unavailable. Review your profile or contact your parish office for assistance.',
     'username'            => 'Username',
     'memberSince'         => 'Member Since',
     'lastUpdated'         => 'Last Updated',
@@ -150,6 +152,28 @@ return [
     // Profile completion
     'profileCompletion'   => 'Profile Completion',
     'profileCompletionHint' => 'Complete your profile to help your parish serve you better.',
+
+    // Overview checklist and canonical cross-links
+    'overviewChecklistTitle' => 'Profile checklist',
+    'overviewChecklistProgress' => '{0} of {1} complete',
+    'overviewChecklistHelp' => 'Use this checklist to keep the information your parish relies on current.',
+    'checklistName' => 'Full name',
+    'checklistPhone' => 'Phone number',
+    'checklistAddress' => 'Mailing address',
+    'checklistBirthDate' => 'Date of birth',
+    'checklistBaptismDate' => 'Baptism date',
+    'checklistSpiritualGifts' => 'Spiritual gifts',
+    'checklistProfilePicture' => 'Profile picture',
+    'checklistStateComplete' => 'Complete',
+    'checklistStateMissing' => 'Missing',
+    'overviewCompleteTitle' => 'Your profile details are complete.',
+    'overviewCompleteHelp' => 'You can still review them at any time to keep them current.',
+    'overviewNextSteps' => 'Next steps',
+    'viewParishParticipation' => 'View my parish participation',
+    'updateContactInformation' => 'Update contact information',
+    'sacramentalRecordsTitle' => 'Sacramental records',
+    'sacramentalRecordsHint' => 'Detailed baptism, confirmation, and other sacramental records are available with your parish participation.',
+    'viewSacramentalRecords' => 'View sacramental records',
 
     // Parish affiliation
     'parishAffiliation'   => 'Parish Affiliation',

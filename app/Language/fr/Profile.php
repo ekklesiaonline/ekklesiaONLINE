@@ -132,6 +132,28 @@ return [
     'profileCompletion'   => 'Profil complété',
     'profileCompletionHint' => 'Complétez votre profil pour aider votre paroisse à mieux vous servir.',
 
+    // Liste de contrôle du résumé et liens canoniques
+    'overviewChecklistTitle' => 'Liste de contrôle du profil',
+    'overviewChecklistProgress' => '{0} sur {1} terminés',
+    'overviewChecklistHelp' => 'Utilisez cette liste pour maintenir à jour les informations sur lesquelles votre paroisse compte.',
+    'checklistName' => 'Nom complet',
+    'checklistPhone' => 'Numéro de téléphone',
+    'checklistAddress' => 'Adresse postale',
+    'checklistBirthDate' => 'Date de naissance',
+    'checklistBaptismDate' => 'Date de baptême',
+    'checklistSpiritualGifts' => 'Dons spirituels',
+    'checklistProfilePicture' => 'Photo de profil',
+    'checklistStateComplete' => 'Terminé',
+    'checklistStateMissing' => 'Manquant',
+    'overviewCompleteTitle' => 'Les informations de votre profil sont complètes.',
+    'overviewCompleteHelp' => 'Vous pouvez toujours les vérifier pour les garder à jour.',
+    'overviewNextSteps' => 'Prochaines étapes',
+    'viewParishParticipation' => 'Voir ma participation paroissiale',
+    'updateContactInformation' => 'Mettre à jour les coordonnées',
+    'sacramentalRecordsTitle' => 'Registres sacramentels',
+    'sacramentalRecordsHint' => 'Les détails complets du baptême, de la confirmation et des autres registres sacramentels sont affichés avec votre participation paroissiale.',
+    'viewSacramentalRecords' => 'Voir les registres sacramentels',
+
     // Parish affiliation
     'parishAffiliation'   => 'Affiliation paroissiale',
     'noAffiliation'       => 'Aucune paroisse principale',
@@ -158,5 +180,7 @@ return [
     'canonicalPersonId'         => 'ID canonique de la personne',
     'canonicalPersonIdHint'     => 'Ce numéro d’identité reste le même dans toutes les paroisses.',
     'canonicalIdentityEditHint' => 'La mise à jour de ces champs d’identité met également à jour votre fiche de personne canonique.',
+    'identityResolutionUnavailable' => 'Nous n’avons pas pu vérifier en toute sécurité votre identité canonique de membre. Veuillez contacter le bureau de votre paroisse.',
+    'parishLifeUnavailable' => 'Votre participation paroissiale n’est pas disponible actuellement. Consultez votre profil ou contactez le bureau de votre paroisse pour obtenir de l’aide.',
     'clergyJoinParishManagedByDiocese' => 'Les affectations paroissiales du clergé sont gérées par le bureau diocésain une fois la nomination approuvée.',
 ];

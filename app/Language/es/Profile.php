@@ -132,6 +132,28 @@ return [
     'profileCompletion'   => 'Perfil completado',
     'profileCompletionHint' => 'Completa tu perfil para ayudar a tu parroquia a servirte mejor.',
 
+    // Lista de resumen y enlaces canónicos
+    'overviewChecklistTitle' => 'Lista del perfil',
+    'overviewChecklistProgress' => '{0} de {1} completados',
+    'overviewChecklistHelp' => 'Usa esta lista para mantener actualizada la información en la que depende tu parroquia.',
+    'checklistName' => 'Nombre completo',
+    'checklistPhone' => 'Número de teléfono',
+    'checklistAddress' => 'Dirección postal',
+    'checklistBirthDate' => 'Fecha de nacimiento',
+    'checklistBaptismDate' => 'Fecha de bautismo',
+    'checklistSpiritualGifts' => 'Dones espirituales',
+    'checklistProfilePicture' => 'Foto de perfil',
+    'checklistStateComplete' => 'Completo',
+    'checklistStateMissing' => 'Pendiente',
+    'overviewCompleteTitle' => 'Los datos de tu perfil están completos.',
+    'overviewCompleteHelp' => 'Puedes revisarlos en cualquier momento para mantenerlos actualizados.',
+    'overviewNextSteps' => 'Próximos pasos',
+    'viewParishParticipation' => 'Ver mi participación parroquial',
+    'updateContactInformation' => 'Actualizar información de contacto',
+    'sacramentalRecordsTitle' => 'Registros sacramentales',
+    'sacramentalRecordsHint' => 'Los detalles completos de bautismo, confirmación y otros registros sacramentales se muestran con tu participación parroquial.',
+    'viewSacramentalRecords' => 'Ver registros sacramentales',
+
     // Parish affiliation
     'parishAffiliation'   => 'Afiliación parroquial',
     'noAffiliation'       => 'Sin parroquia principal',
@@ -158,5 +180,7 @@ return [
     'canonicalPersonId'         => 'ID canónico de persona',
     'canonicalPersonIdHint'     => 'Este número de identidad permanece igual en todas las parroquias.',
     'canonicalIdentityEditHint' => 'Las actualizaciones de estos campos de identidad también actualizan su registro de persona canónica.',
+    'identityResolutionUnavailable' => 'No pudimos verificar con seguridad tu identidad canónica de miembro. Comunícate con la oficina de tu parroquia.',
+    'parishLifeUnavailable' => 'Tu participación parroquial no está disponible actualmente. Revisa tu perfil o comunícate con la oficina de tu parroquia para obtener ayuda.',
     'clergyJoinParishManagedByDiocese' => 'Las asignaciones parroquiales del clero son gestionadas por la oficina diocesana una vez aprobado el nombramiento.',
 ];

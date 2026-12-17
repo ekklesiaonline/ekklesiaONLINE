@@ -29,7 +29,7 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
         parent::tearDown();
     }
 
-    public function testProfileLocaleUpdateIsReflectedOnNextRenderedPage(): void
+    public function testProfileLocaleUpdateRenderingAndReturnContext(): void
     {
         $this->ensureCoreTablesExist();
 
@@ -76,12 +76,12 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
                 return true;
             }
 
-            public function id(): ?int
+            public function id(): int
             {
                 return $this->userId;
             }
 
-            public function user(): ?User
+            public function user(): User
             {
                 return $this->fakeUser;
             }
@@ -90,20 +90,45 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
 
         $request = service('request');
         $request->setLocale('es');
-        $request->setGlobal('post', [
+        $request->setGlobal('get', ['return_to' => '/me']);
+        $postData = [
             'first_name' => 'Locale',
             'last_name' => 'Integration',
             'locale' => 'fr',
-        ]);
+            'return_to' => '/me',
+        ];
+        $request->setGlobal('post', $postData);
 
         $response = service('response');
         $logger = service('logger');
+
+        $editController = new \MemberPortal\Controllers\Profile();
+        $editController->initController($request, $response, $logger);
+        $editHtml = (string) $editController->edit();
+        $this->assertStringContainsString('name="return_to" value="' . esc('/me', 'attr') . '"', $editHtml);
+        $this->assertStringNotContainsString('Edit My Profile', $editHtml);
+
+        session()->setFlashdata('_ci_old_input', [
+            'get' => [],
+            'post' => ['return_to' => '/me'],
+        ]);
+        $request->setGlobal('get', []);
+        $oldInputEditController = new \MemberPortal\Controllers\Profile();
+        $oldInputEditController->initController($request, $response, $logger);
+        $oldInputEditHtml = (string) $oldInputEditController->edit();
+        $this->assertStringContainsString(
+            'name="return_to" value="' . esc('/me', 'attr') . '"',
+            $oldInputEditHtml,
+            'Validation-failure old input should preserve the edit return context.'
+        );
+        session()->remove('_ci_old_input');
 
         $controller = new \MemberPortal\Controllers\Profile();
         $controller->initController($request, $response, $logger);
         $result = $controller->update();
 
         $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result);
+        $this->assertMatchesRegularExpression('#/me/?$#', $result->getHeaderLine('Location'));
 
         $profile = $this->db->table($this->resolveTableName('profile'))->where('id', $profileId)->get()->getRowArray();
         $this->assertSame('fr', (string) ($profile['locale'] ?? ''), 'Profile locale was not updated to French.');
@@ -116,8 +141,18 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
         $nextController->initController($nextRequest, $nextResponse, $logger);
         $html = (string) $nextController->index();
 
-        $this->assertStringContainsString('Mon profil', $html);
-        $this->assertStringNotContainsString('Mi perfil', $html);
+        $this->assertStringContainsString('Profil et paramètres', $html);
+        $this->assertStringNotContainsString('Perfil y configuración', $html);
+
+        $postData['return_to'] = 'https://evil.example/me';
+        $nextRequest->setGlobal('post', $postData);
+        $fallbackController = new \MemberPortal\Controllers\Profile();
+        $fallbackController->initController($nextRequest, $nextResponse, $logger);
+        $fallbackResult = $fallbackController->update();
+
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $fallbackResult);
+        $this->assertMatchesRegularExpression('#/profile/?$#', $fallbackResult->getHeaderLine('Location'));
+        $this->assertStringNotContainsString('evil.example', $fallbackResult->getHeaderLine('Location'));
     }
 
     private function ensureCoreTablesExist(): void

@@ -144,6 +144,10 @@ return [
     // Trusted devices (Security page)
     'trustedDevicesTitle'        => 'Dispositivos de confianza',
     'trustedDevicesIntro'        => 'Los dispositivos que has verificado pueden iniciar sesión sin código de correo hasta que expiren o sean revocados.',
+    'trustedDevicesActiveCount'  => '{0} dispositivo(s) de confianza activo(s)',
+    'thisDeviceTrusted'          => 'Este dispositivo es de confianza',
+    'thisDeviceNotTrusted'       => 'Este dispositivo no es de confianza',
+    'manageTrustedDevices'       => 'Gestionar seguridad y dispositivos',
     'noTrustedDevices'           => 'Aún no hay dispositivos de confianza. Después de verificar un nuevo dispositivo aparecerá aquí.',
     'deviceColumn'               => 'Dispositivo',
     'lastIpColumn'               => 'Última IP',
