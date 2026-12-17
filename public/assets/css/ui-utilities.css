@@ -326,3 +326,96 @@
     color: var(--bs-primary);
     font-size: 1.15rem;
 }
+
+/* Personal dashboard sectioning, milestones, and empty states */
+.min-w-0 { min-width: 0; }
+
+.personal-section-heading {
+    padding: 0.75rem 0 0.55rem;
+    border-bottom: 1px solid var(--app-border);
+    scroll-margin-top: 5rem;
+}
+
+.personal-section-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.onboarding-milestone,
+.profile-checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    height: 100%;
+    padding: 0.8rem;
+    color: inherit;
+    text-decoration: none;
+    border: 1px solid var(--app-border);
+    border-radius: 0.65rem;
+    background-color: var(--app-surface);
+}
+
+.onboarding-milestone:hover,
+.onboarding-milestone:focus,
+.profile-checklist-item:hover,
+.profile-checklist-item:focus {
+    color: inherit;
+    text-decoration: none;
+    border-color: rgba(var(--bs-primary-rgb), 0.45);
+    box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb), 0.08);
+}
+
+.onboarding-milestone-icon,
+.profile-checklist-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    color: var(--bs-primary);
+    border: 1px solid rgba(var(--bs-primary-rgb), 0.2);
+    border-radius: 50%;
+    background-color: rgba(var(--bs-primary-rgb), 0.06);
+}
+
+.onboarding-milestone.is-complete .onboarding-milestone-icon,
+.profile-checklist-item.is-complete .profile-checklist-icon {
+    color: var(--bs-success);
+    border-color: rgba(var(--bs-success-rgb), 0.25);
+    background-color: rgba(var(--bs-success-rgb), 0.08);
+}
+
+.profile-checklist-item.disabled {
+    cursor: default;
+    opacity: 0.82;
+}
+
+.profile-checklist-item.disabled:hover {
+    border-color: var(--app-border);
+    box-shadow: none;
+}
+
+#profile-edit-personal,
+#profile-edit-contact,
+#profile-edit-spiritual,
+#profile-edit-picture {
+    scroll-margin-top: 5rem;
+}
+
+.personal-empty-state {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.9rem;
+    border: 1px dashed var(--app-border);
+    border-radius: 0.65rem;
+    background-color: var(--app-surface-muted);
+}
+
+.personal-empty-state > i {
+    margin-top: 0.1rem;
+    color: var(--bs-primary);
+    font-size: 1.15rem;
+}
