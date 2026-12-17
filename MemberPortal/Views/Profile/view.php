@@ -134,7 +134,7 @@ $completionChecklistMeta = [
                 <div class="flex-shrink-0">
                     <?php if ($profilePictureUrl !== ''): ?>
                         <img src="<?= esc($profilePictureUrl, 'attr') ?>"
-                            alt="<?= lang('Profile.profilePicture') ?>"
+                            alt="<?= esc(lang('Profile.profilePicture'), 'attr') ?>"
                             class="profile-avatar"
                             data-img-fallback="next">
                     <?php endif; ?>
@@ -151,7 +151,7 @@ $completionChecklistMeta = [
                 </div>
                 <div class="flex-shrink-0 text-center ui-min-w-160px">
                     <div class="completion-pct text-<?= $completionColor ?>"><?= $completionPct ?>%</div>
-                    <div class="text-muted small mb-2"><?= lang('Profile.profileCompletion') ?></div>
+                    <div class="text-muted small mb-2"><?= esc(lang('Profile.profileCompletion')) ?></div>
                     <div class="completion-bar">
                         <div class="completion-bar-fill bg-<?= $completionColor ?>" data-progress-width="<?= $completionPct ?>"></div>
                     </div>
@@ -166,11 +166,11 @@ $completionChecklistMeta = [
             <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                     <button type="button" class="btn btn-outline-warning" disabled>
-                        <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= lang('Profile.joinParishPendingApproval') ?>
+                        <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishPendingApproval')) ?>
                     </button>
                 <?php else: ?>
-                    <a href="<?= base_url('profile/join-parish') ?>" class="btn btn-outline-success">
-                        <i class="bi bi-building-add" aria-hidden="true"></i> <?= lang('Profile.joinParishTitle') ?>
+                    <a href="<?= esc(base_url('profile/join-parish'), 'attr') ?>" class="btn btn-outline-success">
+                        <i class="bi bi-building-add" aria-hidden="true"></i> <?= esc(lang('Profile.joinParishTitle')) ?>
                     </a>
                 <?php endif; ?>
             <?php endif; ?>
@@ -186,27 +186,27 @@ $completionChecklistMeta = [
     <ul class="nav nav-tabs profile-tabs mb-0" id="profileTabPanes" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" id="overview-tab" data-bs-toggle="tab" data-bs-target="#overview-pane" type="button" role="tab" aria-selected="true">
-                <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> <?= lang('Profile.tabOverview') ?>
+                <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> <?= esc(lang('Profile.tabOverview')) ?>
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="personal-tab" data-bs-toggle="tab" data-bs-target="#personal-pane" type="button" role="tab">
-                <i class="bi bi-person" aria-hidden="true"></i> <?= lang('Profile.tabPersonal') ?>
+                <i class="bi bi-person" aria-hidden="true"></i> <?= esc(lang('Profile.tabPersonal')) ?>
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="contact-tab" data-bs-toggle="tab" data-bs-target="#contact-pane" type="button" role="tab">
-                <i class="bi bi-telephone" aria-hidden="true"></i> <?= lang('Profile.tabContact') ?>
+                <i class="bi bi-telephone" aria-hidden="true"></i> <?= esc(lang('Profile.tabContact')) ?>
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="spiritual-tab" data-bs-toggle="tab" data-bs-target="#spiritual-pane" type="button" role="tab">
-                <i class="bi bi-heart" aria-hidden="true"></i> <?= lang('Profile.tabSpiritual') ?>
+                <i class="bi bi-heart" aria-hidden="true"></i> <?= esc(lang('Profile.tabSpiritual')) ?>
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="account-tab" data-bs-toggle="tab" data-bs-target="#account-pane" type="button" role="tab">
-                <i class="bi bi-gear" aria-hidden="true"></i> <?= lang('Profile.tabAccount') ?>
+                <i class="bi bi-gear" aria-hidden="true"></i> <?= esc(lang('Profile.tabAccount')) ?>
             </button>
         </li>
     </ul>
@@ -356,24 +356,24 @@ $completionChecklistMeta = [
         <div class="tab-pane fade" id="personal-pane" role="tabpanel">
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0"><?= lang('Profile.sectionPersonal') ?></h5>
+                    <h5 class="mb-0"><?= esc(lang('Profile.sectionPersonal')) ?></h5>
                 </div>
                 <div class="card-body">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.firstName') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.firstName')) ?></div>
                             <div><?= esc($profile['first_name'] ?? '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.middleName') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.middleName')) ?></div>
                             <div><?= esc($profile['middle_name'] ?? '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.lastName') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.lastName')) ?></div>
                             <div><?= esc($profile['last_name'] ?? '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.membershipStatus') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.membershipStatus')) ?></div>
                             <div>
                                 <span class="badge border border-<?= $statusBadgeColor ?> text-<?= $statusBadgeColor ?> fw-normal">
                                     <?= esc($statusBadgeLabel) ?>
@@ -381,7 +381,7 @@ $completionChecklistMeta = [
                             </div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.birthDate') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.birthDate')) ?></div>
                             <div>
                                 <?php if (!empty($profile['birth_date']) && $profile['birth_date'] !== '0000-00-00'): ?>
                                     <?= esc($formatLocalizedDate((string) ($profile['birth_date'] ?? ''), 'MMMM d, y', $locale)) ?>
@@ -403,16 +403,16 @@ $completionChecklistMeta = [
             ?>
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0"><?= lang('Profile.sectionContact') ?></h5>
+                    <h5 class="mb-0"><?= esc(lang('Profile.sectionContact')) ?></h5>
                 </div>
                 <div class="card-body">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><i class="bi bi-telephone" aria-hidden="true"></i> <?= lang('Profile.phone') ?></div>
+                            <div class="text-muted small"><i class="bi bi-telephone" aria-hidden="true"></i> <?= esc(lang('Profile.phone')) ?></div>
                             <div><?= esc(\App\Libraries\PhoneHelper::display($profile['phone'] ?? null) ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.language') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.language')) ?></div>
                             <div>
                                 <?php $profileLocale = strtolower((string) ($profile['locale'] ?? 'en')); ?>
                                 <?= esc(match ($profileLocale) {
@@ -423,27 +423,27 @@ $completionChecklistMeta = [
                             </div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.country') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.country')) ?></div>
                             <div><?= esc($countryName ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.address') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.address')) ?></div>
                             <div><?= esc($profile['address'] ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.addressLine2') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.addressLine2')) ?></div>
                             <div><?= esc(($profile['address_line_2'] ?? '') ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.city') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.city')) ?></div>
                             <div><?= esc($profile['city'] ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.state') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.state')) ?></div>
                             <div><?= esc($profile['state'] ?: '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.zip') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.zip')) ?></div>
                             <div><?= esc($profile['zip'] ?: '-') ?></div>
                         </li>
                     </ul>
@@ -455,16 +455,16 @@ $completionChecklistMeta = [
         <div class="tab-pane fade" id="spiritual-pane" role="tabpanel">
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0"><?= lang('Profile.spiritualInformation') ?></h5>
+                    <h5 class="mb-0"><?= esc(lang('Profile.spiritualInformation')) ?></h5>
                 </div>
                 <div class="card-body">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.spiritualGifts') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.spiritualGifts')) ?></div>
                             <div><?= esc($profile['spiritual_gifts'] ?? '-') ?></div>
                         </li>
                         <li class="list-group-item px-0">
-                            <div class="text-muted small"><?= lang('Profile.baptismDate') ?></div>
+                            <div class="text-muted small"><?= esc(lang('Profile.baptismDate')) ?></div>
                             <div>
                                 <?php if (!empty($profile['baptism_date']) && $profile['baptism_date'] !== '0000-00-00'): ?>
                                     <?= esc($formatLocalizedDate((string) ($profile['baptism_date'] ?? ''), 'MMMM d, y', $locale)) ?>
@@ -496,40 +496,40 @@ $completionChecklistMeta = [
                 <div class="col-12">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h5 class="mb-0"><?= lang('Profile.accountInformation') ?></h5>
+                            <h5 class="mb-0"><?= esc(lang('Profile.accountInformation')) ?></h5>
                         </div>
                         <div class="card-body">
                             <ul class="list-group list-group-flush">
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.canonicalPersonId') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.canonicalPersonId')) ?></div>
                                     <div>
                                         <?php $personId = (int) ($profile['person_id'] ?? 0); ?>
                                         <?php if ($personId > 0): ?>
                                             <span class="badge border border-secondary text-secondary fw-normal font-monospace">P<?= $personId ?></span>
-                                            <small class="text-muted d-block"><?= lang('Profile.canonicalPersonIdHint') ?></small>
+                                            <small class="text-muted d-block"><?= esc(lang('Profile.canonicalPersonIdHint')) ?></small>
                                         <?php else: ?>
                                             <span class="text-muted">-</span>
                                         <?php endif; ?>
                                     </div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.username') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.username')) ?></div>
                                     <div><?= esc($user->username ?? $user->email) ?></div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.email') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.email')) ?></div>
                                     <div><?= esc($user->email) ?></div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.memberSince') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.memberSince')) ?></div>
                                     <div><?= esc($formatLocalizedDate((string) ($profile['created_at'] ?? ''), 'MMMM d, y', $locale)) ?></div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.lastUpdated') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.lastUpdated')) ?></div>
                                     <div><?= esc($formatLocalizedDate((string) ($profile['updated_at'] ?? ''), 'MMMM d, y h:mm a', $locale)) ?></div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('Profile.rolesAndGroups') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('Profile.rolesAndGroups')) ?></div>
                                     <div class="d-flex flex-wrap gap-1">
                                         <?php $userGroups = $userGroups ?? []; ?>
                                         <?php if (!empty($userGroups)): ?>
@@ -542,7 +542,7 @@ $completionChecklistMeta = [
                                     </div>
                                 </li>
                                 <li class="list-group-item px-0">
-                                    <div class="text-muted small"><?= lang('App.navSecurityDevices') ?></div>
+                                    <div class="text-muted small"><?= esc(lang('App.navSecurityDevices')) ?></div>
                                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                                         <span class="badge border border-primary text-primary fw-normal">
                                             <?= esc(lang('Auth.trustedDevicesActiveCount', [(int) $securityStatus['trusted_device_count']])) ?>
@@ -552,7 +552,7 @@ $completionChecklistMeta = [
                                         </span>
                                     </div>
                                     <p class="small text-muted mb-2"><?= esc(lang('Auth.trustedDevicesIntro')) ?></p>
-                                    <a href="<?= base_url('session/devices') ?>" class="btn btn-outline-secondary btn-sm">
+                                    <a href="<?= esc(base_url('session/devices'), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
                                         <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= esc(lang('Auth.manageTrustedDevices')) ?>
                                     </a>
                                 </li>

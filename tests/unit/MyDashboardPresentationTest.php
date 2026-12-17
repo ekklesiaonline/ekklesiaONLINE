@@ -513,6 +513,23 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
         }
     }
 
+    public function testProfileViewEscapesLocalizedLabelsAndInternalLinks(): void
+    {
+        $source = file_get_contents(ROOTPATH . 'MemberPortal/Views/Profile/view.php');
+
+        $this->assertNotFalse($source);
+        $this->assertStringNotContainsString(
+            '<?= lang(',
+            $source,
+            'Localized profile labels should be escaped before rendering.'
+        );
+        $this->assertStringNotContainsString(
+            'href="<?= base_url(',
+            $source,
+            'Internal profile href attributes should use esc(..., \'attr\') even when the URL is server-generated.'
+        );
+    }
+
     public function testProfileEditViewUsesOutlineFirstButtonsAndNeutralCardHeaders(): void
     {
         $source = file_get_contents(ROOTPATH . 'MemberPortal/Views/Profile/edit.php');
