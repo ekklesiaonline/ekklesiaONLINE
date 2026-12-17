@@ -294,6 +294,19 @@ final class MyDashboardPresentationTest extends CIUnitTestCase
                 'Checklist should deep-link to the ' . $section . ' edit section.'
             );
         }
+        $baptismLabelPosition = strpos($overview, esc(lang('Profile.checklistBaptismDate')));
+        $this->assertNotFalse($baptismLabelPosition, 'Baptism-date checklist label should be rendered.');
+        $beforeBaptismLabel = substr($overview, 0, $baptismLabelPosition);
+        $baptismHrefPosition = strrpos($beforeBaptismLabel, 'href="');
+        $this->assertNotFalse($baptismHrefPosition, 'Baptism-date checklist item should be linked.');
+        $baptismHrefStart = $baptismHrefPosition + strlen('href="');
+        $baptismHrefEnd = strpos($beforeBaptismLabel, '"', $baptismHrefStart);
+        $this->assertNotFalse($baptismHrefEnd);
+        $this->assertSame(
+            esc($profileEditBase . '#profile-edit-personal', 'attr'),
+            substr($beforeBaptismLabel, $baptismHrefStart, $baptismHrefEnd - $baptismHrefStart),
+            'The baptism-date checklist action should deep-link to the Personal Information section where that input is rendered.'
+        );
         $this->assertSame(7, substr_count($overview, 'profile-checklist-item'));
         $this->assertSame(1, substr_count($overview, 'profile-checklist-item is-complete'));
         $this->assertStringNotContainsString(esc(lang('Profile.accountInformation')), $overview);

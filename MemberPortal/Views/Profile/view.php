@@ -117,7 +117,7 @@ $completionChecklistMeta = [
     'phone' => ['label' => lang('Profile.checklistPhone'), 'icon' => 'bi-telephone', 'section' => 'profile-edit-contact'],
     'address' => ['label' => lang('Profile.checklistAddress'), 'icon' => 'bi-geo-alt', 'section' => 'profile-edit-contact'],
     'birth_date' => ['label' => lang('Profile.checklistBirthDate'), 'icon' => 'bi-calendar-event', 'section' => 'profile-edit-personal'],
-    'baptism_date' => ['label' => lang('Profile.checklistBaptismDate'), 'icon' => 'bi-droplet', 'section' => 'profile-edit-spiritual'],
+    'baptism_date' => ['label' => lang('Profile.checklistBaptismDate'), 'icon' => 'bi-droplet', 'section' => 'profile-edit-personal'],
     'spiritual_gifts' => ['label' => lang('Profile.checklistSpiritualGifts'), 'icon' => 'bi-gift', 'section' => 'profile-edit-spiritual'],
     'profile_picture' => ['label' => lang('Profile.checklistProfilePicture'), 'icon' => 'bi-camera', 'section' => 'profile-edit-picture'],
 ];
