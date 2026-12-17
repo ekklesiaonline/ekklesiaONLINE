@@ -54,6 +54,64 @@ $attendancePct = 0;
 if (!empty($attendance_summary['total_services']) && $attendance_summary['total_services'] > 0) {
     $attendancePct = (int) round(($attendance_summary['attended_count'] / $attendance_summary['total_services']) * 100);
 }
+
+$onboardingMilestones = array_merge([
+    'profile_completed'     => false,
+    'parish_affiliated'     => false,
+    'membership_status_set' => false,
+    'family_linked'         => false,
+], is_array($onboarding_milestones ?? null) ? $onboarding_milestones : []);
+$completedMilestoneCount = count(array_filter($onboardingMilestones));
+$operatorOnboardingCompleted = strtolower((string) ($onboarding['onboarding_status'] ?? '')) === 'completed';
+$showOnboardingCard = !$operatorOnboardingCompleted && $completedMilestoneCount < count($onboardingMilestones);
+$canViewFamily = auth()->loggedIn() && auth()->user()?->can('family.view') === true;
+$canManageFamily = auth()->loggedIn() && auth()->user()?->can('family.manage') === true;
+$familyActionLabel = $canManageFamily ? lang('Dashboard.manageFamilies') : lang('Dashboard.viewFamilies');
+
+$profileMilestoneHref = !empty($onboardingMilestones['profile_completed'])
+    ? base_url('profile')
+    : (!empty($can_edit_profile) ? base_url('profile/edit') : base_url('profile'));
+$parishMilestoneHref = !empty($onboardingMilestones['parish_affiliated'])
+    ? base_url('profile')
+    : base_url('profile/join-parish');
+$familyMilestoneHref = !empty($onboardingMilestones['family_linked'])
+    ? '#family'
+    : ($canViewFamily ? base_url('families') : '#family');
+
+$onboardingMilestoneMeta = [
+    'profile_completed' => [
+        'href'  => $profileMilestoneHref,
+        'icon'  => 'bi-person-check',
+        'label' => lang('Dashboard.onboardingProfileComplete'),
+        'help'  => !empty($onboardingMilestones['profile_completed'])
+            ? lang('Dashboard.onboardingReviewProfile')
+            : lang('Dashboard.onboardingProfileHelp'),
+    ],
+    'parish_affiliated' => [
+        'href'  => $parishMilestoneHref,
+        'icon'  => 'bi-geo-alt',
+        'label' => lang('Dashboard.onboardingParishAffiliated'),
+        'help'  => !empty($onboardingMilestones['parish_affiliated'])
+            ? lang('Dashboard.onboardingReviewAffiliation')
+            : lang('Dashboard.onboardingParishHelp'),
+    ],
+    'membership_status_set' => [
+        'href'  => '#participation',
+        'icon'  => 'bi-person-badge',
+        'label' => lang('Dashboard.onboardingMembershipStatus'),
+        'help'  => !empty($onboardingMilestones['membership_status_set'])
+            ? lang('Dashboard.onboardingReviewMembership')
+            : lang('Dashboard.onboardingMembershipHelp'),
+    ],
+    'family_linked' => [
+        'href'  => $familyMilestoneHref,
+        'icon'  => 'bi-house-heart',
+        'label' => lang('Dashboard.onboardingFamilyLinked'),
+        'help'  => !empty($onboardingMilestones['family_linked'])
+            ? lang('Dashboard.onboardingReviewFamily')
+            : lang('Dashboard.onboardingFamilyHelp'),
+    ],
+];
 ?>
 
 <?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
@@ -81,9 +139,9 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                     <div class="flex-grow-1">
                         <h4 class="mb-1"><?= esc($displayName) ?></h4>
                         <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <span class="badge bg-<?= $memberStatusColor ?>"><?= esc(ucfirst($membershipStatus)) ?></span>
+                            <span class="badge border border-<?= $memberStatusColor ?> text-<?= $memberStatusColor ?> fw-normal"><?= esc(ucfirst($membershipStatus)) ?></span>
                             <?php if ($isGoodStanding): ?>
-                                <span class="badge bg-success"><?= lang('Dashboard.goodStanding') ?></span>
+                                <span class="badge border border-success text-success fw-normal"><?= lang('Dashboard.goodStanding') ?></span>
                             <?php endif; ?>
                             <?php if (!empty($parishName)): ?>
                                 <small class="text-muted"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= esc($parishName) ?></small>
@@ -102,6 +160,51 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
         </div>
     </div>
 
+    <!-- Onboarding Milestones -->
+    <?php if ($showOnboardingCard): ?>
+        <div class="col-12">
+            <div class="card onboarding-card">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h5 class="mb-0"><i class="bi bi-list-check" aria-hidden="true"></i> <?= esc(lang('Dashboard.myOnboarding')) ?></h5>
+                    <span class="badge border border-primary text-primary fw-normal">
+                        <?= esc(lang('Dashboard.onboardingProgress', [$completedMilestoneCount, count($onboardingMilestones)])) ?>
+                    </span>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <?php foreach ($onboardingMilestoneMeta as $field => $milestone): ?>
+                            <?php $done = (bool) ($onboardingMilestones[$field] ?? false); ?>
+                            <div class="col-md-6 col-xl-3">
+                                <a href="<?= esc($milestone['href'], 'attr') ?>" class="onboarding-milestone <?= $done ? 'is-complete' : '' ?>">
+                                    <span class="onboarding-milestone-icon" aria-hidden="true">
+                                        <i class="bi <?= $done ? 'bi-check-circle-fill' : esc($milestone['icon']) ?>"></i>
+                                    </span>
+                                    <span class="flex-grow-1 min-w-0">
+                                        <span class="d-block fw-semibold small">
+                                            <?= esc($milestone['label']) ?>
+                                            <span class="visually-hidden"> — <?= esc(lang($done ? 'Dashboard.onboardingStateComplete' : 'Dashboard.onboardingStatePending')) ?></span>
+                                        </span>
+                                        <span class="d-block text-muted ui-fs-xs"><?= esc($milestone['help']) ?></span>
+                                    </span>
+                                    <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                                </a>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <!-- Participation Section -->
+    <div class="col-12">
+        <div class="personal-section-heading" id="participation">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-people" aria-hidden="true"></i> <?= esc(lang('Dashboard.sectionParticipation')) ?></h2>
+                <p class="small text-muted mb-0"><?= esc(lang('Dashboard.sectionParticipationHelp')) ?></p>
+            </div>
+        </div>
+    </div>
     <!-- Membership Status + Sacrament Flags -->
     <div class="col-md-6">
         <?php if (!empty($sacrament_discrepancies)): ?>
@@ -223,49 +326,17 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                         </tbody>
                     </table>
                 <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noAttendanceRecords') ?></p>
-                <?php endif; ?>
-            </div>
-        </div>
-    </div>
-
-    <!-- My Sacraments -->
-    <div class="col-md-6">
-        <div class="card h-100">
-            <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-bible" aria-hidden="true"></i> <?= lang('Dashboard.mySacraments') ?></h5>
-            </div>
-            <div class="card-body">
-                <?php if (!empty($sacraments)): ?>
-                    <div class="table-responsive">
-                        <table class="table table-sm">
-                            <thead>
-                                <tr>
-                                    <th scope="col"><?= lang('Dashboard.colSacrament') ?></th>
-                                    <th scope="col"><?= lang('App.colDate') ?></th>
-                                    <th scope="col"><?= lang('Dashboard.colOfficiant') ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($sacraments as $record): ?>
-                                    <tr>
-                                        <td><?= esc(ucfirst((string) ($record['sacrament_type'] ?? ''))) ?></td>
-                                        <td><?= esc($formatLocalizedDate($record['sacrament_date'] ?? '', 'MMM d, y', $locale)) ?></td>
-                                        <td><?= esc(trim(($record['officiant_first_name'] ?? '') . ' ' . ($record['officiant_last_name'] ?? '')) ?: '-') ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-calendar-plus" aria-hidden="true"></i>
+                        <p class="text-muted small mb-0"><?= esc(lang('Dashboard.noAttendanceRecords')) ?></p>
                     </div>
-                <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noSacramentRecords') ?></p>
                 <?php endif; ?>
             </div>
         </div>
     </div>
 
     <!-- My Leadership Positions -->
-    <div class="col-md-6">
+    <div class="col-12">
         <div class="card h-100">
             <div class="card-header">
                 <h5 class="mb-0"><i class="bi bi-award" aria-hidden="true"></i> <?= lang('Dashboard.myLeadership') ?></h5>
@@ -293,9 +364,9 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                                         </td>
                                         <td>
                                             <?php if ((int) ($pos['active'] ?? 0) === 1): ?>
-                                                <span class="badge bg-success"><?= lang('Dashboard.active') ?></span>
+                                                <span class="badge border border-success text-success fw-normal"><?= lang('Dashboard.active') ?></span>
                                             <?php else: ?>
-                                                <span class="badge bg-secondary"><?= lang('Dashboard.inactive') ?></span>
+                                                <span class="badge border border-secondary text-secondary fw-normal"><?= lang('Dashboard.inactive') ?></span>
                                             <?php endif; ?>
                                         </td>
                                     </tr>
@@ -304,55 +375,31 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                         </table>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noLeadershipPositions') ?></p>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-award" aria-hidden="true"></i>
+                        <p class="text-muted small mb-0"><?= esc(lang('Dashboard.noLeadershipPositions')) ?></p>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>
     </div>
 
-    <!-- My Family -->
-    <div class="col-md-6">
-        <div class="card h-100">
-            <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-house-heart" aria-hidden="true"></i> <?= lang('Dashboard.myFamily') ?></h5>
-            </div>
-            <div class="card-body">
-                <?php if (!empty($family)): ?>
-                    <h6><?= esc($family['family_name'] ?? '') ?></h6>
-                    <?php if (!empty($family_members)): ?>
-                        <table class="table table-sm">
-                            <thead>
-                                <tr>
-                                    <th scope="col"><?= lang('Dashboard.colName') ?></th>
-                                    <th scope="col"><?= lang('Dashboard.colRelationship') ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($family_members as $member): ?>
-                                    <tr>
-                                        <td><?= esc(trim(($member['first_name'] ?? '') . ' ' . ($member['last_name'] ?? '')) ?: '-') ?></td>
-                                        <td><?= esc($member['relationship'] ?? '-') ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    <?php else: ?>
-                        <p class="text-muted small mb-0"><?= lang('Dashboard.noFamilyMembers') ?></p>
-                    <?php endif; ?>
-                <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noFamilyAssigned') ?></p>
-                <?php endif; ?>
+    <!-- Giving Section -->
+    <div class="col-12">
+        <div class="personal-section-heading" id="giving">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-cash-coin" aria-hidden="true"></i> <?= esc(lang('Dashboard.sectionGiving')) ?></h2>
+                <p class="small text-muted mb-0"><?= esc(lang('Dashboard.sectionGivingHelp')) ?></p>
             </div>
         </div>
     </div>
-
     <!-- My Pledges -->
     <div class="col-md-6">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="bi bi-cash-coin" aria-hidden="true"></i> <?= lang('Dashboard.myPledges') ?></h5>
                 <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#selfPledgeModal">
-                    <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Pledges.makePledge') ?>
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= esc(lang('Pledges.makePledge')) ?>
                 </button>
             </div>
             <div class="card-body">
@@ -405,7 +452,15 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                         </table>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noPledges') ?></p>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-cash-coin" aria-hidden="true"></i>
+                        <div>
+                            <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noPledges')) ?></p>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#selfPledgeModal">
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= esc(lang('Pledges.makePledge')) ?>
+                            </button>
+                        </div>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>
@@ -487,41 +542,127 @@ if (!empty($attendance_summary['total_services']) && $attendance_summary['total_
                         </table>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noDonations') ?></p>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-receipt" aria-hidden="true"></i>
+                        <div>
+                            <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noDonations')) ?></p>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#selfPledgeModal">
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= esc(lang('Pledges.makePledge')) ?>
+                            </button>
+                        </div>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>
     </div>
 
-    <!-- My Onboarding Milestones -->
+    <!-- Family Section -->
     <div class="col-12">
-        <div class="card">
+        <div class="personal-section-heading" id="family">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc(lang('Dashboard.sectionFamily')) ?></h2>
+                <p class="small text-muted mb-0"><?= esc(lang('Dashboard.sectionFamilyHelp')) ?></p>
+            </div>
+        </div>
+    </div>
+    <!-- My Family -->
+    <div class="col-12">
+        <div class="card h-100">
             <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-list-check" aria-hidden="true"></i> <?= lang('Dashboard.myOnboarding') ?></h5>
+                <h5 class="mb-0"><i class="bi bi-house-heart" aria-hidden="true"></i> <?= lang('Dashboard.myFamily') ?></h5>
             </div>
             <div class="card-body">
-                <?php if (!empty($onboarding)): ?>
-                    <div class="row g-3">
-                        <?php
-                        $onboardingFields = [
-                            'profile_completed' => lang('Dashboard.onboardingProfileComplete'),
-                            'parish_affiliated' => lang('Dashboard.onboardingParishAffiliated'),
-                            'membership_status_set' => lang('Dashboard.onboardingMembershipStatus'),
-                            'family_linked' => lang('Dashboard.onboardingFamilyLinked'),
-                        ];
-                        foreach ($onboardingFields as $field => $label):
-                            $done = (bool) ($onboarding[$field] ?? false);
-                        ?>
-                            <div class="col-md-3">
-                                <div class="d-flex align-items-center gap-2">
-                                    <i class="bi <?= $done ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' ?>" aria-hidden="true"></i>
-                                    <span class="small <?= $done ? '' : 'text-muted' ?>"><?= esc($label) ?></span>
-                                </div>
+                <?php if (!empty($family)): ?>
+                    <h6><?= esc($family['family_name'] ?? '') ?></h6>
+                    <?php if (!empty($family_members)): ?>
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><?= lang('Dashboard.colName') ?></th>
+                                    <th scope="col"><?= lang('Dashboard.colRelationship') ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($family_members as $member): ?>
+                                    <tr>
+                                        <td><?= esc(trim(($member['first_name'] ?? '') . ' ' . ($member['last_name'] ?? '')) ?: '-') ?></td>
+                                        <td><?= esc($member['relationship'] ?? '-') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php else: ?>
+                        <div class="personal-empty-state">
+                            <i class="bi bi-people" aria-hidden="true"></i>
+                            <div>
+                                <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noFamilyMembers')) ?></p>
+                                <?php if ($canViewFamily): ?>
+                                    <a href="<?= base_url('families') ?>" class="btn btn-outline-primary btn-sm">
+                                        <i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc($familyActionLabel) ?>
+                                    </a>
+                                <?php endif; ?>
                             </div>
-                        <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-house-heart" aria-hidden="true"></i>
+                        <div>
+                            <p class="text-muted small mb-2"><?= esc(lang('Dashboard.noFamilyAssigned')) ?></p>
+                            <?php if ($canViewFamily): ?>
+                                <a href="<?= base_url('families') ?>" class="btn btn-outline-primary btn-sm">
+                                    <i class="bi bi-house-heart" aria-hidden="true"></i> <?= esc($familyActionLabel) ?>
+                                </a>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sacraments Section -->
+    <div class="col-12">
+        <div class="personal-section-heading" id="sacraments">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-bible" aria-hidden="true"></i> <?= esc(lang('Dashboard.sectionSacraments')) ?></h2>
+                <p class="small text-muted mb-0"><?= esc(lang('Dashboard.sectionSacramentsHelp')) ?></p>
+            </div>
+        </div>
+    </div>
+    <!-- My Sacraments -->
+    <div class="col-12">
+        <div class="card h-100">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-bible" aria-hidden="true"></i> <?= lang('Dashboard.mySacraments') ?></h5>
+            </div>
+            <div class="card-body">
+                <?php if (!empty($sacraments)): ?>
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><?= lang('Dashboard.colSacrament') ?></th>
+                                    <th scope="col"><?= lang('App.colDate') ?></th>
+                                    <th scope="col"><?= lang('Dashboard.colOfficiant') ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($sacraments as $record): ?>
+                                    <tr>
+                                        <td><?= esc(ucfirst((string) ($record['sacrament_type'] ?? ''))) ?></td>
+                                        <td><?= esc($formatLocalizedDate($record['sacrament_date'] ?? '', 'MMM d, y', $locale)) ?></td>
+                                        <td><?= esc(trim(($record['officiant_first_name'] ?? '') . ' ' . ($record['officiant_last_name'] ?? '')) ?: '-') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted small mb-0"><?= lang('Dashboard.noOnboardingData') ?></p>
+                    <div class="personal-empty-state">
+                        <i class="bi bi-bible" aria-hidden="true"></i>
+                        <p class="text-muted small mb-0"><?= esc(lang('Dashboard.noSacramentRecords')) ?></p>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>

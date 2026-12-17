@@ -8,6 +8,7 @@ use App\Libraries\SchemaResolver;
 use App\Services\HierarchyService;
 use App\Services\MembershipStatusService;
 use App\Services\RegistrationNotificationService;
+use App\Services\TrustedDeviceService;
 
 class Profile extends BaseController
 {
@@ -73,6 +74,7 @@ class Profile extends BaseController
         $data['completionPct'] = $this->calculateCompletionPct($profile);
         $data['registrationStatus'] = $state['status'];
         $data['userGroups'] = $this->resolveLoggedInGroups($user);
+        $data['securityStatus'] = $this->resolveTrustedDeviceStatus((int) $user->id);
 
         return view('MemberPortal\Views\Profile/view', $data);
     }
@@ -367,6 +369,23 @@ class Profile extends BaseController
             'status' => $status,
             'requires_completion' => !$isStaffAdmin
                 && (($status === 'pending_profile') || !$profile),
+        ];
+    }
+
+    /**
+     * Summarize trusted-device state without exposing device metadata.
+     *
+     * @return array{trusted_device_count: int, current_device_trusted: bool}
+     */
+    private function resolveTrustedDeviceStatus(int $userId): array
+    {
+        $service = new TrustedDeviceService();
+        $devices = $service->listForUser($userId);
+        $current = $service->resolveFromRequest($this->request, $userId);
+
+        return [
+            'trusted_device_count'   => count($devices),
+            'current_device_trusted' => $current !== null,
         ];
     }
 

@@ -344,12 +344,12 @@ final class ProfileAffiliationScopeIntegrationTest extends CIUnitTestCase
                 return true;
             }
 
-            public function id(): ?int
+            public function id(): int
             {
                 return $this->userId;
             }
 
-            public function user(): ?User
+            public function user(): User
             {
                 return $this->fakeUser;
             }

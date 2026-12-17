@@ -76,6 +76,7 @@ class MemberDashboardDataService
      *   attendance_summary: array<string, mixed>,
      *   attendance_recent: array<int, array<string, mixed>>,
      *   onboarding: array<string, mixed>|null,
+     *   onboarding_milestones: array{profile_completed: bool, parish_affiliated: bool, membership_status_set: bool, family_linked: bool},
      * }
      */
     public function assemble(int $userId, int $personId, int $parishId): array
@@ -106,8 +107,11 @@ class MemberDashboardDataService
         $attendanceSummary = $this->resolveAttendanceSummary($userId, $parishId);
         $attendanceRecent  = $this->attendanceModel->getMemberAttendance($userId, 10);
 
-        // Onboarding milestones
+        // Onboarding milestones. The stored onboarding row tracks operator-facing
+        // lifecycle state only; the member-facing checklist is derived from
+        // canonical profile, affiliation, parish, and household data.
         $onboarding = $this->onboarding->forPerson($personId, $parishId);
+        $onboardingMilestones = $this->deriveOnboardingMilestones($identity, $family, $parishId);
 
         // Sacrament/membership flag discrepancies (sacramental_record is canonical).
         $sacramentDiscrepancies = (new SacramentFlagSyncService())->discrepanciesForPerson($personId, $parishId);
@@ -125,7 +129,33 @@ class MemberDashboardDataService
             'attendance_summary' => $attendanceSummary,
             'attendance_recent'  => $attendanceRecent,
             'onboarding'         => $onboarding,
+            'onboarding_milestones' => $onboardingMilestones,
             'sacrament_discrepancies' => $sacramentDiscrepancies,
+        ];
+    }
+
+    /**
+     * Derive member-facing onboarding milestones from canonical data rather
+     * than storing duplicate boolean flags on person_onboarding.
+     *
+     * @param array<string, mixed> $identity
+     * @param array<string, mixed>|null $family
+     * @return array{profile_completed: bool, parish_affiliated: bool, membership_status_set: bool, family_linked: bool}
+     */
+    protected function deriveOnboardingMilestones(array $identity, ?array $family, int $parishId): array
+    {
+        $profile = is_array($identity['profile'] ?? null) ? $identity['profile'] : [];
+        $membershipStatus = strtolower(trim((string) ($profile['membership_status'] ?? '')));
+
+        $hasRequiredName = trim((string) ($profile['first_name'] ?? '')) !== ''
+            && trim((string) ($profile['last_name'] ?? '')) !== '';
+        $parishAffiliated = $parishId > 0 && $membershipStatus !== '';
+
+        return [
+            'profile_completed'      => $hasRequiredName,
+            'parish_affiliated'      => $parishAffiliated,
+            'membership_status_set'  => $parishAffiliated && $membershipStatus !== 'pending',
+            'family_linked'          => $family !== null,
         ];
     }
 

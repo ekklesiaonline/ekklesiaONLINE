@@ -94,6 +94,11 @@ $hasAdminScope = $isElevatedAdmin && !empty($adminScope['name']);
 $adminParishNames = $hasAdminScope
     ? array_values(array_filter(array_unique(array_column($otherAffiliations ?? [], 'parish_name'))))
     : [];
+$securityStatus = array_merge([
+    'trusted_device_count' => 0,
+    'current_device_trusted' => false,
+], is_array($securityStatus ?? null) ? $securityStatus : []);
+$currentDeviceBadgeColor = !empty($securityStatus['current_device_trusted']) ? 'success' : 'warning';
 ?>
 
 <?= $this->include('MemberPortal\Views\partials/_personal_hub_nav') ?>
@@ -138,16 +143,16 @@ $adminParishNames = $hasAdminScope
         <div class="d-flex gap-2">
             <?php if (empty($profile['parish_id']) && !$isElevatedAdmin && !$isClergy): ?>
                 <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
-                    <button type="button" class="btn btn-warning" disabled>
+                    <button type="button" class="btn btn-outline-warning" disabled>
                         <i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= lang('Profile.joinParishPendingApproval') ?>
                     </button>
                 <?php else: ?>
-                    <a href="<?= base_url('profile/join-parish') ?>" class="btn btn-success">
+                    <a href="<?= base_url('profile/join-parish') ?>" class="btn btn-outline-success">
                         <i class="bi bi-building-add" aria-hidden="true"></i> <?= lang('Profile.joinParishTitle') ?>
                     </a>
                 <?php endif; ?>
             <?php endif; ?>
-            <a href="<?= base_url('profile/edit') ?>" class="btn btn-primary">
+            <a href="<?= base_url('profile/edit') ?>" class="btn btn-outline-primary">
                 <i class="bi bi-pencil" aria-hidden="true"></i> <?= esc(lang('Profile.editProfile')) ?>
             </a>
         </div>
@@ -190,7 +195,7 @@ $adminParishNames = $hasAdminScope
             <div class="row g-3">
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-primary text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-person" aria-hidden="true"></i> <?= lang('Profile.sectionPersonal') ?></h5>
                         </div>
                         <div class="card-body">
@@ -218,7 +223,7 @@ $adminParishNames = $hasAdminScope
 
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-primary text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-building" aria-hidden="true"></i> <?= lang('Profile.parishAffiliation') ?></h5>
                         </div>
                         <div class="card-body">
@@ -249,7 +254,7 @@ $adminParishNames = $hasAdminScope
 
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-info text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-gear" aria-hidden="true"></i> <?= lang('Profile.accountInformation') ?></h5>
                         </div>
                         <div class="card-body">
@@ -259,7 +264,7 @@ $adminParishNames = $hasAdminScope
                                     <div>
                                         <?php $personId = (int) ($profile['person_id'] ?? 0); ?>
                                         <?php if ($personId > 0): ?>
-                                            <span class="badge bg-light text-dark border font-monospace">P<?= $personId ?></span>
+                                            <span class="badge border border-secondary text-secondary fw-normal font-monospace">P<?= $personId ?></span>
                                             <small class="text-muted d-block"><?= lang('Profile.canonicalPersonIdHint') ?></small>
                                         <?php else: ?>
                                             <span class="text-muted">-</span>
@@ -285,7 +290,7 @@ $adminParishNames = $hasAdminScope
 
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-primary text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-heart" aria-hidden="true"></i> <?= lang('Profile.spiritualInformation') ?></h5>
                         </div>
                         <div class="card-body">
@@ -303,7 +308,7 @@ $adminParishNames = $hasAdminScope
             <div class="row g-3">
                 <div class="col-12">
                     <div class="card h-100">
-                        <div class="card-header bg-primary text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-buildings" aria-hidden="true"></i> <?= lang('Profile.otherParishes') ?></h5>
                         </div>
                         <div class="card-body">
@@ -342,7 +347,7 @@ $adminParishNames = $hasAdminScope
         <!-- Personal Tab -->
         <div class="tab-pane fade" id="personal-pane" role="tabpanel">
             <div class="card">
-                <div class="card-header bg-primary text-white">
+                <div class="card-header">
                     <h5 class="mb-0"><?= lang('Profile.sectionPersonal') ?></h5>
                 </div>
                 <div class="card-body">
@@ -403,7 +408,7 @@ $adminParishNames = $hasAdminScope
             $countryName = $countryOptions[$profile['country'] ?? ''] ?? ($profile['country'] ?? '');
             ?>
             <div class="card">
-                <div class="card-header bg-primary text-white">
+                <div class="card-header">
                     <h5 class="mb-0"><?= lang('Profile.sectionContact') ?></h5>
                 </div>
                 <div class="card-body">
@@ -444,7 +449,7 @@ $adminParishNames = $hasAdminScope
         <!-- Spiritual Tab -->
         <div class="tab-pane fade" id="spiritual-pane" role="tabpanel">
             <div class="card">
-                <div class="card-header bg-primary text-white">
+                <div class="card-header">
                     <h5 class="mb-0"><?= lang('Profile.spiritualInformation') ?></h5>
                 </div>
                 <div class="card-body">
@@ -483,7 +488,7 @@ $adminParishNames = $hasAdminScope
             <div class="row g-3">
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-info text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><?= lang('Profile.accountInformation') ?></h5>
                         </div>
                         <div class="card-body">
@@ -518,12 +523,27 @@ $adminParishNames = $hasAdminScope
                                         <?php $userGroups = $userGroups ?? []; ?>
                                         <?php if (!empty($userGroups)): ?>
                                             <?php foreach ($userGroups as $groupName => $groupTitle): ?>
-                                                <span class="badge text-bg-secondary" title="<?= esc($groupName) ?>"><?= esc($groupTitle) ?></span>
+                                                <span class="badge border border-secondary text-secondary fw-normal" title="<?= esc($groupName) ?>"><?= esc($groupTitle) ?></span>
                                             <?php endforeach; ?>
                                         <?php else: ?>
                                             <span class="text-muted"><?= esc(lang('Profile.noRolesAssigned')) ?></span>
                                         <?php endif; ?>
                                     </div>
+                                </li>
+                                <li class="list-group-item px-0">
+                                    <div class="text-muted small"><?= lang('App.navSecurityDevices') ?></div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <span class="badge border border-primary text-primary fw-normal">
+                                            <?= esc(lang('Auth.trustedDevicesActiveCount', [(int) $securityStatus['trusted_device_count']])) ?>
+                                        </span>
+                                        <span class="badge border border-<?= $currentDeviceBadgeColor ?> text-<?= $currentDeviceBadgeColor ?> fw-normal">
+                                            <?= esc(lang(!empty($securityStatus['current_device_trusted']) ? 'Auth.thisDeviceTrusted' : 'Auth.thisDeviceNotTrusted')) ?>
+                                        </span>
+                                    </div>
+                                    <p class="small text-muted mb-2"><?= esc(lang('Auth.trustedDevicesIntro')) ?></p>
+                                    <a href="<?= base_url('session/devices') ?>" class="btn btn-outline-secondary btn-sm">
+                                        <i class="bi bi-shield-lock" aria-hidden="true"></i> <?= esc(lang('Auth.manageTrustedDevices')) ?>
+                                    </a>
                                 </li>
                             </ul>
                         </div>
@@ -532,7 +552,7 @@ $adminParishNames = $hasAdminScope
 
                 <div class="col-md-6">
                     <div class="card h-100">
-                        <div class="card-header bg-primary text-white">
+                        <div class="card-header">
                             <h5 class="mb-0"><i class="bi bi-building" aria-hidden="true"></i> <?= lang('Profile.parishAffiliation') ?></h5>
                         </div>
                         <div class="card-body">
