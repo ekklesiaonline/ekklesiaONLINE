@@ -113,6 +113,16 @@ fetch(url, {
 - Use modal forms for quick add/edit without leaving the page.
 - Keep destructive modals separate from edit modals.
 
+## Image Upload & In-Place Preview
+
+- Render file-upload image previews **in-place** inside the primary display container (e.g., `#profilePictureDisplay`, `#parishLogoDisplay`, `#parishBannerDisplay`); never render a secondary preview box (`*_preview_box` / `*_preview_img`) below the file input.
+- Render both the `<img>` and placeholder `<div>` inside the same container and toggle visibility with Bootstrap `d-none` (never inline `style.display` or `ui-hidden`).
+- Set `data-original-src` on the `<img>`; when an existing image is present, include `src` and `data-img-fallback="next"` (handled by `assets/js/ui-delegates.js`). When absent, omit the `src` attribute completely (no `src=""`) and apply `d-none` to the `<img>`.
+- Include a `d-none` preview badge (`#...PreviewBadge`) inside the container that reveals on file selection and hides when cleared.
+- On file clear, restore `data-original-src` if present; otherwise remove `src`, hide `<img>`, and reveal the placeholder.
+- Coordinate with any removal checkbox (e.g., `remove_banner`): selecting a file unchecks removal; checking removal clears the file input and shows the placeholder.
+- Canonical references: `MemberPortal/Views/Profile/edit.php`, `Diocese/Views/Parishes/edit.php`, and the `/image-upload-preview` skill.
+
 ## Terminology
 
 - Use `parish` in code, routes, and models. `parish` is acceptable only in user-facing labels or legacy aliases (e.g., `parishes` → `parish_list` redirect).

@@ -21,17 +21,21 @@
 
             <!-- Logo — editable for all -->
             <h5 class="mb-3"><?= lang('Parishes.sectionParishLogo') ?></h5>
+            <?php
+            $hasParishLogo = trim((string) ($parish['logo'] ?? '')) !== '';
+            $currentLogoUrl = $hasParishLogo ? base_url('media/parish-logo/' . (int) ($parish['id'] ?? 0)) : '';
+            ?>
             <div class="row g-3 mb-4">
-                <div class="col-md-3 text-center">
-                    <?php if (!empty($parish['logo'])): ?>
-                        <img src="<?= base_url('media/parish-logo/' . (int) $parish['id']) ?>"
-                            alt="<?= esc(lang('App.parishLogo')) ?>"
-                            class="img-thumbnail mb-2 ui-thumb-150-contain">
-                    <?php else: ?>
-                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 mx-auto ui-avatar-150">
-                            <i class="bi bi-building text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
-                        </div>
-                    <?php endif; ?>
+                <div class="col-md-3 text-center" id="parishLogoDisplay">
+                    <img <?php if ($hasParishLogo): ?>src="<?= esc($currentLogoUrl, 'attr') ?>" <?php endif; ?>alt="<?= esc(lang('App.parishLogo'), 'attr') ?>"
+                        class="img-thumbnail mb-2 ui-thumb-150-contain<?= $hasParishLogo ? '' : ' d-none' ?>"
+                        id="currentParishLogo"
+                        data-original-src="<?= esc($currentLogoUrl, 'attr') ?>"<?= $hasParishLogo ? ' data-img-fallback="next"' : '' ?>>
+                    <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 mx-auto ui-avatar-150<?= $hasParishLogo ? ' d-none' : '' ?>"
+                        id="parishLogoPlaceholder">
+                        <i class="bi bi-building text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
+                    </div>
+                    <small class="text-muted d-block mt-1 d-none" id="parishLogoPreviewBadge"><?= esc(lang('App.preview')) ?></small>
                 </div>
                 <div class="col-md-9">
                     <label for="logo_upload" class="form-label"><?= lang('Parishes.labelUploadLogo') ?></label>
@@ -43,25 +47,25 @@
                     <small class="text-muted d-block mt-2">
                         <?= lang('Parishes.logoHelpText') ?>
                     </small>
-                    <div id="logo_preview_box" class="mt-3 ui-hidden">
-                        <p class="small text-muted mb-2"><?= lang('Parishes.logoPreviewLabel') ?></p>
-                        <img id="logo_preview_img" src="" alt="<?= esc(lang('App.preview')) ?>" class="img-thumbnail ui-thumb-150-contain">
-                    </div>
                 </div>
             </div>
 
             <h5 class="mb-3"><?= esc(lang('Parishes.sectionParishBanner')) ?></h5>
+            <?php
+            $hasParishBanner = trim((string) ($parish['banner'] ?? '')) !== '';
+            $currentBannerUrl = $hasParishBanner ? base_url('media/parish-banner/' . (int) ($parish['id'] ?? 0)) : '';
+            ?>
             <div class="row g-3 mb-4">
-                <div class="col-md-12 text-center">
-                    <?php if (!empty($parish['banner'])): ?>
-                        <img src="<?= base_url('media/parish-banner/' . (int) $parish['id']) ?>"
-                            alt="<?= esc(lang('App.parishBanner')) ?>"
-                            class="img-thumbnail mb-2 w-100 ui-cover-220">
-                    <?php else: ?>
-                        <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 w-100 mx-auto ui-h-180px">
-                            <i class="bi bi-image text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
-                        </div>
-                    <?php endif; ?>
+                <div class="col-md-12 text-center" id="parishBannerDisplay">
+                    <img <?php if ($hasParishBanner): ?>src="<?= esc($currentBannerUrl, 'attr') ?>" <?php endif; ?>alt="<?= esc(lang('App.parishBanner'), 'attr') ?>"
+                        class="img-thumbnail mb-2 w-100 ui-cover-220<?= $hasParishBanner ? '' : ' d-none' ?>"
+                        id="currentParishBanner"
+                        data-original-src="<?= esc($currentBannerUrl, 'attr') ?>"<?= $hasParishBanner ? ' data-img-fallback="next"' : '' ?>>
+                    <div class="border bg-body-secondary rounded d-flex align-items-center justify-content-center mb-2 w-100 mx-auto ui-h-180px<?= $hasParishBanner ? ' d-none' : '' ?>"
+                        id="parishBannerPlaceholder">
+                        <i class="bi bi-image text-body-tertiary ui-icon-3r" aria-hidden="true"></i>
+                    </div>
+                    <small class="text-muted d-block mt-1 d-none" id="parishBannerPreviewBadge"><?= esc(lang('App.bannerPreview')) ?></small>
                 </div>
                 <div class="col-md-12">
                     <label for="banner_upload" class="form-label"><?= esc(lang('Parishes.labelUploadBanner')) ?></label>
@@ -79,10 +83,6 @@
                             </label>
                         </div>
                     <?php endif; ?>
-                    <div id="banner_preview_box" class="mt-3 ui-hidden">
-                        <p class="small text-muted mb-2"><?= esc(lang('Parishes.bannerPreviewLabel')) ?></p>
-                        <img id="banner_preview_img" src="" alt="<?= esc(lang('App.bannerPreview')) ?>" class="img-thumbnail w-100 ui-cover-220">
-                    </div>
                 </div>
             </div>
 
@@ -328,36 +328,79 @@
         });
     });
 
-    function previewParishLogo(event) {
-        const file = event.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                document.getElementById('logo_preview_img').src = e.target.result;
-                document.getElementById('logo_preview_box').style.display = 'block';
-            };
-            reader.readAsDataURL(file);
-        } else {
-            document.getElementById('logo_preview_box').style.display = 'none';
+    function bindInPlaceImagePreview(config) {
+        const input = document.getElementById(config.inputId);
+        const img = document.getElementById(config.imgId);
+        const placeholder = document.getElementById(config.placeholderId);
+        const previewBadge = document.getElementById(config.badgeId);
+        const clearCheckbox = config.clearCheckboxId ? document.getElementById(config.clearCheckboxId) : null;
+
+        if (!input || !img) {
+            return;
+        }
+
+        const showPlaceholder = function() {
+            img.removeAttribute('src');
+            img.classList.add('d-none');
+            if (placeholder) placeholder.classList.remove('d-none');
+            if (previewBadge) previewBadge.classList.add('d-none');
+        };
+
+        const restoreOriginal = function() {
+            const originalSrc = img.dataset.originalSrc || '';
+            if (previewBadge) previewBadge.classList.add('d-none');
+            if (originalSrc !== '' && !(clearCheckbox && clearCheckbox.checked)) {
+                img.src = originalSrc;
+                img.classList.remove('d-none');
+                if (placeholder) placeholder.classList.add('d-none');
+            } else {
+                showPlaceholder();
+            }
+        };
+
+        input.addEventListener('change', function(event) {
+            const file = event.target && event.target.files ? event.target.files[0] : null;
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    img.src = e.target.result;
+                    img.classList.remove('d-none');
+                    if (placeholder) placeholder.classList.add('d-none');
+                    if (previewBadge) previewBadge.classList.remove('d-none');
+                    if (clearCheckbox) clearCheckbox.checked = false;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                restoreOriginal();
+            }
+        });
+
+        if (clearCheckbox) {
+            clearCheckbox.addEventListener('change', function() {
+                if (clearCheckbox.checked) {
+                    input.value = '';
+                    showPlaceholder();
+                } else {
+                    restoreOriginal();
+                }
+            });
         }
     }
 
-    function previewParishBanner(event) {
-        const file = event.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                document.getElementById('banner_preview_img').src = e.target.result;
-                document.getElementById('banner_preview_box').style.display = 'block';
-            };
-            reader.readAsDataURL(file);
-        } else {
-            document.getElementById('banner_preview_box').style.display = 'none';
-        }
-    }
+    bindInPlaceImagePreview({
+        inputId: 'logo_upload',
+        imgId: 'currentParishLogo',
+        placeholderId: 'parishLogoPlaceholder',
+        badgeId: 'parishLogoPreviewBadge',
+    });
 
-    document.getElementById('logo_upload')?.addEventListener('change', previewParishLogo);
-    document.getElementById('banner_upload')?.addEventListener('change', previewParishBanner);
+    bindInPlaceImagePreview({
+        inputId: 'banner_upload',
+        imgId: 'currentParishBanner',
+        placeholderId: 'parishBannerPlaceholder',
+        badgeId: 'parishBannerPreviewBadge',
+        clearCheckboxId: 'remove_banner',
+    });
 </script>
 
 <?= $this->endSection() ?>
