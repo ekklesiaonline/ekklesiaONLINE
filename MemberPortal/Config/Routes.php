@@ -8,6 +8,8 @@ use CodeIgniter\Router\RouteCollection;
  * @var RouteCollection $routes
  */
 $routes->get('/', '\\MemberPortal\\Controllers\\PublicHome::index');
+$routes->get('sitemap.xml', '\\MemberPortal\\Controllers\\PublicSitemap::index');
+$routes->head('sitemap.xml', '\\MemberPortal\\Controllers\\PublicSitemap::index');
 $routes->get('privacy-policy', '\\MemberPortal\\Controllers\\PublicLegal::privacyPolicy');
 $routes->get('terms-of-service', '\\MemberPortal\\Controllers\\PublicLegal::termsOfService');
 $routes->get('.well-known/security.txt', '\\MemberPortal\\Controllers\\PublicLegal::securityTxt');

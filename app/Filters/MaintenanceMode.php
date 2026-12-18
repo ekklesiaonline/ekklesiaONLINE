@@ -16,6 +16,7 @@ class MaintenanceMode implements FilterInterface
         'assets/',
         'system/settings',
         'health',
+        'sitemap.xml',
     ];
 
     public function before(RequestInterface $request, $arguments = null)
