@@ -280,10 +280,12 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $layout = file_get_contents(APPPATH . 'Views/layouts/main.php');
         $partial = file_get_contents(APPPATH . 'Views/partials/_top_header.php');
         $sharedCss = file_get_contents(ROOTPATH . 'public/assets/css/ui-utilities.css');
+        $headerCss = file_get_contents(ROOTPATH . 'public/assets/css/app-header.css');
 
         $this->assertNotFalse($layout);
         $this->assertNotFalse($partial);
         $this->assertNotFalse($sharedCss);
+        $this->assertNotFalse($headerCss);
         $this->assertStringContainsString('partials/_top_header', $layout);
 
         foreach ([
@@ -293,7 +295,6 @@ final class PersonalNavigationTest extends CIUnitTestCase
             'app-header-user-fallback',
             'data-img-fallback="next"',
             'app-header-user-header',
-            'app-header-user-name',
             'data-bs-toggle="dropdown"',
             "base_url('me')",
             "base_url('profile/edit')",
@@ -308,7 +309,12 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $this->assertStringContainsString('bi-translate', $partial);
         $this->assertStringNotContainsString('bi-person-circle', $layout);
         $this->assertStringNotContainsString('bi-person-circle', $partial);
+        $this->assertStringNotContainsString('app-header-user-name', $partial, 'The circular account toggle must not render the user name beside the thumbnail.');
         $this->assertStringNotContainsString('badge text-bg-secondary', $partial, 'The account role badge should follow outline-first badge styling.');
+        $this->assertMatchesRegularExpression('/\.app-header-user-toggle\s*\{[^}]*border-radius:\s*50%[^}]*\}/s', $headerCss);
+        $this->assertMatchesRegularExpression('/\.app-header-user-toggle\s*\{[^}]*overflow:\s*hidden[^}]*\}/s', $headerCss);
+        $this->assertMatchesRegularExpression('/\.app-header-user-avatar\s*\{[^}]*width:\s*100%[^}]*height:\s*100%[^}]*\}/s', $headerCss);
+        $this->assertStringNotContainsString('.app-header-user-name', $headerCss);
         $this->assertStringContainsString('personal-hub-nav', $sharedCss);
     }
 
@@ -331,6 +337,8 @@ final class PersonalNavigationTest extends CIUnitTestCase
         $this->assertStringContainsString('data-img-fallback="next"', $toggleHtml);
         $this->assertStringContainsString('<span class="app-header-user-fallback d-none"', $toggleHtml);
         $this->assertStringContainsString('>EV</span>', $toggleHtml);
+        $this->assertStringNotContainsString('dropdown-toggle', $toggleHtml);
+        $this->assertStringNotContainsString('app-header-user-name', $toggleHtml);
 
         $menuHtml = $this->extractAccountMenuHtml($html);
         $this->assertStringContainsString('app-header-user-header', $menuHtml);
@@ -426,7 +434,7 @@ final class PersonalNavigationTest extends CIUnitTestCase
 
     private function extractAccountToggleHtml(string $html): string
     {
-        if (preg_match('/<button\s+class="btn btn-outline-secondary btn-sm dropdown-toggle app-header-user-toggle".*?<\/button>/s', $html, $matches) === 1) {
+        if (preg_match('/<button\b[^>]*class="[^"]*app-header-user-toggle[^"]*"[^>]*>.*?<\/button>/s', $html, $matches) === 1) {
             return $matches[0];
         }
 
