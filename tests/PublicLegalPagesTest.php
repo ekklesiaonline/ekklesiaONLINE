@@ -3,10 +3,15 @@
 namespace Tests;
 
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\FeatureTestTrait;
+use Config\Services;
 use MemberPortal\Controllers\PublicLegal;
+use MemberPortal\Controllers\PublicSitemap;
 
 class PublicLegalPagesTest extends CIUnitTestCase
 {
+    use FeatureTestTrait;
+
     public function testPrivacyPolicyRendersExpandedDisclosures(): void
     {
         $html = (new PublicLegal())->privacyPolicy();
@@ -35,6 +40,71 @@ class PublicLegalPagesTest extends CIUnitTestCase
         $this->assertStringContainsString('Google OAuth and connected services', $html);
         $this->assertStringContainsString('does not determine membership, ordination, canonical standing', $html);
         $this->assertStringContainsString('privacy@ekklessia.online', $html);
+    }
+
+    public function testSitemapXmlIsValidAndListsCanonicalPublicPages(): void
+    {
+        $controller = new PublicSitemap();
+        $controller->initController(
+            Services::request(),
+            Services::response(),
+            Services::logger(),
+        );
+
+        $response = $controller->index();
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('application/xml; charset=UTF-8', $response->getHeaderLine('Content-Type'));
+
+        $body = (string) $response->getBody();
+        $xml = simplexml_load_string($body);
+        $this->assertInstanceOf(\SimpleXMLElement::class, $xml);
+        $xml->registerXPathNamespace('sm', 'http://www.sitemaps.org/schemas/sitemap/0.9');
+
+        $locs = array_map(
+            static fn (\SimpleXMLElement $node): string => (string) $node,
+            $xml->xpath('/sm:urlset/sm:url/sm:loc') ?: [],
+        );
+
+        $this->assertSame([
+            (string) base_url(),
+            (string) base_url('login'),
+            (string) base_url('register'),
+            (string) base_url('privacy-policy'),
+            (string) base_url('terms-of-service'),
+        ], $locs);
+    }
+
+    public function testSitemapRouteReturnsXmlOverHttp(): void
+    {
+        $result = $this->get('sitemap.xml');
+
+        $result->assertStatus(200);
+        $this->assertStringContainsString('application/xml', $result->response()->getHeaderLine('Content-Type'));
+        $this->assertStringContainsString('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', (string) $result->getBody());
+    }
+
+    public function testSitemapRouteRobotsAndPublicFilterExemptionsAreWired(): void
+    {
+        $memberPortalRoutes = file_get_contents(ROOTPATH . 'MemberPortal/Config/Routes.php');
+        $rootRoutes = file_get_contents(ROOTPATH . 'app/Config/Routes.php');
+        $filters = file_get_contents(ROOTPATH . 'app/Config/Filters.php');
+        $maintenance = file_get_contents(ROOTPATH . 'app/Filters/MaintenanceMode.php');
+        $robots = file_get_contents(ROOTPATH . 'public/robots.txt');
+
+        $this->assertNotFalse($memberPortalRoutes);
+        $this->assertNotFalse($rootRoutes);
+        $this->assertNotFalse($filters);
+        $this->assertNotFalse($maintenance);
+        $this->assertNotFalse($robots);
+
+        $this->assertStringContainsString("get('sitemap.xml'", $memberPortalRoutes);
+        $this->assertStringContainsString("head('sitemap.xml'", $memberPortalRoutes);
+        $this->assertStringContainsString('PublicSitemap::index', $memberPortalRoutes);
+        $this->assertStringNotContainsString('PublicSitemap::index', $rootRoutes);
+        $this->assertSame(6, substr_count($filters, "'sitemap.xml'"));
+        $this->assertStringContainsString("'sitemap.xml'", $maintenance);
+        $this->assertStringContainsString('Sitemap: https://ekklessia.online/sitemap.xml', $robots);
     }
 
     public function testLegalRoutesAreOwnedByMemberPortalModule(): void

@@ -137,6 +137,7 @@ class Filters extends BaseFilters
                     'assets/*',
                     'system/settings',
                     'health',
+                    'sitemap.xml',
                 ],
             ],
             // session/device-verify POST is CSRF-protected: the challenge form
@@ -166,6 +167,7 @@ class Filters extends BaseFilters
                     'locale/set/*',
                     'uploads/*',
                     'health',
+                    'sitemap.xml',
                 ],
             ],
 
@@ -182,6 +184,7 @@ class Filters extends BaseFilters
                     'auth/a/*',
                     'assets/*',
                     'health',
+                    'sitemap.xml',
                 ],
             ],
 
@@ -203,6 +206,7 @@ class Filters extends BaseFilters
                     'profile/complete',
                     'uploads/*',
                     'health',
+                    'sitemap.xml',
                     'locale/set/*',
                 ],
             ],
@@ -224,6 +228,7 @@ class Filters extends BaseFilters
                     'profile/complete',
                     'uploads/*',
                     'health',
+                    'sitemap.xml',
                     'locale/set/*',
                 ],
             ],
@@ -243,6 +248,7 @@ class Filters extends BaseFilters
                     'locale/set/*',
                     'uploads/*',
                     'health',
+                    'sitemap.xml',
                 ],
             ],
         ],
