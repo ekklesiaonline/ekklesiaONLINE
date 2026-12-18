@@ -281,7 +281,7 @@
                     <small class="text-muted"><?= lang('Profile.primaryParishReadOnly') ?></small>
                     <?php
                     $hasHomeParish = isset($hasHomeParish) ? (bool) $hasHomeParish : !empty($profile['parish_id']);
-                    if (!$hasHomeParish && !$isElevatedAdmin && !($isClergy ?? false)): ?>
+                    if (!$hasHomeParish && !($isClergy ?? false)): ?>
                         <div class="mt-2">
                             <?php if (($registrationStatus ?? '') === 'pending_review'): ?>
                                 <button type="button" class="btn btn-outline-warning btn-sm" disabled>

@@ -49,6 +49,7 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
             ['GET', 'me/receipt/(:num)', '\\MemberPortal\\Controllers\\MyDashboard::receipt/$1'],
             ['GET', 'dashboard', '\\MemberPortal\\Controllers\\Dashboard::index'],
             ['GET', 'profile', '\\MemberPortal\\Controllers\\Profile::index'],
+            ['GET', 'profile/edit', '\\MemberPortal\\Controllers\\Profile::edit'],
             ['GET', 'profile/complete', '\\MemberPortal\\Controllers\\ProfileOnboarding::complete'],
             ['GET', 'profile/join-parish', '\\MemberPortal\\Controllers\\ProfileOnboarding::joinParish'],
         ]);
@@ -87,6 +88,26 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
 
         $complete = $this->get('profile/complete');
         $complete->assertRedirectTo('/dashboard');
+    }
+
+    public function testElevatedAdminWithoutParishSeesJoinParishCtaOnProfile(): void
+    {
+        $userId = $this->insertUser('unaffiliated.dioceseadmin');
+        $personId = $this->insertPerson('Diocesan', 'Admin');
+        $this->insertProfile($userId, $personId, 0);
+        $this->insertRegistrationRequest($userId, 'approved');
+        $this->injectAuthUser($userId, ['dioceseadmin'], ['profile.edit']);
+
+        $profile = $this->get('profile');
+        $profile->assertOK();
+        $profile->assertSee('profile/join-parish');
+
+        $profileEdit = $this->get('profile/edit');
+        $profileEdit->assertOK();
+        $profileEdit->assertSee('profile/join-parish');
+
+        $joinParish = $this->get('profile/join-parish');
+        $joinParish->assertOK();
     }
 
     public function testApprovedMemberWithConflictingIdentityLinksRendersTerminalIdentityStateWithoutJoinCta(): void
@@ -284,14 +305,16 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
 
     /**
      * @param array<int,string> $groups
+     * @param array<int,string> $permissions
      */
-    private function injectAuthUser(int $userId, array $groups): void
+    private function injectAuthUser(int $userId, array $groups, array $permissions = []): void
     {
-        $fakeUser = new class($userId, $groups) extends User {
+        $fakeUser = new class($userId, $groups, $permissions) extends User {
             /**
              * @param array<int,string> $testGroups
+             * @param array<int,string> $testPermissions
              */
-            public function __construct(private int $testUserId, private array $testGroups)
+            public function __construct(private int $testUserId, private array $testGroups, private array $testPermissions)
             {
                 parent::__construct([
                     'id'       => $testUserId,
@@ -302,6 +325,12 @@ final class MyDashboardRedirectLoopRegressionTest extends CIUnitTestCase
 
             public function can(string ...$permissions): bool
             {
+                foreach ($permissions as $permission) {
+                    if (in_array($permission, $this->testPermissions, true)) {
+                        return true;
+                    }
+                }
+
                 return false;
             }
 
