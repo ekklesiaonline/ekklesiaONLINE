@@ -1187,6 +1187,27 @@ final class ClergyReviewService
     }
 
     /**
+     * Current appointed office rows for one user under the same predicate as
+     * hasAppointedOffice(). Display consumers must not infer appointment from
+     * profile.parish_id or a legacy clergy group.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function appointedOfficesForUser(int $userId): array
+    {
+        if ($userId <= 0 || ! $this->db->tableExists('leadership_position')) {
+            return [];
+        }
+
+        return $this->appointedOfficeQuery()
+            ->select('id, user_id, person_id, scope_type, parish_id, deanery_id, diocese_id, province_id, title, role_code, role_category, clergy_order, started_at, ended_at, approved_at')
+            ->where('user_id', $userId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
      * Shared "current office" predicate used by hasAppointedOffice() and
      * appointedUserIds() — keep the two in lockstep.
      */

@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Services\ClergyReviewService;
 use CodeIgniter\Controller;
 use Config\App as AppConfig;
 use CodeIgniter\HTTP\RequestInterface;
@@ -24,6 +25,25 @@ abstract class BaseController extends Controller
 {
     public const ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT = 'operational_default';
     public const ATTRIBUTION_POLICY_HOME_DEFAULT = 'home_default';
+
+    private const ECCLESIASTICAL_OFFICE_PRIORITY = [
+        'diocesan_bishop' => 100,
+        'coadjutor_bishop' => 95,
+        'suffragan_bishop' => 90,
+        'assisting_bishop' => 85,
+        'canon_to_ordinary' => 80,
+        'archdeacon' => 75,
+        'regional_dean' => 70,
+        'deanery_dean' => 70,
+        'rector' => 60,
+        'priest_in_charge' => 59,
+        'interim_rector' => 58,
+        'cathedral_dean' => 57,
+        'vicar' => 56,
+        'associate_priest' => 50,
+        'curate' => 45,
+        'parish_deacon' => 40,
+    ];
 
     /**
      * Be sure to declare properties for any property fetch you initialized.
@@ -180,8 +200,9 @@ abstract class BaseController extends Controller
 
     /**
      * Resolve a human-readable label for the logged-in user's primary role,
-     * used for at-a-glance feedback in the top header bar. The highest-tier
-     * group wins so the label matches the dashboard the user lands on.
+     * used for at-a-glance feedback in the top header bar. A current
+     * ecclesiastical office is displayed before the separate Shield
+     * application group so the two authority axes remain visible together.
      */
     protected function resolveLoggedInRoleLabel($user): string
     {
@@ -208,10 +229,76 @@ abstract class BaseController extends Controller
             'member',
         ];
 
+        $applicationRoleLabel = '';
         foreach ($tierOrder as $group) {
             if ($user->inGroup($group) && isset($authGroups[$group]['title'])) {
-                return (string) $authGroups[$group]['title'];
+                $applicationRoleLabel = (string) $authGroups[$group]['title'];
+                break;
             }
+        }
+
+        $officeLabel = $this->resolveLoggedInEcclesiasticalOfficeLabel($user);
+        if ($officeLabel !== '' && $applicationRoleLabel !== '') {
+            return $officeLabel . ' · ' . $applicationRoleLabel;
+        }
+
+        return $officeLabel !== '' ? $officeLabel : $applicationRoleLabel;
+    }
+
+    /**
+     * Resolve the highest-priority current clergy office for the header.
+     * Permission-bearing offices count only after approval; title-only clergy
+     * offices follow the same current-office predicate used by clergy review.
+     */
+    protected function resolveLoggedInEcclesiasticalOfficeLabel($user): string
+    {
+        if ($user === null) {
+            return '';
+        }
+
+        $offices = (new ClergyReviewService())->appointedOfficesForUser((int) $user->id);
+        if ($offices === []) {
+            return '';
+        }
+
+        usort($offices, function (array $a, array $b): int {
+            $priority = $this->ecclesiasticalOfficePriority($b) <=> $this->ecclesiasticalOfficePriority($a);
+            if ($priority !== 0) {
+                return $priority;
+            }
+
+            return (int) ($b['id'] ?? 0) <=> (int) ($a['id'] ?? 0);
+        });
+
+        foreach ($offices as $office) {
+            $label = $this->ecclesiasticalOfficeLabel($office);
+            if ($label !== '') {
+                return $label;
+            }
+        }
+
+        return '';
+    }
+
+    private function ecclesiasticalOfficePriority(array $office): int
+    {
+        $roleCode = trim((string) ($office['role_code'] ?? ''));
+        if (isset(self::ECCLESIASTICAL_OFFICE_PRIORITY[$roleCode])) {
+            return self::ECCLESIASTICAL_OFFICE_PRIORITY[$roleCode];
+        }
+
+        return ($office['role_category'] ?? '') === 'clergy' ? 10 : 0;
+    }
+
+    private function ecclesiasticalOfficeLabel(array $office): string
+    {
+        $roleCode = trim((string) ($office['role_code'] ?? ''));
+        if (isset(self::ECCLESIASTICAL_OFFICE_PRIORITY[$roleCode])) {
+            return lang('Clergy.office.' . $roleCode);
+        }
+
+        if (($office['role_category'] ?? '') === 'clergy') {
+            return trim((string) ($office['title'] ?? ''));
         }
 
         return '';
