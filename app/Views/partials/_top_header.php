@@ -236,16 +236,16 @@ $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
         </div>
 
         <div class="dropdown">
-            <button class="btn btn-outline-secondary btn-sm dropdown-toggle app-header-user-toggle"
+            <button class="btn app-header-user-toggle"
                 type="button" data-bs-toggle="dropdown" aria-expanded="false"
-                aria-label="<?= esc(lang('App.userMenu') . ': ' . $loggedInName, 'attr') ?>">
+                aria-label="<?= esc(lang('App.userMenu') . ': ' . $loggedInName, 'attr') ?>"
+                title="<?= esc($loggedInName, 'attr') ?>">
                 <?php if ($profilePictureUrl !== ''): ?>
                     <img src="<?= esc($profilePictureUrl, 'attr') ?>" class="app-header-user-avatar rounded-circle" alt="" data-img-fallback="next">
                     <span class="app-header-user-fallback d-none" aria-hidden="true"><?= esc($userInitials) ?></span>
                 <?php else: ?>
                     <span class="app-header-user-fallback" aria-hidden="true"><?= esc($userInitials) ?></span>
                 <?php endif; ?>
-                <span class="d-none d-xl-inline app-header-user-name"><?= esc($loggedInName) ?></span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end app-header-user-menu">
                 <li class="app-header-user-header">
