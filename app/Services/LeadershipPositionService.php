@@ -725,7 +725,12 @@ class LeadershipPositionService
         }
         $material = false;
         foreach (['role_code', 'role_category', 'clergy_order', 'pastoral_in_charge', 'active', 'started_at', 'ended_at'] as $field) {
-            $material = $material || (string) ($payload[$field] ?? $existing[$field] ?? '') !== (string) ($existing[$field] ?? '');
+            $incoming = $payload[$field] ?? $existing[$field] ?? null;
+            $current = $existing[$field] ?? null;
+            $changed = in_array($field, ['pastoral_in_charge', 'active'], true)
+                ? (int) $incoming !== (int) $current
+                : (string) ($incoming ?? '') !== (string) ($current ?? '');
+            $material = $material || $changed;
         }
         $db = db_connect();
         $db->transBegin();
