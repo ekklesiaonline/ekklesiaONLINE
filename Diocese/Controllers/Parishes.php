@@ -6,10 +6,16 @@ use App\Controllers\AdminHierarchyGuard;
 use App\Controllers\BaseController;
 use App\Services\ParishDeletionService;
 use App\Services\ParishStaffService;
+use App\Services\UploadValidationService;
 
 class Parishes extends BaseController
 {
     use AdminHierarchyGuard;
+
+    private const LOGO_MAX_BYTES = 2048 * 1024;
+    private const BANNER_MAX_BYTES = 4096 * 1024;
+    private const LOGO_ALLOWED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
+    private const BANNER_ALLOWED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
 
     protected $parishModel;
     protected $profileModel;
@@ -482,8 +488,6 @@ class Parishes extends BaseController
             'phone' => 'permit_empty|max_length[50]',
             'website' => 'permit_empty|max_length[255]',
             'address' => 'permit_empty|max_length[500]',
-            'logo' => 'permit_empty|uploaded[logo]|max_size[logo,2048]|is_image[logo]|mime_in[logo,image/jpg,image/jpeg,image/png,image/gif]',
-            'banner' => 'permit_empty|uploaded[banner]|max_size[banner,4096]|is_image[banner]|mime_in[banner,image/jpg,image/jpeg,image/png,image/gif,image/webp]',
             'street' => 'permit_empty|max_length[255]',
             'city' => 'permit_empty|max_length[100]',
             'state' => 'permit_empty|max_length[50]',
@@ -513,8 +517,21 @@ class Parishes extends BaseController
             ]);
         }
 
-        if (!$this->validate($rules)) {
-            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        $logoFile = $this->request->getFile('logo');
+        $bannerFile = $this->request->getFile('banner');
+        $logoValidation = $this->validateParishImageUpload($logoFile, 'logo');
+        $bannerValidation = $this->validateParishImageUpload($bannerFile, 'banner');
+
+        if (!$this->validate($rules) || !$logoValidation['ok'] || !$bannerValidation['ok']) {
+            $errors = $this->validator->getErrors();
+            if (!$logoValidation['ok']) {
+                $errors['logo'] = $logoValidation['message'];
+            }
+            if (!$bannerValidation['ok']) {
+                $errors['banner'] = $bannerValidation['message'];
+            }
+
+            return redirect()->back()->withInput()->with('errors', $errors);
         }
 
         // Base data array (contact info + location/mailing — editable by all parish admins)
@@ -538,63 +555,61 @@ class Parishes extends BaseController
         ];
 
         // Handle logo upload
-        $file = $this->request->getFile('logo');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            // Delete old logo if exists
+        $oldLogoFile = null;
+        if ($logoFile && $logoFile->isValid() && !$logoFile->hasMoved()) {
+            try {
+                $storedLogoPath = $this->storeParishImageUpload($logoFile, (int) $id, 'logo');
+            } catch (\Throwable $e) {
+                log_message('error', 'Parish logo storage failed for parish {parish}: {message}', [
+                    'parish' => (int) $id,
+                    'message' => $e->getMessage(),
+                ]);
+                $storedLogoPath = null;
+            }
+
+            if ($storedLogoPath === null) {
+                return redirect()->back()->withInput()->with('errors', [
+                    'logo' => lang('Upload.fileNotStored'),
+                ]);
+            }
+
             if (!empty($parish['logo'])) {
-                $oldFile = $this->resolveStoredUploadAbsolutePath((string) $parish['logo'], (int) $id, 'logo');
-                if ($oldFile !== null && is_file($oldFile)) {
-                    @unlink($oldFile);
-                }
+                $oldLogoFile = $this->resolveStoredUploadAbsolutePath((string) $parish['logo'], (int) $id, 'logo');
             }
-
-            $relativeDir = \App\Services\UploadPathService::parishLogoRelativeDir((int) $id);
-            $targetDir = \App\Services\UploadPathService::absoluteUploadDir($relativeDir);
-            if ($targetDir === null) {
-                return redirect()->back()->withInput()->with('error', lang('App.errorGeneric'));
-            }
-
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0775, true);
-            }
-
-            $newName = $file->getRandomName();
-            $file->move($targetDir, $newName, true);
-            $data['logo'] = $relativeDir . '/' . $newName;
+            $data['logo'] = $storedLogoPath;
         }
 
         // Handle banner upload and explicit removal.
         $removeBanner = (string) ($this->request->getPost('remove_banner') ?? '') === '1';
-        $bannerFile = $this->request->getFile('banner');
         $hasNewBanner = $bannerFile && $bannerFile->isValid() && !$bannerFile->hasMoved() && $bannerFile->getError() !== UPLOAD_ERR_NO_FILE;
-
-        if ($removeBanner || $hasNewBanner) {
-            if (!empty($parish['banner'])) {
-                $oldBannerFile = $this->resolveStoredUploadAbsolutePath((string) $parish['banner'], (int) $id, 'banner');
-                if ($oldBannerFile !== null && is_file($oldBannerFile)) {
-                    @unlink($oldBannerFile);
-                }
-            }
-
-            if ($removeBanner && !$hasNewBanner) {
-                $data['banner'] = null;
-            }
-        }
+        $oldBannerFile = null;
 
         if ($hasNewBanner) {
-            $relativeDir = \App\Services\UploadPathService::parishBannerRelativeDir((int) $id);
-            $targetDir = \App\Services\UploadPathService::absoluteUploadDir($relativeDir);
-            if ($targetDir === null) {
-                return redirect()->back()->withInput()->with('error', lang('App.errorGeneric'));
+            try {
+                $storedBannerPath = $this->storeParishImageUpload($bannerFile, (int) $id, 'banner');
+            } catch (\Throwable $e) {
+                log_message('error', 'Parish banner storage failed for parish {parish}: {message}', [
+                    'parish' => (int) $id,
+                    'message' => $e->getMessage(),
+                ]);
+                $storedBannerPath = null;
             }
 
-            if (!is_dir($targetDir)) {
-                @mkdir($targetDir, 0775, true);
+            if ($storedBannerPath === null) {
+                return redirect()->back()->withInput()->with('errors', [
+                    'banner' => lang('Upload.fileNotStored'),
+                ]);
             }
 
-            $newName = $bannerFile->getRandomName();
-            $bannerFile->move($targetDir, $newName, true);
-            $data['banner'] = $relativeDir . '/' . $newName;
+            if (!empty($parish['banner'])) {
+                $oldBannerFile = $this->resolveStoredUploadAbsolutePath((string) $parish['banner'], (int) $id, 'banner');
+            }
+            $data['banner'] = $storedBannerPath;
+        } elseif ($removeBanner) {
+            if (!empty($parish['banner'])) {
+                $oldBannerFile = $this->resolveStoredUploadAbsolutePath((string) $parish['banner'], (int) $id, 'banner');
+            }
+            $data['banner'] = null;
         }
 
         // Update identity fields only if user is system admin.
@@ -623,6 +638,12 @@ class Parishes extends BaseController
         ];
 
         $this->parishModel->update($id, $data);
+
+        foreach ([$oldLogoFile, $oldBannerFile] as $oldUploadFile) {
+            if ($oldUploadFile !== null && is_file($oldUploadFile)) {
+                @unlink($oldUploadFile);
+            }
+        }
 
         try {
             $this->audit()->log('diocese.parish.updated', [
@@ -1017,6 +1038,37 @@ class Parishes extends BaseController
             }
         }
         return null;
+    }
+
+    private function validateParishImageUpload($file, string $assetKind): array
+    {
+        $isLogo = $assetKind === 'logo';
+
+        return UploadValidationService::validateFile($file, [
+            'max_bytes' => $isLogo ? self::LOGO_MAX_BYTES : self::BANNER_MAX_BYTES,
+            'allowed_mime_types' => $isLogo ? self::LOGO_ALLOWED_MIMES : self::BANNER_ALLOWED_MIMES,
+            'type_label' => $isLogo ? 'JPG, PNG, GIF' : 'JPG, PNG, GIF, WEBP',
+        ]);
+    }
+
+    private function storeParishImageUpload($file, int $parishId, string $assetKind): ?string
+    {
+        $relativeDir = $assetKind === 'banner'
+            ? \App\Services\UploadPathService::parishBannerRelativeDir($parishId)
+            : \App\Services\UploadPathService::parishLogoRelativeDir($parishId);
+        $targetDir = \App\Services\UploadPathService::absoluteUploadDir($relativeDir);
+        if ($targetDir === null) {
+            return null;
+        }
+
+        if (!is_dir($targetDir) && !mkdir($targetDir, 0775, true) && !is_dir($targetDir)) {
+            return null;
+        }
+
+        $newName = $file->getRandomName();
+        $file->move($targetDir, $newName, true);
+
+        return $relativeDir . '/' . $newName;
     }
 
     private function resolveStoredUploadAbsolutePath(string $storedPath, int $parishId, string $assetKind = 'logo'): ?string
