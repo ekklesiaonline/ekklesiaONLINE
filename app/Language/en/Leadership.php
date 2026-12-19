@@ -10,6 +10,7 @@ return [
     'selectDeanery' => 'Select the exact deanery',
     'orderEvidenceNote' => 'Ordination requires separate documentary verification; an office cannot confer privileges before approval.',
     'awaitingReview' => 'Awaiting appointment review',
+    'materialEditRevokesApproval' => 'Changing the role, category, order, active status, or dates revokes approval and office permissions until reviewed again.',
     'titleOnly' => 'Title only — not approvable',
     'cathedralCharge' => 'Designated cathedral priest-in-charge (requires separate diocesan approval)',
     'perPage' => 'Per page',

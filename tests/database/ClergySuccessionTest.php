@@ -472,6 +472,26 @@ final class ClergySuccessionTest extends CIUnitTestCase
             ->where('revoked_at IS NOT NULL', null, false)->countAllResults());
     }
 
+    public function testClearingEndDateStillRevokesApprovalAndGrants(): void
+    {
+        [, $diocese] = $this->places();
+        $actor = $this->systemAdmin();
+        [$ordinaryUser, $ordinaryPerson] = $this->personUser($diocese);
+        $ordinaryId = $this->seedOrdinary($diocese, $ordinaryUser, $ordinaryPerson, $actor, [
+            'ended_at' => date('Y-m-d', strtotime('+12 months')),
+        ]);
+
+        self::assertTrue((new \App\Services\LeadershipPositionService())->update($ordinaryId, [
+            'ended_at' => null,
+        ]));
+
+        $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
+        self::assertNull($ordinary['approved_at']);
+        self::assertNotNull($ordinary['revoked_at']);
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop']), $this->db->table('clergy_access_grant')->where('source_position_id', $ordinaryId)
+            ->where('revoked_at IS NOT NULL', null, false)->countAllResults());
+    }
+
     public function testEmploymentTypeEditPreservesOrdinaryApprovalAndGrants(): void
     {
         [, $diocese] = $this->places();
@@ -482,25 +502,37 @@ final class ClergySuccessionTest extends CIUnitTestCase
         $liveGrantCount = $this->db->table('clergy_access_grant')
             ->where('source_position_id', $ordinaryId)->where('revoked_at', null)->countAllResults();
 
-        self::assertTrue((new \App\Services\LeadershipPositionService())->update($ordinaryId, [
-            'title' => (string) $before['title'],
-            'role_code' => (string) $before['role_code'],
-            'role_category' => (string) $before['role_category'],
-            'clergy_order' => (string) $before['clergy_order'],
-            'pastoral_in_charge' => 0,
-            'employment_type' => 'full_time',
-            'active' => 1,
-            'started_at' => substr((string) $before['started_at'], 0, 10),
-            'ended_at' => null,
-            'notes' => (string) ($before['notes'] ?? ''),
-        ]));
+        $positions = new \App\Services\LeadershipPositionService();
+        $submitEmploymentType = function (string $employmentType) use ($positions, $ordinaryId, $before): array {
+            self::assertTrue($positions->update($ordinaryId, [
+                'title' => (string) $before['title'],
+                'role_code' => (string) $before['role_code'],
+                'role_category' => (string) $before['role_category'],
+                'clergy_order' => (string) $before['clergy_order'],
+                'pastoral_in_charge' => 0,
+                'employment_type' => $employmentType,
+                'active' => 1,
+                'started_at' => substr((string) $before['started_at'], 0, 10),
+                'ended_at' => null,
+                'notes' => (string) ($before['notes'] ?? ''),
+            ]));
 
-        $ordinary = $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
-        self::assertSame('full_time', $ordinary['employment_type']);
+            return $this->db->table('leadership_position')->where('id', $ordinaryId)->get()->getRowArray();
+        };
+
+        foreach (['full_time', 'part_time'] as $employmentType) {
+            $ordinary = $submitEmploymentType($employmentType);
+            self::assertSame($employmentType, $ordinary['employment_type']);
+            self::assertSame($before['approved_at'], $ordinary['approved_at']);
+            self::assertNull($ordinary['revoked_at']);
+            self::assertSame($liveGrantCount, $this->db->table('clergy_access_grant')
+                ->where('source_position_id', $ordinaryId)->where('revoked_at', null)->countAllResults());
+        }
+
+        $ordinary = $submitEmploymentType('');
+        self::assertNull($ordinary['employment_type']);
         self::assertSame($before['approved_at'], $ordinary['approved_at']);
         self::assertNull($ordinary['revoked_at']);
-        self::assertSame($liveGrantCount, $this->db->table('clergy_access_grant')
-            ->where('source_position_id', $ordinaryId)->where('revoked_at', null)->countAllResults());
     }
 
     public function testApproveCoadjutorRequiresBoundedOrdinaryRetirement(): void

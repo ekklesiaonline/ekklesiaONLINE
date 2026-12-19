@@ -326,8 +326,14 @@ $clearUrl = base_url('leadership') . ($perPage !== 10 ? '?per_page=' . $perPage 
                                                     <input class="form-check-input" type="checkbox" name="active" value="1" id="active<?= (int) $position['id'] ?>" <?= !empty($position['active']) ? 'checked' : '' ?>>
                                                     <label class="form-check-label" for="active<?= (int) $position['id'] ?>"><?= lang('App.statusActive') ?></label>
                                                 </div>
+                                                <?php if (! empty($position['approved_at'])): ?>
+                                                    <div class="col-12">
+                                                        <small class="text-warning"><?= lang('Leadership.materialEditRevokesApproval') ?></small>
+                                                    </div>
+                                                <?php endif; ?>
                                                 <div class="col-12 d-flex gap-2">
                                                     <button type="submit" class="btn btn-sm btn-primary"><?= lang('App.save') ?></button>
+                                                </div>
                                             </form>
                                             <form method="post" action="<?= base_url('leadership/delete/' . (int) $position['id']) ?>"
                                                 data-confirm-title="<?= esc(lang('App.confirm'), 'attr') ?>"
