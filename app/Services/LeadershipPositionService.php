@@ -694,6 +694,7 @@ class LeadershipPositionService
     {
         unset($payload['approved_by_user_id'], $payload['approved_at'],
             $payload['approval_evidence_reference'], $payload['revoked_at']);
+        $payload = $this->normalizeNullableEnumFields($payload);
         if (! $this->validPositionPayload($payload)) {
             return null;
         }
@@ -720,17 +721,19 @@ class LeadershipPositionService
             $payload['parish_id'], $payload['deanery_id'], $payload['diocese_id'], $payload['province_id'],
             $payload['approved_by_user_id'], $payload['approved_at'],
             $payload['approval_evidence_reference'], $payload['revoked_at']);
+        $payload = $this->normalizeNullableEnumFields($payload);
         if (! $this->validPositionPayload(array_merge($existing, $payload))) {
             return false;
         }
         $material = false;
         foreach (['role_code', 'role_category', 'clergy_order', 'pastoral_in_charge', 'active', 'started_at', 'ended_at'] as $field) {
-            $incoming = $payload[$field] ?? $existing[$field] ?? null;
-            $current = $existing[$field] ?? null;
-            $changed = in_array($field, ['pastoral_in_charge', 'active'], true)
-                ? (int) $incoming !== (int) $current
-                : (string) ($incoming ?? '') !== (string) ($current ?? '');
-            $material = $material || $changed;
+            if (! array_key_exists($field, $payload)) {
+                continue;
+            }
+            if ($this->normalizeMaterialField($field, $payload[$field]) !== $this->normalizeMaterialField($field, $existing[$field] ?? null)) {
+                $material = true;
+                break;
+            }
         }
         $db = db_connect();
         $db->transBegin();
@@ -755,6 +758,30 @@ class LeadershipPositionService
             $db->transRollback();
             return false;
         }
+    }
+
+    private function normalizeNullableEnumFields(array $payload): array
+    {
+        foreach (['employment_type', 'role_category', 'clergy_order'] as $field) {
+            if (array_key_exists($field, $payload) && is_string($payload[$field]) && trim($payload[$field]) === '') {
+                $payload[$field] = null;
+            }
+        }
+
+        return $payload;
+    }
+
+    private function normalizeMaterialField(string $field, mixed $value): string
+    {
+        if (in_array($field, ['pastoral_in_charge', 'active'], true)) {
+            return ! empty($value) ? '1' : '0';
+        }
+        if (in_array($field, ['started_at', 'ended_at'], true)) {
+            $text = trim((string) ($value ?? ''));
+            return $text === '' ? '' : substr($text, 0, 10);
+        }
+
+        return trim((string) ($value ?? ''));
     }
 
     /**
