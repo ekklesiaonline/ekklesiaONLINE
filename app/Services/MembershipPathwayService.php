@@ -132,6 +132,32 @@ class MembershipPathwayService
     }
 
     /**
+     * Transition an affiliation by id within an explicitly verified parish.
+     *
+     * This is intended for reviewed elevated-scope workflows that have already
+     * validated the target parish server-side. Unlike transition(), the lookup
+     * and update do not depend on the actor's current session tenant.
+     *
+     * @return array{ok: bool, code: ?string, classification: string, from_status: string, to_status: string, affiliation_id: int}
+     */
+    public function transitionAffiliationInParish(int $affiliationId, int $parishId, string $toStatus, ?int $changedBy = null, ?string $reason = null): array
+    {
+        if ($parishId <= 0) {
+            return $this->result(false, 'parish_scope_required', self::MOVE_NONE, '', $toStatus, $affiliationId);
+        }
+
+        $affiliation = $this->affiliations
+            ->forParish($parishId)
+            ->find($affiliationId);
+
+        if (! is_array($affiliation)) {
+            return $this->result(false, 'affiliation_not_found', self::MOVE_NONE, '', $toStatus, $affiliationId);
+        }
+
+        return $this->applyTransition($affiliation, $toStatus, $changedBy, $reason, $parishId);
+    }
+
+    /**
      * Transition the current affiliation of a portal user within a parish.
      * Unlike getActiveAffiliationForParish() this does not require
      * is_member = 1, so inactive members can be reactivated.
@@ -177,7 +203,7 @@ class MembershipPathwayService
      * @param array<string, mixed> $affiliation
      * @return array{ok: bool, code: ?string, classification: string, from_status: string, to_status: string, affiliation_id: int}
      */
-    private function applyTransition(array $affiliation, string $toStatus, ?int $changedBy, ?string $reason): array
+    private function applyTransition(array $affiliation, string $toStatus, ?int $changedBy, ?string $reason, ?int $explicitParishId = null): array
     {
         $affiliationId = (int) ($affiliation['id'] ?? 0);
         $parishId      = (int) ($affiliation['parish_id'] ?? 0);
@@ -215,9 +241,19 @@ class MembershipPathwayService
         $db->resetTransStatus();
         $db->transStart();
 
-        $this->affiliations->update($affiliationId, MembershipStatusService::fieldsForStatus($to) + [
+        $affiliationWriter = $explicitParishId !== null && $explicitParishId > 0
+            ? $this->affiliations->forParish($explicitParishId)
+            : $this->affiliations;
+
+        $updated = $affiliationWriter->update($affiliationId, MembershipStatusService::fieldsForStatus($to) + [
             'end_date' => in_array($to, self::TERMINAL_STATUSES, true) ? date('Y-m-d') : null,
         ]);
+
+        if (! $updated || $db->affectedRows() < 1) {
+            $db->transRollback();
+            log_message('error', 'MembershipPathwayService: transition update affected no affiliation row for id ' . $affiliationId);
+            return $this->result(false, 'update_failed', $classification, $from, $to, $affiliationId);
+        }
 
         if ($personId > 0) {
             $this->history->record(

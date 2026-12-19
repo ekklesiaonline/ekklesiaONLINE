@@ -171,6 +171,35 @@ final class MembershipPathwayTest extends CIUnitTestCase
         $this->assertSame('affiliation_not_found', $result['code']);
     }
 
+    public function testExplicitParishTransitionDoesNotDependOnSessionTenant(): void
+    {
+        $this->seedParish(302);
+        $affiliationId = $this->insertAffiliation(508, 9008, 'visitor', 302);
+
+        // The current session tenant remains 301, but the reviewed elevated
+        // workflow explicitly verified that this affiliation belongs to 302.
+        $result = $this->service->transitionAffiliationInParish($affiliationId, 302, 'member', 77, 'Bootstrap verification');
+
+        $this->assertTrue($result['ok'], json_encode($result));
+
+        $row = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('member', $row['membership_status']);
+    }
+
+    public function testExplicitParishTransitionRejectsMismatchedParish(): void
+    {
+        $this->seedParish(302);
+        $affiliationId = $this->insertAffiliation(509, 9009, 'visitor', 302);
+
+        $result = $this->service->transitionAffiliationInParish($affiliationId, 301, 'member', 77, null);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('affiliation_not_found', $result['code']);
+
+        $row = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('visitor', $row['membership_status']);
+    }
+
     public function testCrossParishAffiliationIsNotTransitionable(): void
     {
         $this->seedParish(302);

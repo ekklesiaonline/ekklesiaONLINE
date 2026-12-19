@@ -13,6 +13,11 @@ $perPage         = (int) ($perPage ?? 10);
 $isSystemAdmin   = (bool) ($isSystemAdmin ?? false);
 $isProvinceAdmin = (bool) ($isProvinceAdmin ?? false);
 $canCreateParish = (bool) ($canCreateParish ?? (!$isProvinceAdmin && (($isDiocesanAdmin ?? false) || $isSystemAdmin)));
+$canUseMembershipBootstrap = (bool) (($isDiocesanAdmin ?? false)
+    && ! $isSystemAdmin
+    && ! $isProvinceAdmin
+    && auth()->user() !== null
+    && auth()->user()->can('member.edit'));
 $name = '';
 $current_page = (int) ($current_page ?? 1);
 $total_pages = (int) ($total_pages ?? 1);
@@ -321,6 +326,13 @@ $buildParishPageUrl = static function (int $targetPage, int $targetPerPage) use 
                                                     <i class="bi bi-people me-2" aria-hidden="true"></i><?= lang('Parishes.btn_staff') ?>
                                                 </a>
                                             </li>
+                                            <?php if ($canUseMembershipBootstrap): ?>
+                                                <li>
+                                                    <a class="dropdown-item" href="<?= base_url('diocese/parishes/' . $parish['id'] . '/membership-bootstrap') ?>">
+                                                        <i class="bi bi-person-check me-2" aria-hidden="true"></i><?= lang('Diocesan.membershipBootstrapLink') ?>
+                                                    </a>
+                                                </li>
+                                            <?php endif; ?>
                                             <?php if (($isDiocesanAdmin ?? false) && (int) $parish['id'] !== $selectedParishId): ?>
                                                 <li>
                                                     <hr class="dropdown-divider">
