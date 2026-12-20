@@ -3,6 +3,7 @@
 use App\Services\PathwayStageService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use Tests\Support\Database\CanonicalTestSchema;
 
 /**
  * T3.5: derived pathway stage on parish_affiliation.
@@ -28,6 +29,22 @@ final class PathwayStageServiceTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        CanonicalTestSchema::ensure($this->db);
+        foreach ([
+            'parish',
+            'person',
+            'parish_affiliation',
+            'users',
+            'user_person',
+            'small_group',
+            'group_membership',
+            'team',
+            'team_member',
+        ] as $table) {
+            CanonicalTestSchema::reset($this->db, $table);
+        }
+
         $this->service = new PathwayStageService();
         $this->seedParish(301);
         session()->set('selected_parish_id', 301);
