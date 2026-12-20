@@ -104,6 +104,13 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('/', '\\Diocese\\Controllers\\LiturgicalCalendar::index');
     });
 
+    // Membership bootstrap has a narrower actor predicate than the generic
+    // diocese module gate (scoped dioceseadmin + member.edit + active portal
+    // account, excluding system/province admins). Keep it outside the broad
+    // permission group so controller denials preserve the JSON error contract.
+    $routes->get('diocese/parishes/(:num)/membership-bootstrap', '\\Diocese\\Controllers\\MembershipBootstrap::index/$1');
+    $routes->post('diocese/parishes/(:num)/affiliations/(:num)/status', '\\Diocese\\Controllers\\MembershipBootstrap::update/$1/$2');
+
     $routes->group('diocese', ['filter' => 'permission:diocese.admin'], function ($routes) {
         $routes->get('dashboard', '\\Diocese\\Controllers\\Dashboard::index');
         $routes->get('dashboard/recent-activity', '\\Diocese\\Controllers\\Dashboard::recentActivity');

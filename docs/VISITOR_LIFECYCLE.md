@@ -127,6 +127,24 @@ legacy POSTs alias to the same actions (one-release compatibility shims).
 The retired `guest-conversions`/`visitor-conversions` pages redirect to
 `/visitors?lifecycle=converted`.
 
+### Diocesan vacant-parish bootstrap exception
+
+`POST /diocese/parishes/{parishId}/affiliations/{affiliationId}/status` is a
+narrow bootstrap correction path for a parish that has no active approved
+pastoral incumbent and no active parish administrator. It is
+not a general diocesan people-management route: the actor must be an active
+portal-enabled `dioceseadmin` with `member.edit`, system/province admins are
+excluded, the route parish and affiliation must belong exactly to the actor's
+resolved diocese/parish target, and `AdminHierarchyGuard` still applies. The
+write goes through `MembershipPathwayService::transitionAffiliationInParish()`,
+so canonical statuses, terminal-status reasons, `end_date`, pathway-stage
+recomputation, and `person_status_history` are unchanged. Freeform reasons are
+kept in status history and are not copied into the audit payload. Once a local
+operator or incumbent exists, the exception closes and normal parish-operator
+workflows must be used. An active `parishadmin` assignment closes the exception
+conservatively even when that account's invitation or onboarding is incomplete;
+deactivate or remove the assignment if it is not a real operator.
+
 ## 8. Follow-up engine
 
 See `docs/FOLLOWUP_WORKFLOW_SYSTEM.md`. Key points: `person_visit` insert

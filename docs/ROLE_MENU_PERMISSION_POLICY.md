@@ -17,6 +17,7 @@ This table defines the baseline least-privilege policy used by the canonical sid
 | Dashboard access fallback | `dashboard.view` | all baseline roles; personal-tier users (`member`, `followup_volunteer`, `worship_volunteer`, `dashboard.view`-only) are limited to `/me` and `/parish/dashboard` redirects them there |
 | Members / Staff | `member.view` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy`, `finance`, `worship_coordinator` |
 | Members edit actions | `member.edit` | `dioceseadmin`, `parishadmin` and separately assigned operational groups; no province-wide clergy office grant |
+| Vacant-parish membership bootstrap | `member.edit` + active scoped `dioceseadmin` | Exact in-diocese parish only, only while it has no active approved pastoral incumbent and no active parishadmin; system/province admins and stale direct permission rows are excluded |
 | Families | `family.view` | `parishadmin`, `clergy` |
 | Small Groups | `groups.view` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy` |
 | Small group manage / roster | `groups.manage`, `groups.assign` | `parishadmin`, `clergy` |
