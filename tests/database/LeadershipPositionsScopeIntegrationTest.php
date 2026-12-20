@@ -1212,6 +1212,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'clergy_canonical_status',
             'clergy_access_grant',
             'parish_admin_primary',
+            'diocese_admin_primary',
             'audit_log',
         ] as $table) {
             CanonicalTestSchema::reset($this->db, $table);

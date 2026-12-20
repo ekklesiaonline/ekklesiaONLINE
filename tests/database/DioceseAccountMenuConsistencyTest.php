@@ -10,6 +10,7 @@ use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 use Config\Database;
 use Config\Services;
+use Tests\Support\Database\CanonicalTestSchema;
 
 /**
  * Regression coverage ensuring diocesan/system directory and liturgical-source
@@ -32,6 +33,7 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
 
         helper(['auth', 'url']);
         Services::reset(true);
+        $this->resetFixtureTables();
         $_GET = [];
         $_POST = [];
         $_REQUEST = [];
@@ -69,10 +71,28 @@ final class DioceseAccountMenuConsistencyTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         Database::forge($this->DBGroup)->dropTable('liturgical_calendar_entries', true);
+        $this->resetFixtureTables();
         Factories::reset('models');
         Services::reset(true);
 
         parent::tearDown();
+    }
+
+    private function resetFixtureTables(): void
+    {
+        CanonicalTestSchema::ensure($this->db);
+        foreach ([
+            'province',
+            'diocese',
+            'parish',
+            'person',
+            'users',
+            'profile',
+            'parish_affiliation',
+            'leadership_position',
+        ] as $table) {
+            CanonicalTestSchema::reset($this->db, $table);
+        }
     }
 
     public function testLiturgicalSourceRendersConsistentAccountMenuForAffiliatedDiocesanAdmin(): void
