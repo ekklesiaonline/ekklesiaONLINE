@@ -564,6 +564,7 @@ class PublicAssets extends PublicHome
         $ifNoneMatch = trim((string) $this->request->getHeaderLine('If-None-Match'));
         if ($ifNoneMatch !== '' && $ifNoneMatch === $etag) {
             return $this->response
+                ->removeHeader('Content-Type')
                 ->setStatusCode(304)
                 ->setHeader('ETag', $etag)
                 ->setHeader('Cache-Control', 'private, max-age=300')
@@ -588,9 +589,12 @@ class PublicAssets extends PublicHome
             'application/pdf',
         ], true);
         $disposition = $inlineSafe ? 'inline' : 'attachment';
+        $responseMimeType = ($disposition === 'attachment' && str_contains(strtolower((string) $mimeType), 'text/html'))
+            ? 'application/octet-stream'
+            : $mimeType;
 
         return $this->response
-            ->setHeader('Content-Type', $mimeType)
+            ->setHeader('Content-Type', $responseMimeType)
             ->setHeader('Content-Disposition', $disposition . '; filename="' . $downloadName . '"')
             ->setHeader('X-Content-Type-Options', 'nosniff')
             ->setHeader('Cache-Control', 'private, max-age=300')

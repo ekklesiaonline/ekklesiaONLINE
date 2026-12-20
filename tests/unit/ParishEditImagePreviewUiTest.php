@@ -117,6 +117,32 @@ final class ParishEditImagePreviewUiTest extends CIUnitTestCase
         $this->assertStringContainsString("clearCheckboxId: 'remove_banner'", $html);
     }
 
+    public function testLogoAndBannerValidationErrorsRenderInlineWarnings(): void
+    {
+        $logoError = 'The file must be 2 MB or smaller.';
+        $bannerError = 'The file type is not allowed. Accepted types: JPG, PNG, GIF, WEBP.';
+
+        session()->setFlashdata('errors', [
+            'logo' => $logoError,
+            'banner' => $bannerError,
+        ]);
+
+        try {
+            $html = $this->renderEditView([
+                'id' => 1406,
+                'logo' => '',
+                'banner' => '',
+            ]);
+
+            $this->assertMatchesRegularExpression('/<input\b[^>]*class="[^"]*\bis-invalid\b[^"]*"[^>]*id="logo_upload"/s', $html);
+            $this->assertMatchesRegularExpression('/<input\b[^>]*class="[^"]*\bis-invalid\b[^"]*"[^>]*id="banner_upload"/s', $html);
+            $this->assertStringContainsString('<div class="invalid-feedback d-block">' . esc($logoError) . '</div>', $html);
+            $this->assertStringContainsString('<div class="invalid-feedback d-block">' . esc($bannerError) . '</div>', $html);
+        } finally {
+            session()->remove('errors');
+        }
+    }
+
     public function testImageUploadRuleAndSkillAreMirroredBetweenAgentsAndDevin(): void
     {
         $agentsRule = file_get_contents(ROOTPATH . '.agents/rules/views.md');
