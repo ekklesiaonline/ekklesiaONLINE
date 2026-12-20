@@ -285,6 +285,125 @@ final class ProfileLocaleUpdateIntegrationTest extends CIUnitTestCase
         $this->assertStringContainsString(esc(lang('Profile.baptismRecordedByParish')), $html);
     }
 
+    public function testProfileUpdateRejectsOversizedProfilePictureBeforeMutation(): void
+    {
+        $this->ensureCoreTablesExist();
+
+        $provinceId = $this->insertProvince();
+        $dioceseId = $this->insertDiocese($provinceId);
+        $parishId = $this->insertParish($dioceseId);
+        $userId = $this->insertUser();
+        $profileId = $this->insertProfile($userId, $parishId, 'en');
+        $profileTable = $this->resolveTableName('profile');
+
+        $fakeUser = new class($userId) extends User {
+            public function __construct(private int $userId)
+            {
+                parent::__construct([
+                    'id' => $userId,
+                    'username' => 'picture.validation.user',
+                    'email' => 'picture.validation@example.org',
+                ]);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                return true;
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                return in_array('member', $groups, true);
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $userId)
+            {
+                parent::__construct($config);
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): int
+            {
+                return $this->userId;
+            }
+
+            public function user(): User
+            {
+                return $this->fakeUser;
+            }
+        };
+        Services::injectMock('auth', $auth);
+
+        $request = service('request');
+        $originalServer = service('superglobals')->getServerArray();
+        $fixturePath = WRITEPATH . 'profile_picture_oversize_test.jpg';
+
+        try {
+            file_put_contents($fixturePath, 'not needed for an ini-size failure');
+
+            service('superglobals')->setFilesArray([
+                'profile_picture' => [
+                    'name' => 'phone-photo.jpg',
+                    'type' => 'image/jpeg',
+                    'tmp_name' => $fixturePath,
+                    'error' => UPLOAD_ERR_INI_SIZE,
+                    'size' => 3 * 1024 * 1024,
+                ],
+            ]);
+
+            $request->setGlobal('post', [
+                'first_name' => 'ShouldNotPersist',
+                'last_name' => 'Integration',
+                'locale' => 'en',
+            ]);
+
+            $controller = new \MemberPortal\Controllers\Profile();
+            $controller->initController($request, service('response'), service('logger'));
+            $result = $controller->update();
+
+            $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result);
+            $errors = (array) session()->getFlashdata('errors');
+            $this->assertSame('The file must be 2 MB or smaller.', $errors['profile_picture'] ?? null);
+
+            $profile = $this->db->table($profileTable)->where('id', $profileId)->get()->getRowArray();
+            $this->assertSame('Locale', (string) ($profile['first_name'] ?? ''));
+            $this->assertNull($profile['profile_picture'] ?? null);
+
+            service('superglobals')->setFilesArray([]);
+            $server = $originalServer;
+            $server['CONTENT_LENGTH'] = (1024 * 1024 * 1024);
+            $request->setGlobal('server', $server);
+
+            $postMaxController = new \MemberPortal\Controllers\Profile();
+            $postMaxController->initController($request, service('response'), service('logger'));
+            $postMaxResult = $postMaxController->update();
+
+            $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $postMaxResult);
+            $postMaxErrors = (array) session()->getFlashdata('errors');
+            $this->assertSame(lang('Upload.postTooLarge'), $postMaxErrors['profile_picture'] ?? null);
+
+            $afterPostMax = $this->db->table($profileTable)->where('id', $profileId)->get()->getRowArray();
+            $this->assertSame('Locale', (string) ($afterPostMax['first_name'] ?? ''));
+        } finally {
+            service('superglobals')->setFilesArray([]);
+            $request->setGlobal('server', $originalServer);
+            if (is_file($fixturePath)) {
+                unlink($fixturePath);
+            }
+        }
+    }
+
     private function ensureBaptismRecordTablesExist(): void
     {
         $personTable = $this->createTableName('person');

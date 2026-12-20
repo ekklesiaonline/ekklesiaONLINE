@@ -9,9 +9,14 @@ use App\Services\HierarchyService;
 use App\Services\MembershipStatusService;
 use App\Services\RegistrationNotificationService;
 use App\Services\TrustedDeviceService;
+use App\Services\UploadValidationService;
+use CodeIgniter\HTTP\Files\UploadedFile;
 
 class Profile extends BaseController
 {
+    private const PROFILE_PICTURE_MAX_BYTES = 2048 * 1024;
+    private const PROFILE_PICTURE_ALLOWED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
+
     protected $profileModel;
     protected $userModel;
     protected ?array $profileColumnsCache = null;
@@ -203,11 +208,18 @@ class Profile extends BaseController
             'birth_date' => 'permit_empty|valid_date',
             'spiritual_gifts' => 'permit_empty|string',
             'locale' => 'permit_empty|in_list[en,es,fr]',
-            'profile_picture' => 'permit_empty|uploaded[profile_picture]|max_size[profile_picture,2048]|is_image[profile_picture]|mime_in[profile_picture,image/jpg,image/jpeg,image/png,image/gif]',
         ];
 
-        if (!$this->validate($rules)) {
-            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        $file = $this->request->getFile('profile_picture');
+        $profilePictureError = $this->profilePictureValidationError($file);
+
+        if (!$this->validate($rules) || $profilePictureError !== null) {
+            $errors = $this->validator->getErrors();
+            if ($profilePictureError !== null) {
+                $errors['profile_picture'] = $profilePictureError;
+            }
+
+            return redirect()->back()->withInput()->with('errors', $errors);
         }
 
         $callingCode = $this->request->getPost('phone_country_code');
@@ -238,9 +250,23 @@ class Profile extends BaseController
         }
 
         // Handle profile picture upload
-        $file = $this->request->getFile('profile_picture');
         if ($file && $file->isValid() && !$file->hasMoved()) {
-            // Delete old profile picture if exists
+            try {
+                $storedPath = $this->storeProfilePictureForUser($file, (int) $user->id);
+            } catch (\Throwable $e) {
+                log_message('error', 'Profile picture storage failed for user {user}: {message}', [
+                    'user' => (int) $user->id,
+                    'message' => $e->getMessage(),
+                ]);
+                $storedPath = null;
+            }
+
+            if ($storedPath === null || !$this->profileColumnExists('profile_picture')) {
+                return redirect()->back()->withInput()->with('errors', [
+                    'profile_picture' => lang('Upload.fileNotStored'),
+                ]);
+            }
+
             if (!empty($profile['profile_picture'])) {
                 $oldFile = $this->resolveStoredUploadAbsolutePath((string) $profile['profile_picture'], (int) $user->id);
                 if ($oldFile !== null && is_file($oldFile)) {
@@ -248,10 +274,7 @@ class Profile extends BaseController
                 }
             }
 
-            $storedPath = $this->storeProfilePictureForUser($file, (int) $user->id);
-            if ($storedPath !== null && $this->profileColumnExists('profile_picture')) {
-                $updateData['profile_picture'] = $storedPath;
-            }
+            $updateData['profile_picture'] = $storedPath;
         }
 
         $this->getProfileModel()->update($profile['id'], $updateData);
@@ -490,6 +513,17 @@ class Profile extends BaseController
     {
         $columns = array_map('strtolower', $this->getProfileColumns());
         return $columns === [] || in_array(strtolower($column), $columns, true);
+    }
+
+    protected function profilePictureValidationError(?UploadedFile $file): ?string
+    {
+        $validation = UploadValidationService::validateFile($file, [
+            'max_bytes' => self::PROFILE_PICTURE_MAX_BYTES,
+            'allowed_mime_types' => self::PROFILE_PICTURE_ALLOWED_MIMES,
+            'type_label' => 'JPG, PNG, GIF',
+        ]);
+
+        return $validation['ok'] ? null : (string) $validation['message'];
     }
 
     private function storeProfilePictureForUser($file, int $userId): ?string
