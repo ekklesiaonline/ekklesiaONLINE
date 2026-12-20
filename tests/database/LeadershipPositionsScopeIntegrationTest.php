@@ -1115,6 +1115,12 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
      */
     private function grantRectorAuthority(int $userId, int $parishId, int $dioceseId): void
     {
+        // Office authority must be approved by a different user. Using a
+        // hardcoded approver ID makes the fixture order-dependent because the
+        // actor is often user 1 in an isolated or freshly reset test database.
+        $approverId = $this->insertUser('approver.' . uniqid());
+        $this->upsertProfile($approverId, 0, $dioceseId);
+
         $this->db->table('person')->insert([
             'first_name' => 'Leadership',
             'last_name' => 'Rector',
@@ -1131,7 +1137,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'person_id' => $personId,
             'order_code' => 'priest',
             'verification_status' => 'verified',
-            'verified_by_user_id' => 1,
+            'verified_by_user_id' => $approverId,
             'verified_at' => date('Y-m-d H:i:s'),
         ]);
         $this->db->table('clergy_canonical_status')->insert([
@@ -1149,7 +1155,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'title' => 'Rector',
             'active' => 1,
             'started_at' => date('Y-m-d', strtotime('-1 month')),
-            'approved_by_user_id' => 1,
+            'approved_by_user_id' => $approverId,
             'approved_at' => date('Y-m-d H:i:s'),
             'approval_evidence_reference' => 'diocesan-appointment-register',
             'created_at' => date('Y-m-d H:i:s'),
@@ -1163,7 +1169,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'scope_type' => 'parish',
             'scope_id' => $parishId,
             'grant_type' => 'office',
-            'granted_by_user_id' => 1,
+            'granted_by_user_id' => $approverId,
             'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
         ]);
     }
