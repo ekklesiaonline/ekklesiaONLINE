@@ -99,6 +99,47 @@ final class ProfilePicturePrivateDeliveryIntegrationTest extends CIUnitTestCase
 
         $this->assertSame(304, $secondResponse->getStatusCode());
         $this->assertSame($etag, (string) $secondResponse->getHeaderLine('ETag'));
+        $this->assertSame('', (string) $secondResponse->getHeaderLine('Content-Type'));
+    }
+
+    public function testEtag304ResponseDoesNotOverwritePreviousUrl(): void
+    {
+        $viewerId = $this->insertUser('viewer.prevurl');
+        $storedPath = $this->createProfilePictureFileForUser($viewerId, 'prevurl-image');
+        $this->insertProfile($viewerId, ['diocese_id' => 55, 'profile_picture' => $storedPath]);
+        $this->injectAuthUser($viewerId, ['member'], true);
+
+        $firstController = new \MemberPortal\Controllers\PublicAssets();
+        $firstController->initController(service('request'), service('response'), service('logger'));
+        $firstResponse = $firstController->profilePicture($viewerId);
+        $etag = (string) $firstResponse->getHeaderLine('ETag');
+
+        $editUrl = base_url('parish_list/edit/1406');
+        session()->set('_ci_previous_url', $editUrl);
+
+        $request = service('request');
+        $request->setHeader('If-None-Match', $etag);
+
+        $secondController = new \MemberPortal\Controllers\PublicAssets();
+        $secondController->initController($request, service('response'), service('logger'));
+        $secondResponse = $secondController->profilePicture($viewerId);
+
+        $runner = new class(config('App')) extends \CodeIgniter\CodeIgniter {
+            public function checkStorePreviousUrl(\CodeIgniter\HTTP\ResponseInterface $response, string $uri): void
+            {
+                $this->response = $response;
+                $this->request = service('request');
+                $this->storePreviousURL($uri);
+            }
+
+            protected function isWeb(): bool
+            {
+                return true;
+            }
+        };
+        $runner->checkStorePreviousUrl($secondResponse, base_url('media/profile-picture/' . $viewerId . '?v=1797712742'));
+
+        $this->assertSame($editUrl, (string) session('_ci_previous_url'));
     }
 
     public function testFormerProvinceAdminCannotViewPhotoAfterDioceseMovesProvince(): void

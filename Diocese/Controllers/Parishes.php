@@ -531,7 +531,7 @@ class Parishes extends BaseController
                 $errors['banner'] = $bannerValidation['message'];
             }
 
-            return redirect()->back()->withInput()->with('errors', $errors);
+            return redirect()->to('/parish_list/edit/' . (int) $id)->withInput()->with('errors', $errors);
         }
 
         // Base data array (contact info + location/mailing — editable by all parish admins)
@@ -568,7 +568,7 @@ class Parishes extends BaseController
             }
 
             if ($storedLogoPath === null) {
-                return redirect()->back()->withInput()->with('errors', [
+                return redirect()->to('/parish_list/edit/' . (int) $id)->withInput()->with('errors', [
                     'logo' => lang('Upload.fileNotStored'),
                 ]);
             }
@@ -596,7 +596,7 @@ class Parishes extends BaseController
             }
 
             if ($storedBannerPath === null) {
-                return redirect()->back()->withInput()->with('errors', [
+                return redirect()->to('/parish_list/edit/' . (int) $id)->withInput()->with('errors', [
                     'banner' => lang('Upload.fileNotStored'),
                 ]);
             }

@@ -7,6 +7,7 @@
 <?php $canEditTaxId = (bool) ($canEditTaxId ?? false); ?>
 <?php $parishData = $parish ?? []; ?>
 <?php $parish = is_array($parishData) ? $parishData : []; ?>
+<?php $validationErrors = is_array(session('errors')) ? session('errors') : []; ?>
 <?php $backUrl = $canEditOfficial ? base_url('parish_list') : base_url('dashboard'); ?>
 
 <div class="d-flex gap-2 justify-content-start align-items-center mb-3">
@@ -40,10 +41,13 @@
                 <div class="col-md-9">
                     <label for="logo_upload" class="form-label"><?= lang('Parishes.labelUploadLogo') ?></label>
                     <input type="file"
-                        class="form-control"
+                        class="form-control<?= !empty($validationErrors['logo']) ? ' is-invalid' : '' ?>"
                         id="logo_upload"
                         name="logo"
                         accept="image/jpeg,image/jpg,image/png,image/gif">
+                    <?php if (!empty($validationErrors['logo'])): ?>
+                        <div class="invalid-feedback d-block"><?= esc($validationErrors['logo']) ?></div>
+                    <?php endif; ?>
                     <small class="text-muted d-block mt-2">
                         <?= lang('Parishes.logoHelpText') ?>
                     </small>
@@ -70,10 +74,13 @@
                 <div class="col-md-12">
                     <label for="banner_upload" class="form-label"><?= esc(lang('Parishes.labelUploadBanner')) ?></label>
                     <input type="file"
-                        class="form-control"
+                        class="form-control<?= !empty($validationErrors['banner']) ? ' is-invalid' : '' ?>"
                         id="banner_upload"
                         name="banner"
                         accept="image/jpeg,image/jpg,image/png,image/gif,image/webp">
+                    <?php if (!empty($validationErrors['banner'])): ?>
+                        <div class="invalid-feedback d-block"><?= esc($validationErrors['banner']) ?></div>
+                    <?php endif; ?>
                     <small class="text-muted d-block mt-2"><?= esc(lang('Parishes.bannerHelpText')) ?></small>
                     <?php if (!empty($parish['banner'])): ?>
                         <div class="form-check mt-2">
