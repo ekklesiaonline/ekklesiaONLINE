@@ -454,6 +454,25 @@ final class CanonicalTestSchema
             'created_at' => 'TEXT',
             'updated_at' => 'TEXT',
         ],
+        'diocese_admin_primary' => [
+            'diocese_id' => 'INTEGER',
+            'user_id'    => 'INTEGER',
+            'created_by' => 'INTEGER',
+            'created_at' => 'TEXT',
+            'updated_at' => 'TEXT',
+        ],
+        'province_admin_primary' => [
+            'province_id' => 'INTEGER',
+            'user_id'     => 'INTEGER',
+            'created_by'  => 'INTEGER',
+            'created_at'  => 'TEXT',
+            'updated_at'  => 'TEXT',
+        ],
+        'system_admin_primary' => [
+            'user_id'    => 'INTEGER',
+            'created_at' => 'TEXT',
+            'updated_at' => 'TEXT',
+        ],
         'parish_setting' => [
             'parish_id'    => 'INTEGER',
             'key'          => 'TEXT',
@@ -1221,8 +1240,27 @@ final class CanonicalTestSchema
     }
 
     /**
+     * Tables keyed by users.id whose orphaned rows collide with reused
+     * auto-increment IDs whenever `users` is dropped and recreated.
+     *
+     * @var list<string>
+     */
+    private const USER_DEPENDENT_TABLES = [
+        'user_person',
+        'auth_identities',
+        'auth_groups_users',
+        'auth_permissions_users',
+        'parish_admin_primary',
+        'diocese_admin_primary',
+        'province_admin_primary',
+        'system_admin_primary',
+    ];
+
+    /**
      * Drop-and-recreate a single shared table with the canonical shape.
      * For tests that need a guaranteed-empty table with the full schema.
+     * Resetting `users` also resets USER_DEPENDENT_TABLES to prevent
+     * users.id reuse collisions across tests sharing the SQLite connection.
      */
     public static function reset(BaseConnection $db, string $table): void
     {
@@ -1230,6 +1268,17 @@ final class CanonicalTestSchema
             return;
         }
 
+        self::resetSingleTable($db, $table);
+
+        if ($table === 'users') {
+            foreach (self::USER_DEPENDENT_TABLES as $dependent) {
+                self::resetSingleTable($db, $dependent);
+            }
+        }
+    }
+
+    private static function resetSingleTable(BaseConnection $db, string $table): void
+    {
         $physical = $db->getPrefix() . $table;
         $db->query('DROP TABLE IF EXISTS "' . $physical . '"');
         self::createTable($db, $physical, self::SCHEMA[$table]);

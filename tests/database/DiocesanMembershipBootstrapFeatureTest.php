@@ -100,6 +100,7 @@ final class DiocesanMembershipBootstrapFeatureTest extends CIUnitTestCase
             'updated_at' => $now,
         ]);
         $personOnlyId = (int) $this->db->insertID();
+        $this->created['person'][] = $personOnlyId;
         $this->db->table('parish_affiliation')->insert([
             'parish_id' => $parishId,
             'person_id' => $personOnlyId,
