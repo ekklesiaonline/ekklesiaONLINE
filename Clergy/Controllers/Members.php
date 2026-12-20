@@ -13,10 +13,14 @@ use App\Services\NonPortalMemberProvisioningService;
 use App\Services\MembershipStatusService;
 use App\Services\ProvinceStaffDirectoryService;
 use App\Services\UploadPathService;
+use App\Services\UploadValidationService;
 
 class Members extends BaseController
 {
     use AdminHierarchyGuard;
+
+    private const PROFILE_PICTURE_MAX_BYTES = 2048 * 1024;
+    private const PROFILE_PICTURE_ALLOWED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
 
     protected $profileModel;
     protected $parishModel;
@@ -266,11 +270,18 @@ class Members extends BaseController
             'phone_country_code' => 'permit_empty|valid_calling_code',
             'phone' => 'permit_empty|valid_phone_e164',
             'country' => 'permit_empty|valid_country',
-            'profile_picture' => 'permit_empty|uploaded[profile_picture]|max_size[profile_picture,2048]|is_image[profile_picture]|mime_in[profile_picture,image/jpg,image/jpeg,image/png,image/gif]',
         ];
 
-        if (!$this->validate($rules)) {
-            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        $profilePictureFile = $this->request->getFile('profile_picture');
+        $profilePictureValidation = $this->validateProfilePictureUpload($profilePictureFile);
+
+        if (!$this->validate($rules) || !$profilePictureValidation['ok']) {
+            $errors = $this->validator->getErrors();
+            if (!$profilePictureValidation['ok']) {
+                $errors['profile_picture'] = $profilePictureValidation['message'];
+            }
+
+            return redirect()->back()->withInput()->with('errors', $errors);
         }
 
         $email = $this->normalizeEmail((string) $this->request->getPost('email'));
@@ -332,10 +343,24 @@ class Members extends BaseController
         $userId = (int) $created['user_id'];
 
         // Handle profile picture upload (post-creation so the user folder exists).
-        $file = $this->request->getFile('profile_picture');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            $storedPath = $this->storeProfilePictureForUser($file, $userId);
-            if ($storedPath !== null && (int) $created['profile_id'] > 0) {
+        if ($profilePictureFile && $profilePictureFile->isValid() && !$profilePictureFile->hasMoved()) {
+            try {
+                $storedPath = $this->storeProfilePictureForUser($profilePictureFile, $userId);
+            } catch (\Throwable $e) {
+                log_message('error', 'Member profile-picture storage failed for user {user}: {message}', [
+                    'user' => $userId,
+                    'message' => $e->getMessage(),
+                ]);
+                $storedPath = null;
+            }
+
+            if ($storedPath === null) {
+                return redirect()->back()->withInput()->with('errors', [
+                    'profile_picture' => lang('Upload.fileNotStored'),
+                ]);
+            }
+
+            if ((int) $created['profile_id'] > 0) {
                 $this->getProfileModel()->update((int) $created['profile_id'], ['profile_picture' => $storedPath]);
             }
         }
@@ -537,11 +562,18 @@ class Members extends BaseController
             'country' => 'permit_empty|valid_country',
             'membership_status' => 'required|in_list[' . implode(',', \App\Services\MembershipStatusService::affiliationStatuses()) . ']',
             'status_reason' => 'permit_empty|max_length[500]',
-            'profile_picture' => 'permit_empty|uploaded[profile_picture]|max_size[profile_picture,2048]|is_image[profile_picture]|mime_in[profile_picture,image/jpg,image/jpeg,image/png,image/gif]',
         ];
 
-        if (!$this->validate($rules)) {
-            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        $profilePictureFile = $this->request->getFile('profile_picture');
+        $profilePictureValidation = $this->validateProfilePictureUpload($profilePictureFile);
+
+        if (!$this->validate($rules) || !$profilePictureValidation['ok']) {
+            $errors = $this->validator->getErrors();
+            if (!$profilePictureValidation['ok']) {
+                $errors['profile_picture'] = $profilePictureValidation['message'];
+            }
+
+            return redirect()->back()->withInput()->with('errors', $errors);
         }
 
         $submittedStatus = (string) $this->request->getPost('membership_status');
@@ -570,23 +602,35 @@ class Members extends BaseController
         ];
 
         // Handle profile picture upload
-        $file = $this->request->getFile('profile_picture');
-        if ($file && $file->isValid() && !$file->hasMoved()) {
-            // Delete old profile picture if exists
-            if (!empty($profile['profile_picture'])) {
-                $oldFile = $this->resolveStoredUploadAbsolutePath((string) $profile['profile_picture'], (int) ($profile['user_id'] ?? 0));
-                if ($oldFile !== null && is_file($oldFile)) {
-                    @unlink($oldFile);
-                }
+        $oldProfilePictureFile = null;
+        if ($profilePictureFile && $profilePictureFile->isValid() && !$profilePictureFile->hasMoved()) {
+            try {
+                $storedPath = $this->storeProfilePictureForUser($profilePictureFile, (int) ($profile['user_id'] ?? 0));
+            } catch (\Throwable $e) {
+                log_message('error', 'Member profile-picture storage failed for user {user}: {message}', [
+                    'user' => (int) ($profile['user_id'] ?? 0),
+                    'message' => $e->getMessage(),
+                ]);
+                $storedPath = null;
             }
 
-            $storedPath = $this->storeProfilePictureForUser($file, (int) ($profile['user_id'] ?? 0));
-            if ($storedPath !== null) {
-                $profileData['profile_picture'] = $storedPath;
+            if ($storedPath === null) {
+                return redirect()->back()->withInput()->with('errors', [
+                    'profile_picture' => lang('Upload.fileNotStored'),
+                ]);
             }
+
+            if (!empty($profile['profile_picture'])) {
+                $oldProfilePictureFile = $this->resolveStoredUploadAbsolutePath((string) $profile['profile_picture'], (int) ($profile['user_id'] ?? 0));
+            }
+            $profileData['profile_picture'] = $storedPath;
         }
 
         $this->getProfileModel()->update($id, $profileData);
+
+        if ($oldProfilePictureFile !== null && is_file($oldProfilePictureFile)) {
+            @unlink($oldProfilePictureFile);
+        }
 
         // Sync the canonical person record with the updated profile data.
         (new \App\Services\PersonProfileSyncService())->syncFromProfile($id);
@@ -869,6 +913,15 @@ class Members extends BaseController
         }
 
         return $candidate;
+    }
+
+    private function validateProfilePictureUpload($file): array
+    {
+        return UploadValidationService::validateFile($file, [
+            'max_bytes' => self::PROFILE_PICTURE_MAX_BYTES,
+            'allowed_mime_types' => self::PROFILE_PICTURE_ALLOWED_MIMES,
+            'type_label' => 'JPG, PNG, GIF',
+        ]);
     }
 
     private function storeProfilePictureForUser($file, int $userId): ?string

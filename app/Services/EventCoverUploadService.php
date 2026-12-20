@@ -6,9 +6,26 @@ use CodeIgniter\HTTP\Files\UploadedFile;
 
 class EventCoverUploadService
 {
+    public static function validateCover(?UploadedFile $file): array
+    {
+        return UploadValidationService::validateFile($file, [
+            'max_bytes' => 4 * 1024 * 1024,
+            'allowed_mime_types' => ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'],
+            'type_label' => 'JPG, PNG, GIF, WEBP',
+            'messages' => [
+                'invalid_type' => lang('Events.errorInvalidCoverType'),
+                'too_large' => lang('Events.errorInvalidCoverSize'),
+            ],
+        ]);
+    }
+
     public static function handleUpload(int $eventId, ?string $existingCoverPath, ?UploadedFile $file, bool $removeCover): string
     {
         $existingCoverPath = trim((string) $existingCoverPath);
+        $validation = self::validateCover($file);
+        if (!$validation['ok']) {
+            throw new \RuntimeException((string) $validation['message']);
+        }
 
         $hasNewCover = $file !== null
             && $file->isValid()
@@ -19,41 +36,35 @@ class EventCoverUploadService
             return $existingCoverPath;
         }
 
-        if ($existingCoverPath !== '') {
-            $existingFile = self::resolveAbsolutePath($existingCoverPath, $eventId);
-            if ($existingFile !== null && is_file($existingFile)) {
-                @unlink($existingFile);
-            }
-        }
-
         if ($removeCover && !$hasNewCover) {
+            self::removeCoverFile($existingCoverPath, $eventId);
             return '';
-        }
-
-
-        $mimeType = (string) $file->getMimeType();
-        $allowedMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-        if (!in_array($mimeType, $allowedMimeTypes, true)) {
-            throw new \RuntimeException(lang('Events.errorInvalidCoverType'));
-        }
-
-        $maxBytes = 4 * 1024 * 1024;
-        if ((int) $file->getSize() > $maxBytes) {
-            throw new \RuntimeException(lang('Events.errorInvalidCoverSize'));
         }
 
         $relativeDir = UploadPathService::eventCoverRelativeDir($eventId);
         $targetDir = UploadPathService::absoluteUploadDir($relativeDir);
         if ($targetDir === null) {
-            throw new \RuntimeException(lang('App.errorGeneric'));
+            throw new \RuntimeException(lang('Upload.fileNotStored'));
         }
 
-        if (!is_dir($targetDir)) {
-            @mkdir($targetDir, 0775, true);
+        if (!is_dir($targetDir) && !mkdir($targetDir, 0775, true) && !is_dir($targetDir)) {
+            throw new \RuntimeException(lang('Upload.fileNotStored'));
         }
 
-        $storedName = $file->getRandomName();
-        $file->move($targetDir, $storedName, true);
+        try {
+            $storedName = $file->getRandomName();
+            $file->move($targetDir, $storedName, true);
+        } catch (\Throwable $e) {
+            log_message('error', 'Event cover storage failed for event {event}: {message}', [
+                'event' => $eventId,
+                'message' => $e->getMessage(),
+            ]);
+            throw new \RuntimeException(lang('Upload.fileNotStored'), 0, $e);
+        }
+
+        if ($existingCoverPath !== '') {
+            self::removeCoverFile($existingCoverPath, $eventId);
+        }
 
         return $relativeDir . '/' . $storedName;
     }

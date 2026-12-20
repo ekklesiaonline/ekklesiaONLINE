@@ -8,6 +8,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 use Config\Services;
+use Tests\Support\Database\CanonicalTestSchema;
 
 /**
  * Regression test for the "scope_type must be one of: parish,diocese,province"
@@ -29,6 +30,8 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
 
         helper(['auth', 'form']);
         Services::reset(true);
+        CanonicalTestSchema::ensure($this->db);
+        $this->resetSharedFixtureTables();
         $this->ensureTablesExist();
     }
 
@@ -895,6 +898,15 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
 
     private function injectLeadershipAuth(int $userId, string $group = 'parishadmin', array $extraPermissions = []): void
     {
+        if ($this->db->tableExists('auth_groups_users')
+            && $this->db->table('auth_groups_users')->where('user_id', $userId)->where('group', $group)->countAllResults() === 0) {
+            $this->db->table('auth_groups_users')->insert([
+                'user_id' => $userId,
+                'group' => $group,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
         $allowedPermissions = array_values(array_unique(array_merge(
             ['member.edit', 'leadership_position.manage', 'pastoral.parish.manage'],
             $extraPermissions
@@ -1172,6 +1184,38 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'granted_by_user_id' => $approverId,
             'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
         ]);
+    }
+
+    private function resetSharedFixtureTables(): void
+    {
+        foreach ([
+            'province',
+            'diocese',
+            'parish',
+            'deanery',
+            'deanery_parish_membership',
+            'users',
+            'auth_identities',
+            'auth_groups_users',
+            'auth_permissions_users',
+            'profile',
+            'person',
+            'user_person',
+            'parish_affiliation',
+            'person_membership_details',
+            'sacramental_record',
+            'member_standing_summary',
+            'annual_pledge',
+            'member_discipline',
+            'leadership_position',
+            'clergy_ordination',
+            'clergy_canonical_status',
+            'clergy_access_grant',
+            'parish_admin_primary',
+            'audit_log',
+        ] as $table) {
+            CanonicalTestSchema::reset($this->db, $table);
+        }
     }
 
     private function ensureTablesExist(): void
