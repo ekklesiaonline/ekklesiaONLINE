@@ -768,6 +768,124 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         $this->assertSame(0, (int) $row['active']);
     }
 
+    public function testUpdatingOrdinaryEmploymentTypeAtDioceseScopePreservesOrdinaryAppointment(): void
+    {
+        $dioceseId = $this->insertDiocese('Ordinary Employment Diocese');
+        $approverId = $this->insertUser('ordinary.employment.sysadmin');
+        $ordinaryId = $this->insertUser('ordinary.employment.bishop');
+        $this->upsertProfile($ordinaryId, 0, $dioceseId);
+
+        $this->db->table('person')->insert([
+            'first_name' => 'Bishop',
+            'last_name' => 'Ordinary',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $personId = (int) $this->db->insertID();
+        $this->db->table('profile')->where('user_id', $ordinaryId)->update(['person_id' => $personId]);
+        $this->db->table('user_person')->insert([
+            'user_id' => $ordinaryId,
+            'person_id' => $personId,
+            'is_primary' => 1,
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $personId,
+            'order_code' => 'bishop',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => $approverId,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'resident',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+
+        $startedAt = date('Y-m-d', strtotime('-6 months'));
+        $approvedAt = date('Y-m-d H:i:s', strtotime('-6 months'));
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $ordinaryId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Diocesan Bishop',
+            'role_code' => 'diocesan_bishop',
+            'role_category' => 'clergy',
+            'clergy_order' => 'bishop',
+            'pastoral_in_charge' => 0,
+            'employment_type' => null,
+            'active' => 1,
+            'started_at' => $startedAt,
+            'ended_at' => null,
+            'approved_by_user_id' => $approverId,
+            'approved_at' => $approvedAt,
+            'approval_evidence_reference' => 'ordinary-install-register',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $positionId = (int) $this->db->insertID();
+
+        foreach (['clergy.appointment.manage', 'governance.diocese.approve'] as $permission) {
+            $this->db->table('clergy_access_grant')->insert([
+                'user_id' => $ordinaryId,
+                'source_position_id' => $positionId,
+                'permission' => $permission,
+                'scope_type' => 'diocese',
+                'scope_id' => $dioceseId,
+                'grant_type' => 'office',
+                'granted_by_user_id' => $approverId,
+                'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+            ]);
+        }
+
+        $this->injectLeadershipAuth($ordinaryId, 'dioceseadmin', [
+            'clergy.appointment.manage',
+            'governance.diocese.approve',
+        ]);
+
+        $indexResp = $this->get('leadership?scope=diocese');
+        $indexResp->assertOK();
+        $indexResp->assertSee('Diocesan Bishop');
+
+        $updateResp = $this->withHeaders($this->withCsrfHeaders([]))
+            ->withBodyFormat('form')
+            ->post('leadership/update/' . $positionId, [
+                'title' => 'Diocesan Bishop',
+                'role_code' => 'diocesan_bishop',
+                'role_category' => 'clergy',
+                'clergy_order' => 'bishop',
+                'employment_type' => 'full_time',
+                'started_at' => $startedAt,
+                'ended_at' => '',
+                'notes' => '',
+                'active' => '1',
+            ]);
+
+        $updateResp->assertRedirect();
+        self::assertNull(session('error'), (string) (session('error') ?? ''));
+
+        $after = $this->db->table('leadership_position')->where('id', $positionId)->get()->getRowArray();
+        self::assertNotNull($after);
+        self::assertSame('full_time', $after['employment_type']);
+        self::assertSame($approvedAt, $after['approved_at']);
+        self::assertSame($approverId, (int) $after['approved_by_user_id']);
+        self::assertNull($after['revoked_at']);
+
+        self::assertSame(
+            2,
+            $this->db->table('clergy_access_grant')
+                ->where('source_position_id', $positionId)
+                ->where('revoked_at IS NULL', null, false)
+                ->countAllResults()
+        );
+
+        $authz = new \App\Services\ClergyAuthorizationService($this->db);
+        self::assertTrue($authz->isCurrentOrdinary($ordinaryId, $dioceseId));
+        self::assertTrue($authz->hasInstalledOrdinary($dioceseId));
+        self::assertTrue($authz->allows($ordinaryId, 'clergy.appointment.manage', 'diocese', $dioceseId));
+    }
+
     private function withCsrfHeaders(array $headers): array
     {
         $headers[csrf_header()] = csrf_hash();
@@ -775,10 +893,15 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
         return $headers;
     }
 
-    private function injectLeadershipAuth(int $userId, string $group = 'parishadmin'): void
+    private function injectLeadershipAuth(int $userId, string $group = 'parishadmin', array $extraPermissions = []): void
     {
-        $fakeUser = new class($userId, $group) extends User {
-            public function __construct(private int $idForTest, private string $groupForTest)
+        $allowedPermissions = array_values(array_unique(array_merge(
+            ['member.edit', 'leadership_position.manage', 'pastoral.parish.manage'],
+            $extraPermissions
+        )));
+        $fakeUser = new class($userId, $group, $allowedPermissions) extends User {
+            /** @param list<string> $allowedPermissions */
+            public function __construct(private int $idForTest, private string $groupForTest, private array $allowedPermissions)
             {
                 parent::__construct([
                     'id' => $idForTest,
@@ -790,7 +913,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             public function can(string ...$permissions): bool
             {
                 foreach ($permissions as $permission) {
-                    if (! in_array($permission, ['member.edit', 'leadership_position.manage', 'pastoral.parish.manage'], true)) {
+                    if (! in_array($permission, $this->allowedPermissions, true)) {
                         return false;
                     }
                 }
@@ -992,6 +1115,12 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
      */
     private function grantRectorAuthority(int $userId, int $parishId, int $dioceseId): void
     {
+        // Office authority must be approved by a different user. Using a
+        // hardcoded approver ID makes the fixture order-dependent because the
+        // actor is often user 1 in an isolated or freshly reset test database.
+        $approverId = $this->insertUser('approver.' . uniqid());
+        $this->upsertProfile($approverId, 0, $dioceseId);
+
         $this->db->table('person')->insert([
             'first_name' => 'Leadership',
             'last_name' => 'Rector',
@@ -1008,7 +1137,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'person_id' => $personId,
             'order_code' => 'priest',
             'verification_status' => 'verified',
-            'verified_by_user_id' => 1,
+            'verified_by_user_id' => $approverId,
             'verified_at' => date('Y-m-d H:i:s'),
         ]);
         $this->db->table('clergy_canonical_status')->insert([
@@ -1026,7 +1155,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'title' => 'Rector',
             'active' => 1,
             'started_at' => date('Y-m-d', strtotime('-1 month')),
-            'approved_by_user_id' => 1,
+            'approved_by_user_id' => $approverId,
             'approved_at' => date('Y-m-d H:i:s'),
             'approval_evidence_reference' => 'diocesan-appointment-register',
             'created_at' => date('Y-m-d H:i:s'),
@@ -1040,7 +1169,7 @@ final class LeadershipPositionsScopeIntegrationTest extends CIUnitTestCase
             'scope_type' => 'parish',
             'scope_id' => $parishId,
             'grant_type' => 'office',
-            'granted_by_user_id' => 1,
+            'granted_by_user_id' => $approverId,
             'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
         ]);
     }
