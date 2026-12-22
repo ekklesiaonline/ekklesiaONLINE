@@ -38,6 +38,7 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         Services::reset(true);
         $this->ensureRegistrationRequestsTable();
         $this->ensureParishRoleAuditLogTable();
+        \Tests\Support\Database\SystemSettingsTestHelper::createAuditLogTable($this->db);
     }
 
     protected function tearDown(): void
@@ -62,6 +63,11 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
             $this->db->table('deanery')->whereIn('diocese_id', $this->created['diocese'])->delete();
         }
         if (! empty($this->created['users'])) {
+            if ($this->db->tableExists('audit_log')) {
+                $this->db->table('audit_log')
+                    ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                    ->delete();
+            }
             if ($this->db->tableExists('parish_role_audit_log')) {
                 $this->db->table('parish_role_audit_log')->whereIn('target_user_id', $this->created['users'])->delete();
             }
@@ -154,6 +160,9 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
             ->where('permission', 'registration.moderate')
             ->where('revoked_at', null)
             ->countAllResults());
+        self::assertSame(0, $this->db->table('audit_log')
+            ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+            ->countAllResults());
 
         // Apply: provisions the 3 eligible offices and skips the revoked one
         $applied = $review->backfillRegistrationModerate(true);
@@ -169,6 +178,42 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertSame('2026-01-15 00:00:00', (string) $rectorGrant['starts_at']);
         self::assertSame('2028-12-31 23:59:59', (string) $rectorGrant['ends_at']);
         self::assertSame($reviewerId, (int) $rectorGrant['granted_by_user_id']);
+
+        // AuditService records 1 per-grant event + 1 batch summary after commit
+        self::assertSame(3, $this->db->table('audit_log')
+            ->where('action', 'clergy.access_grant.backfill')
+            ->countAllResults());
+        self::assertSame(1, $this->db->table('audit_log')
+            ->where('action', 'clergy.registration_moderate.backfill')
+            ->countAllResults());
+
+        $rectorAudit = $this->db->table('audit_log')
+            ->where('action', 'clergy.access_grant.backfill')
+            ->where('entity_id', (int) $rectorGrant['id'])
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($rectorAudit);
+        self::assertSame('clergy_access_grant', (string) $rectorAudit['entity_type']);
+        self::assertSame($parishId, (int) $rectorAudit['parish_id']);
+        self::assertNull($rectorAudit['user_id']);
+        $rectorAuditValues = json_decode((string) $rectorAudit['new_values'], true);
+        self::assertIsArray($rectorAuditValues);
+        self::assertSame('backfill', $rectorAuditValues['provisioning_source'] ?? null);
+        self::assertSame($reviewerId, $rectorAuditValues['office_approved_by_id'] ?? null);
+        self::assertSame($rectorPos, $rectorAuditValues['source_position_id'] ?? null);
+        self::assertSame($rectorUser, $rectorAuditValues['target_user_id'] ?? null);
+        self::assertSame('rector', $rectorAuditValues['role_code'] ?? null);
+        self::assertSame('registration.moderate', $rectorAuditValues['permission'] ?? null);
+
+        $summaryAudit = $this->db->table('audit_log')
+            ->where('action', 'clergy.registration_moderate.backfill')
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($summaryAudit);
+        $summaryValues = json_decode((string) $summaryAudit['new_values'], true);
+        self::assertIsArray($summaryValues);
+        self::assertSame(3, $summaryValues['provisioned'] ?? null);
+        self::assertSame(1, $summaryValues['skipped_revoked'] ?? null);
 
         foreach ([$rectorUser, $vicarUser, $deanInChargeUser] as $uid) {
             self::assertSame(1, $this->db->table('auth_permissions_users')
@@ -191,11 +236,17 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
                 ->countAllResults());
         }
 
-        // Re-apply: idempotent, skips existing + revoked, no duplicate provenance
+        // Re-apply: idempotent, skips existing + revoked, no duplicate provenance or audit rows
         $reapplied = $review->backfillRegistrationModerate(true);
         self::assertSame(0, $reapplied['provisioned']);
         self::assertSame(3, $reapplied['skipped_existing']);
         self::assertSame(1, $reapplied['skipped_revoked']);
+        self::assertSame(3, $this->db->table('audit_log')
+            ->where('action', 'clergy.access_grant.backfill')
+            ->countAllResults());
+        self::assertSame(1, $this->db->table('audit_log')
+            ->where('action', 'clergy.registration_moderate.backfill')
+            ->countAllResults());
         self::assertSame(1, $this->db->table('permission_role_sync_managed')
             ->where('user_id', $rectorUser)
             ->where('permission', 'registration.moderate')
@@ -348,6 +399,10 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
             }
 
             // CLI command returns EXIT_ERROR on failure and EXIT_SUCCESS once trigger is removed
+            self::assertSame(0, $this->db->table('audit_log')
+                ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                ->countAllResults());
+
             \CodeIgniter\CLI\CLI::init();
             $refl = new \ReflectionProperty(\CodeIgniter\CLI\CLI::class, 'options');
             $prevOptions = $refl->getValue();
@@ -361,12 +416,35 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
                 ob_end_clean();
             }
             self::assertSame(EXIT_ERROR, $exitFail);
+            self::assertSame(0, $this->db->table('audit_log')
+                ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                ->countAllResults());
 
             $this->db->query('DROP TRIGGER IF EXISTS trg_fail_second_backfill_grant');
 
+            // Invalid --actor values are rejected before writing grants or audit rows
+            $refl->setValue(null, []);
+            foreach (['999999', 'abc'] as $badActor) {
+                ob_start();
+                try {
+                    $exitBadActor = $command->run(['apply' => '', 'actor' => $badActor]);
+                } finally {
+                    ob_end_clean();
+                }
+                self::assertSame(EXIT_ERROR, $exitBadActor);
+            }
+            self::assertSame(0, $this->db->table('clergy_access_grant')
+                ->whereIn('user_id', [$rector1User, $vicar2User])
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(0, $this->db->table('audit_log')
+                ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                ->countAllResults());
+
+            $operatorId = $this->insertRow('users', ['username' => 'ops.actor.' . uniqid(), 'active' => 1]);
             ob_start();
             try {
-                $exitOk = $command->run([]);
+                $exitOk = $command->run(['apply' => '', 'actor' => (string) $operatorId]);
             } finally {
                 ob_end_clean();
                 $refl->setValue(null, $prevOptions);
@@ -376,6 +454,24 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
                 ->whereIn('user_id', [$rector1User, $vicar2User])
                 ->where('permission', 'registration.moderate')
                 ->countAllResults());
+
+            $cliGrantAudits = $this->db->table('audit_log')
+                ->where('action', 'clergy.access_grant.backfill')
+                ->get()
+                ->getResultArray();
+            self::assertCount(2, $cliGrantAudits);
+            foreach ($cliGrantAudits as $auditRow) {
+                self::assertSame($operatorId, (int) $auditRow['user_id']);
+                $vals = json_decode((string) $auditRow['new_values'], true);
+                self::assertSame('cli_backfill', $vals['provisioning_source'] ?? null);
+                self::assertSame($reviewerId, $vals['office_approved_by_id'] ?? null);
+            }
+            $cliSummaryAudit = $this->db->table('audit_log')
+                ->where('action', 'clergy.registration_moderate.backfill')
+                ->get()
+                ->getRowArray();
+            self::assertNotNull($cliSummaryAudit);
+            self::assertSame($operatorId, (int) $cliSummaryAudit['user_id']);
         } finally {
             $this->db->query('DROP TRIGGER IF EXISTS trg_fail_second_backfill_grant');
         }

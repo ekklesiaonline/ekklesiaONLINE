@@ -1902,7 +1902,7 @@ final class ClergyReviewService
         string $startsAt,
         ?string $endsAt,
         string $now
-    ): void {
+    ): int {
         $inserted = $this->db->table('clergy_access_grant')->insert([
             'user_id'            => $userId,
             'permission'         => $permission,
@@ -1918,7 +1918,10 @@ final class ClergyReviewService
         if ($inserted === false) {
             throw new \RuntimeException('Failed to insert clergy_access_grant row.');
         }
+        $grantId = (int) $this->db->insertID();
         $this->provisionShieldPermission($userId, $permission, $positionId, $now);
+
+        return $grantId;
     }
 
     /**
@@ -1929,8 +1932,19 @@ final class ClergyReviewService
      *
      * @return array{inspected:int, eligible:int, would_provision:int, provisioned:int, skipped_existing:int, skipped_revoked:int, skipped_ineligible:int}
      */
-    public function backfillRegistrationModerate(bool $apply = false): array
-    {
+    public function backfillRegistrationModerate(
+        bool $apply = false,
+        ?int $actorUserId = null,
+        string $source = 'backfill'
+    ): array {
+        if ($actorUserId !== null && (
+            $actorUserId <= 0
+            || ! $this->db->tableExists('users')
+            || $this->db->table('users')->where('id', $actorUserId)->countAllResults() === 0
+        )) {
+            throw new \InvalidArgumentException('Invalid backfill actor user ID.');
+        }
+
         $summary = [
             'inspected'          => 0,
             'eligible'           => 0,
@@ -1963,7 +1977,7 @@ final class ClergyReviewService
             ->getResultArray();
 
         $offlineAuth = new ClergyAuthorizationService($this->db, static fn (): bool => true);
-        /** @var list<array{user_id:int, position_id:int, parish_id:int, granted_by:int, starts_at:string, ends_at:?string}> $toProvision */
+        /** @var list<array{user_id:int, position_id:int, parish_id:int, role_code:string, granted_by:int, starts_at:string, ends_at:?string}> $toProvision */
         $toProvision = [];
 
         foreach ($positions as $position) {
@@ -2018,6 +2032,7 @@ final class ClergyReviewService
                 'user_id'     => $userId,
                 'position_id' => $positionId,
                 'parish_id'   => $parishId,
+                'role_code'   => (string) ($position['role_code'] ?? ''),
                 'granted_by'  => $grantedBy,
                 'starts_at'   => $startsAt,
                 'ends_at'     => $endsAt,
@@ -2037,9 +2052,12 @@ final class ClergyReviewService
             throw new \RuntimeException('Failed to begin registration.moderate backfill transaction.');
         }
 
+        /** @var list<array{grant_id:int, user_id:int, position_id:int, parish_id:int, role_code:string, granted_by:int, starts_at:string, ends_at:?string}> $provisionedItems */
+        $provisionedItems = [];
+
         try {
             foreach ($toProvision as $item) {
-                $this->provisionOfficePermission(
+                $grantId = $this->provisionOfficePermission(
                     $item['user_id'],
                     $item['position_id'],
                     'registration.moderate',
@@ -2053,6 +2071,7 @@ final class ClergyReviewService
                 if ($this->db->transStatus() === false) {
                     throw new \RuntimeException('Failed while provisioning registration.moderate grant.');
                 }
+                $provisionedItems[] = ['grant_id' => $grantId] + $item;
             }
 
             if ($this->db->transCommit() === false) {
@@ -2069,7 +2088,71 @@ final class ClergyReviewService
             throw $e;
         }
 
+        // Emit audit events strictly after commit so rolled-back batches produce zero audit records.
+        foreach ($provisionedItems as $item) {
+            $this->recordAuditEvent('clergy.access_grant.backfill', [
+                'user_id'     => $actorUserId,
+                'parish_id'   => $item['parish_id'],
+                'entity_type' => 'clergy_access_grant',
+                'entity_id'   => $item['grant_id'],
+                'new_values'  => [
+                    'grant_id'             => $item['grant_id'],
+                    'target_user_id'       => $item['user_id'],
+                    'source_position_id'   => $item['position_id'],
+                    'role_code'            => $item['role_code'],
+                    'permission'           => 'registration.moderate',
+                    'scope_type'           => 'parish',
+                    'scope_id'             => $item['parish_id'],
+                    'grant_type'           => 'office',
+                    'office_approved_by_id' => $item['granted_by'],
+                    'starts_at'            => $item['starts_at'],
+                    'ends_at'              => $item['ends_at'],
+                    'provisioning_source'  => $source,
+                ],
+                'meta' => [
+                    'operation' => 'clergy:provision-registration-moderate',
+                    'source'    => $source,
+                ],
+            ]);
+        }
+
+        $this->recordAuditEvent('clergy.registration_moderate.backfill', [
+            'user_id'     => $actorUserId,
+            'entity_type' => 'clergy_access_grant',
+            'new_values'  => [
+                'permission'          => 'registration.moderate',
+                'provisioning_source' => $source,
+                'inspected'           => $summary['inspected'],
+                'eligible'            => $summary['eligible'],
+                'provisioned'         => $summary['provisioned'],
+                'skipped_existing'    => $summary['skipped_existing'],
+                'skipped_revoked'     => $summary['skipped_revoked'],
+                'skipped_ineligible'  => $summary['skipped_ineligible'],
+            ],
+            'meta' => [
+                'operation' => 'clergy:provision-registration-moderate',
+                'source'    => $source,
+            ],
+        ]);
+
         return $summary;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function recordAuditEvent(string $action, array $payload): void
+    {
+        try {
+            if (function_exists('service')) {
+                $audit = service('audit');
+                if ($audit instanceof AuditService) {
+                    $audit->log($action, $payload);
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ClergyReviewService::recordAuditEvent failed: ' . $e->getMessage());
+        }
     }
 
     private function provisionShieldPermission(int $userId, string $permission, int $sourceId, string $now,
