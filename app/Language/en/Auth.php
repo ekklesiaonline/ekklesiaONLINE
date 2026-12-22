@@ -194,6 +194,11 @@ return [
     'registrationPendingBody'    => "A new user registration is awaiting review.\n\nParish: {0}\nApplicant: {1}\nEmail: {2}\n\nAction needed: authorize or ban this registration in the Members module.\nRequest ID: #{3}\nReview: {4}",
     'registrationPendingUnknown' => 'Unknown',
     'registrationPendingNoName'  => 'Name not provided',
+    'registrationOversightSubject' => 'Diocesan oversight: pending parish registrations',
+    'registrationOversightBody' => "Diocesan oversight summary (no applicant details):\n\nParish: {0}\nPending registrations: {1}\n\nView diocesan dashboard: {2}",
+    'registrationOversightNoModeratorsBody' => "Diocesan oversight alert: a parish without active local moderators has pending registrations.\n\nParish: {0}\nPending registrations: {1}\n\nPlease assign or contact a parish administrator or clergy-in-charge.\nDiocesan dashboard: {2}",
+    'registrationConsultationSubject' => 'Diocesan consultation requested: parish registration',
+    'registrationConsultationBody' => "Advisory consultation requested by a parish moderator. The registration remains in the parish queue.\n\nParish: {0}\nApplicant(s): {1}\nModerator note: {2}\n\nDiocesan dashboard: {3}",
 
     // Portal access invitation email
     'portalInviteSubject'      => 'Portal Access Invitation - ekklesiaONLINE',

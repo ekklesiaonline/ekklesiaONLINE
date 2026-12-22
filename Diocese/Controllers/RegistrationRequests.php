@@ -86,6 +86,7 @@ class RegistrationRequests extends BaseController
         $service = new RegistrationApprovalService();
 
         $successCount = 0;
+        $consultedRequestIds = [];
         $firstError = null;
         foreach ($requestIds as $requestId) {
             $error = match ($action) {
@@ -98,8 +99,25 @@ class RegistrationRequests extends BaseController
 
             if ($error === null) {
                 $successCount++;
+                if ($action === 'escalate') {
+                    $consultedRequestIds[] = $requestId;
+                }
             } elseif ($firstError === null) {
                 $firstError = $error;
+            }
+        }
+
+        if ($action === 'escalate' && $consultedRequestIds !== []) {
+            try {
+                $requesterNames = $this->resolveRequesterDisplayNames($consultedRequestIds);
+                (new \App\Services\RegistrationNotificationService())->notifyDiocesanConsultation(
+                    (int) $scope['parish_id'],
+                    $requesterNames,
+                    $consultNotes,
+                    $actorUserId
+                );
+            } catch (\Throwable $e) {
+                log_message('warning', 'Bulk diocesan consultation notification failed: {error}', ['error' => $e->getMessage()]);
             }
         }
 
@@ -145,6 +163,21 @@ class RegistrationRequests extends BaseController
 
         if ($error !== null) {
             return $this->redirectModeration('error', $error);
+        }
+
+        try {
+            $reqRow = model('UserRegistrationRequestModel')->find($requestId);
+            $targetUserId = (int) ($reqRow['user_id'] ?? 0);
+            $requesterNames = $this->resolveRequesterDisplayNames([$requestId]);
+            (new \App\Services\RegistrationNotificationService())->notifyDiocesanConsultation(
+                (int) $scope['parish_id'],
+                $requesterNames,
+                $notes,
+                $actorUserId,
+                $targetUserId > 0 ? $targetUserId : null
+            );
+        } catch (\Throwable $e) {
+            log_message('warning', 'Diocesan consultation notification failed: {error}', ['error' => $e->getMessage()]);
         }
 
         return $this->redirectModeration('success', lang('Diocesan.registrationConsultationSent'));
@@ -215,6 +248,43 @@ class RegistrationRequests extends BaseController
         }
 
         return redirect()->to($fallback)->with($type, $message);
+    }
+
+    /**
+     * Resolve display names for one or more registration requests (for consultation emails).
+     *
+     * @param list<int> $requestIds
+     * @return list<string>
+     */
+    private function resolveRequesterDisplayNames(array $requestIds): array
+    {
+        $requestIds = array_values(array_unique(array_filter(array_map('intval', $requestIds), static fn (int $id): bool => $id > 0)));
+        if ($requestIds === []) {
+            return [];
+        }
+
+        $rows = model('UserRegistrationRequestModel')->whereIn('id', $requestIds)->findAll();
+        $userIds = array_values(array_unique(array_filter(array_map(static fn (array $r): int => (int) ($r['user_id'] ?? 0), $rows))));
+        if ($userIds === []) {
+            return [];
+        }
+
+        $profiles = model('ProfileModel')->whereIn('user_id', $userIds)->findAll();
+        $namesByUser = [];
+        foreach ($profiles as $profile) {
+            $name = trim((string) ($profile['first_name'] ?? '') . ' ' . (string) ($profile['last_name'] ?? ''));
+            if ($name !== '') {
+                $namesByUser[(int) $profile['user_id']] = $name;
+            }
+        }
+
+        $names = [];
+        foreach ($rows as $row) {
+            $uid = (int) ($row['user_id'] ?? 0);
+            $names[] = $namesByUser[$uid] ?? lang('Auth.registrationPendingNoName');
+        }
+
+        return $names;
     }
 
     private function resolveParishModerationScope(): ?array

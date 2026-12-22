@@ -251,19 +251,17 @@ $ordinaryVacant = isset($ordinary_installed) && $ordinary_installed === false;
                 <table class="table table-sm table-striped mb-0">
                     <thead>
                         <tr>
-                            <th scope="col"><?= lang('App.colName') ?></th>
-                            <th scope="col"><?= lang('App.colEmail') ?></th>
                             <th scope="col"><?= lang('Dashboard.parishLabel') ?></th>
-                            <th scope="col"><?= lang('Dashboard.submittedOn') ?></th>
+                            <th scope="col"><?= lang('Dashboard.pendingCountLabel') ?></th>
+                            <th scope="col"><?= lang('Dashboard.oldestWaitingLabel') ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach (($pending_admin_reviews ?? []) as $req): ?>
                             <tr>
-                                <td><?= esc(trim((string) ($req['first_name'] ?? '') . ' ' . (string) ($req['last_name'] ?? ''))) ?></td>
-                                <td><?= esc((string) ($req['email'] ?? '-')) ?></td>
-                                <td><?= esc((string) ($req['requested_parish_name'] ?? '-')) ?></td>
-                                <td><?= esc($formatLocalizedDate((string) ($req['profile_completed_at'] ?? ''), 'MMM d, y', $locale)) ?></td>
+                                <td><?= esc((string) ($req['parish_name'] ?? '-')) ?></td>
+                                <td><span class="badge border border-warning text-warning fw-normal"><?= (int) ($req['pending_count'] ?? 0) ?></span></td>
+                                <td><?= esc($formatLocalizedDate((string) ($req['oldest_submitted_at'] ?? ''), 'MMM d, y', $locale)) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

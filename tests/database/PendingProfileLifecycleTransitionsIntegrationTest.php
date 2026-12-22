@@ -334,6 +334,15 @@ final class PendingProfileLifecycleTransitionsIntegrationTest extends CIUnitTest
             $this->assertNotNull($audit);
             $this->assertStringNotContainsString('Please advise', (string) ($audit['details'] ?? ''));
         }
+
+        // 5. countPendingByParishGrouped returns parish counts + oldest waiting with no PII columns
+        $grouped = model('UserRegistrationRequestModel')->countPendingByParishGrouped($dioceseId);
+        $this->assertCount(1, $grouped);
+        $this->assertSame($parishId, (int) ($grouped[0]['parish_id'] ?? 0));
+        $this->assertSame('Hierarchy Parish', (string) ($grouped[0]['parish_name'] ?? ''));
+        $this->assertSame(3, (int) ($grouped[0]['pending_count'] ?? 0));
+        $this->assertArrayNotHasKey('email', $grouped[0]);
+        $this->assertArrayNotHasKey('first_name', $grouped[0]);
     }
 
     private function seedHierarchy(): array

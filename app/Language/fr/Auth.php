@@ -172,6 +172,11 @@ return [
     'registrationPendingBody'    => "Une nouvelle inscription utilisateur est en attente de validation.\n\nParoisse : {0}\nDemandeur : {1}\nCourriel : {2}\n\nAction requise : autorisez ou rejetez cette inscription dans le module Membres.\nDemande n° {3}\nRéviser : {4}",
     'registrationPendingUnknown' => 'Inconnue',
     'registrationPendingNoName'  => 'Nom non fourni',
+    'registrationOversightSubject' => 'Supervision diocesaine : inscriptions paroissiales en attente',
+    'registrationOversightBody' => "Resume de supervision diocesaine (aucune donnee personnelle) :\n\nParoisse : {0}\nInscriptions en attente : {1}\n\nTableau de bord diocesain : {2}",
+    'registrationOversightNoModeratorsBody' => "Alerte de supervision diocesaine : une paroisse sans moderateur local actif a des inscriptions en attente.\n\nParoisse : {0}\nInscriptions en attente : {1}\n\nVeuillez assigner ou contacter un administrateur paroissial ou un membre du clerge responsable.\nTableau de bord diocesain : {2}",
+    'registrationConsultationSubject' => 'Consultation diocesaine demandee : inscription paroissiale',
+    'registrationConsultationBody' => "Consultation consultative demandee par un moderateur paroissial. L'inscription reste dans la file de la paroisse.\n\nParoisse : {0}\nDemandeur(s) : {1}\nNote du moderateur : {2}\n\nTableau de bord diocesain : {3}",
 
     // Portal access invitation email
     'portalInviteSubject'      => 'Invitation d’accès au portail - ekklesiaONLINE',

@@ -31,13 +31,19 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
             'auth_identities',
             'auth_groups_users',
             'profile',
+            'person',
+            'user_person',
+            'leadership_position',
+            'clergy_ordination',
+            'clergy_canonical_status',
+            'clergy_access_grant',
             'parish_role_audit',
         ] as $table) {
             CanonicalTestSchema::reset($this->db, $table);
         }
     }
 
-    public function testParishAdminRecipientsResolvesDioceseAndProvinceAdmins(): void
+    public function testParishAdminRecipientsIncludeActiveParishModeratorsAndVerifiedClergyOnly(): void
     {
         $this->db->table('province')->insert([
             'id'              => 1,
@@ -130,13 +136,101 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
             'created_at'  => date('Y-m-d H:i:s'),
         ]);
 
+        // 4. Dual parishadmin + provinceadmin (must be excluded)
+        $this->db->table('users')->insert(['username' => 'dual_prov', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dualProvId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $dualProvId, 'type' => 'email_password', 'secret' => 'dual.prov@example.org', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dualProvId, 'group' => AuthGroups::PARISH_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dualProvId, 'group' => AuthGroups::PROVINCE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dualProvId, 'parish_id' => 100, 'first_name' => 'Dual', 'last_name' => 'Prov', 'created_at' => date('Y-m-d H:i:s')]);
+
+        // 5. Inactive parishadmin (must be excluded)
+        $this->db->table('users')->insert(['username' => 'inactive_pa', 'active' => 0, 'created_at' => date('Y-m-d H:i:s')]);
+        $inactivePaId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $inactivePaId, 'type' => 'email_password', 'secret' => 'inactive.pa@example.org', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $inactivePaId, 'group' => AuthGroups::PARISH_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $inactivePaId, 'parish_id' => 100, 'first_name' => 'Inactive', 'last_name' => 'PA', 'created_at' => date('Y-m-d H:i:s')]);
+
+        // 6. Verified active Rector with registration.moderate office grant (must be included)
+        $this->db->table('person')->insert(['first_name' => 'Active', 'last_name' => 'Rector', 'created_at' => date('Y-m-d H:i:s')]);
+        $rectorPersonId = (int) $this->db->insertID();
+        $this->db->table('users')->insert(['username' => 'active_rector', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $rectorUserId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $rectorUserId, 'type' => 'email_password', 'secret' => 'rector@example.org', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('user_person')->insert(['user_id' => $rectorUserId, 'person_id' => $rectorPersonId, 'is_primary' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert([
+            'user_id' => $rectorUserId, 'person_id' => $rectorPersonId, 'portal_access' => 'enabled', 'first_name' => 'Active', 'last_name' => 'Rector', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $rectorPersonId, 'order_code' => 'priest', 'verification_status' => 'verified', 'verified_by_user_id' => 999, 'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $rectorPersonId, 'diocese_id' => 10, 'status_code' => 'resident', 'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $rectorUserId, 'person_id' => $rectorPersonId, 'scope_type' => 'parish', 'parish_id' => 100,
+            'role_code' => 'rector', 'title' => 'Rector', 'role_category' => 'clergy', 'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')), 'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'letter-1',
+        ]);
+        $rectorPosId = (int) $this->db->insertID();
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $rectorUserId, 'source_position_id' => $rectorPosId, 'permission' => 'registration.moderate',
+            'scope_type' => 'parish', 'scope_id' => 100, 'grant_type' => 'office', 'granted_by_user_id' => 999,
+            'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+
+        // 7. Suspended clergy with stale grant (must be excluded)
+        $this->db->table('person')->insert(['first_name' => 'Suspended', 'last_name' => 'Priest', 'created_at' => date('Y-m-d H:i:s')]);
+        $suspPersonId = (int) $this->db->insertID();
+        $this->db->table('users')->insert(['username' => 'susp_priest', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $suspUserId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert([
+            'user_id' => $suspUserId, 'type' => 'email_password', 'secret' => 'suspended.priest@example.org', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('user_person')->insert(['user_id' => $suspUserId, 'person_id' => $suspPersonId, 'is_primary' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert([
+            'user_id' => $suspUserId, 'person_id' => $suspPersonId, 'portal_access' => 'enabled', 'first_name' => 'Suspended', 'last_name' => 'Priest', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_ordination')->insert([
+            'person_id' => $suspPersonId, 'order_code' => 'priest', 'verification_status' => 'verified', 'verified_by_user_id' => 999, 'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->db->table('clergy_canonical_status')->insert([
+            'person_id' => $suspPersonId, 'diocese_id' => 10, 'status_code' => 'suspended', 'effective_from' => date('Y-m-d', strtotime('-1 week')),
+        ]);
+        $this->db->table('leadership_position')->insert([
+            'user_id' => $suspUserId, 'person_id' => $suspPersonId, 'scope_type' => 'parish', 'parish_id' => 100,
+            'role_code' => 'priest_in_charge', 'title' => 'PIC', 'role_category' => 'clergy', 'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')), 'approved_by_user_id' => 999,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'letter-2',
+        ]);
+        $suspPosId = (int) $this->db->insertID();
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id' => $suspUserId, 'source_position_id' => $suspPosId, 'permission' => 'registration.moderate',
+            'scope_type' => 'parish', 'scope_id' => 100, 'grant_type' => 'office', 'granted_by_user_id' => 999,
+            'starts_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+        ]);
+
         $service = new RegistrationNotificationService();
         $profileColumns = ['diocese_id', 'province_id', 'parish_id'];
         $recipients = $service->parishAdminRecipients(100, 'profile', $profileColumns);
 
         $this->assertContains('parish.admin@example.org', $recipients);
-        $this->assertContains('diocese.admin@example.org', $recipients);
-        $this->assertContains('province.admin@example.org', $recipients);
+        $this->assertContains('rector@example.org', $recipients);
+        $this->assertNotContains('diocese.admin@example.org', $recipients);
+        $this->assertNotContains('province.admin@example.org', $recipients);
+        $this->assertNotContains('dual.prov@example.org', $recipients);
+        $this->assertNotContains('inactive.pa@example.org', $recipients);
+        $this->assertNotContains('suspended.priest@example.org', $recipients);
+
+        $oversightRecipients = $service->diocesanOversightRecipients(10, 'profile');
+        $this->assertSame(['diocese.admin@example.org'], $oversightRecipients);
     }
 
     #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
@@ -198,5 +292,105 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
 
         $this->assertSame(['admin2@example.org'], $capturedSenders[1]['to']);
         $this->assertSame('"Scoped Parish" <scoped-parish@example.org>', $capturedSenders[1]['from']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testNotifyDiocesanOversightAndConsultationMinimizePii(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => 'St. Mark Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        $this->db->table('users')->insert(['username' => 'diocese_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dioceseAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $dioceseAdmId, 'type' => 'email_password', 'secret' => 'diocese.oversight@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioceseAdmId, 'group' => AuthGroups::DIOCESE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dioceseAdmId, 'diocese_id' => 10, 'first_name' => 'Diocese', 'last_name' => 'Admin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $captured = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$captured) {
+            return new class($captured) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+                private string $capturedBody = '';
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function setMessage($body)
+                {
+                    $this->capturedBody = (string) $body;
+                    return parent::setMessage($body);
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->recorder[] = [
+                        'to'      => $this->recipients ?? [],
+                        'subject' => (string) ($this->headers['Subject'] ?? ''),
+                        'body'    => $this->capturedBody,
+                    ];
+                    return true;
+                }
+            };
+        });
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+
+        // 1. Parish with zero local moderators triggers count-only oversight alert with no applicant PII
+        $service->notifyParishAdminsOfPendingReview(
+            100,
+            55,
+            88,
+            'HiddenFirst',
+            'HiddenLast',
+            'hidden.applicant@example.org',
+            'profile',
+            ['parish_id', 'diocese_id', 'province_id'],
+            88
+        );
+
+        $this->assertCount(1, $captured);
+        $this->assertSame(['diocese.oversight@example.org'], $captured[0]['to']);
+        $this->assertStringContainsString('St. Mark Parish', $captured[0]['body']);
+        $this->assertStringContainsString('1', $captured[0]['body']);
+        $this->assertStringNotContainsString('HiddenFirst', $captured[0]['body']);
+        $this->assertStringNotContainsString('HiddenLast', $captured[0]['body']);
+        $this->assertStringNotContainsString('hidden.applicant@example.org', $captured[0]['body']);
+
+        // 2. Explicit advisory consultation sends parish name, requester name, and moderator note
+        $sent = $service->notifyDiocesanConsultation(
+            100,
+            ['Jane Applicant'],
+            'Please advise on canonical transfer history.',
+            $dioceseAdmId,
+            88
+        );
+
+        $this->assertSame(1, $sent);
+        $this->assertCount(2, $captured);
+        $this->assertStringContainsString('St. Mark Parish', $captured[1]['body']);
+        $this->assertStringContainsString('Jane Applicant', $captured[1]['body']);
+        $this->assertStringContainsString('Please advise on canonical transfer history.', $captured[1]['body']);
+    }
+
+    public function testDioceseDashboardViewRendersCountsOnlyWithoutApplicantPii(): void
+    {
+        $viewSource = file_get_contents(ROOTPATH . 'Diocese/Views/Dashboard/diocese.php');
+        $this->assertNotFalse($viewSource);
+        $start = strpos($viewSource, 'id="diocesePendingRegistrations"');
+        $this->assertNotFalse($start);
+        $section = substr($viewSource, (int) $start, 1200);
+
+        $this->assertStringContainsString('parish_name', $section);
+        $this->assertStringContainsString('pending_count', $section);
+        $this->assertStringContainsString('oldest_submitted_at', $section);
+        $this->assertStringNotContainsString('first_name', $section);
+        $this->assertStringNotContainsString('last_name', $section);
+        $this->assertStringNotContainsString("['email']", $section);
     }
 }
