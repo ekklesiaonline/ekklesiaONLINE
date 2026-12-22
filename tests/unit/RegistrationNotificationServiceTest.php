@@ -515,6 +515,7 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
                     parent::__construct(new \Config\Email());
                     $this->recorder = &$recorder;
                     $this->protocol = 'smtp';
+                    $this->newline = "\r\n";
                     $this->wordWrap = true;
                     $this->wrapChars = 76;
                     $this->mailType = 'html';
@@ -548,6 +549,8 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
 
         $this->assertCount(1, $capturedFinalBodies);
         $this->assertStringContainsString('Content-Type: text/plain;', $capturedFinalBodies[0]);
+        $this->assertStringContainsString("\r\n", $capturedFinalBodies[0]);
+        $this->assertDoesNotMatchRegularExpression('/(?<!\r)\n/', $capturedFinalBodies[0], 'SMTP plain-text MIME body must not contain bare LF.');
         $this->assertStringContainsString($longEmail, $capturedFinalBodies[0]);
     }
 
@@ -575,6 +578,7 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
                     parent::__construct(new \Config\Email());
                     $this->recorder = &$recorder;
                     $this->protocol = 'smtp';
+                    $this->newline = "\r\n";
                     $this->wordWrap = true;
                     $this->wrapChars = 76;
                     $this->mailType = 'html';
@@ -601,6 +605,8 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
         foreach ([$chineseNote, $accentedNote] as $idx => $expectedNote) {
             $rawMime = $capturedFinalBodies[$idx];
             $this->assertTrue(mb_check_encoding($rawMime, 'UTF-8'), 'MIME body must remain valid UTF-8 after wrapping.');
+            $this->assertStringContainsString("\r\n", $rawMime);
+            $this->assertDoesNotMatchRegularExpression('/(?<!\r)\n/', $rawMime, 'SMTP plain-text MIME body must not contain bare LF.');
             foreach (preg_split('/\r\n|\n|\r/', $rawMime) ?: [] as $line) {
                 $this->assertLessThanOrEqual(998, strlen($line), 'Every line must stay within RFC 5322 998-byte limit.');
             }

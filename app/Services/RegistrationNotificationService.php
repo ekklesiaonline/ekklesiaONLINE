@@ -19,6 +19,8 @@ use Config\AuthGroups;
  */
 class RegistrationNotificationService
 {
+    private const PLAIN_TEXT_MAX_LINE_BYTES = 900;
+
     private BaseConnection $db;
     private ParishRoleAuditModel $roleAudit;
     private HierarchyService $hierarchy;
@@ -465,16 +467,19 @@ class RegistrationNotificationService
     private function configurePlainTextEmail(\CodeIgniter\Email\Email $email): void
     {
         $email->setMailType('text');
-        // Disable CI4's byte-based Email::wordWrap() so multi-byte UTF-8 text is
-        // never split mid-codepoint; wrapUtf8PlainText() handles wrapping safely.
-        $email->setWordWrap(false);
+        // Keep CI4's wordWrap enabled at the same 900-byte ceiling as wrapUtf8PlainText():
+        // pre-wrapped lines never exceed 900 bytes (so CI4 never byte-slices UTF-8 or
+        // splits long addresses), while Email::wordWrap() restores configured CRLF
+        // newlines after setMessage() strips carriage returns.
+        $email->setWordWrap(true);
+        $email->wrapChars = self::PLAIN_TEXT_MAX_LINE_BYTES;
     }
 
     /**
      * Wrap plain-text lines to at most $maxBytes on UTF-8 character boundaries
      * while keeping lines <= $maxBytes (including long email addresses) intact.
      */
-    private function wrapUtf8PlainText(string $text, int $maxBytes = 900): string
+    private function wrapUtf8PlainText(string $text, int $maxBytes = self::PLAIN_TEXT_MAX_LINE_BYTES): string
     {
         $normalized = str_replace(["\r\n", "\r"], "\n", $text);
         $wrappedLines = [];
