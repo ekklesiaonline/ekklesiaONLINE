@@ -20,6 +20,7 @@ use Config\AuthGroups;
 class RegistrationNotificationService
 {
     private const PLAIN_TEXT_MAX_LINE_BYTES = 900;
+    private const SMTP_MAX_LINE_BYTES = 998;
 
     private BaseConnection $db;
     private ParishRoleAuditModel $roleAudit;
@@ -496,6 +497,10 @@ class RegistrationNotificationService
                     if ($current !== '') {
                         $wrappedLines[] = $current;
                         $current = '';
+                    }
+                    if (strlen($token) <= self::SMTP_MAX_LINE_BYTES && preg_match('/:\/\/|www\./', $token) === 1) {
+                        $wrappedLines[] = $token;
+                        continue;
                     }
                     $remaining = $token;
                     while (strlen($remaining) > $maxBytes) {

@@ -614,4 +614,60 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
             $this->assertStringContainsString($expectedNote, $rejoined);
         }
     }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testConsultationEmailPreservesLongUrlUpToSmtpLimitThroughMimeAssembly(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => 'St. Mark Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        $this->db->table('users')->insert(['username' => 'diocese_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dioceseAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $dioceseAdmId, 'type' => 'email_password', 'secret' => 'diocese.url@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioceseAdmId, 'group' => AuthGroups::DIOCESE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dioceseAdmId, 'diocese_id' => 10, 'first_name' => 'Diocese', 'last_name' => 'Admin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $capturedFinalBodies = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$capturedFinalBodies) {
+            return new class($capturedFinalBodies) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->protocol = 'smtp';
+                    $this->newline = "\r\n";
+                    $this->wordWrap = true;
+                    $this->wrapChars = 76;
+                    $this->mailType = 'html';
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->buildMessage();
+                    $this->recorder[] = $this->finalBody;
+                    return true;
+                }
+            };
+        });
+
+        $longUrl = 'https://docs.example.org/share/' . str_repeat('a', 889);
+        $this->assertSame(920, strlen($longUrl));
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+        $this->assertSame(1, $service->notifyDiocesanConsultation(100, ['Jane Applicant'], 'Please review ' . $longUrl, $dioceseAdmId, 88));
+
+        $this->assertCount(1, $capturedFinalBodies);
+        $rawMime = $capturedFinalBodies[0];
+        $this->assertTrue(mb_check_encoding($rawMime, 'UTF-8'));
+        $this->assertDoesNotMatchRegularExpression('/(?<!\r)\n/', $rawMime, 'SMTP plain-text MIME body must not contain bare LF.');
+        $this->assertStringContainsString($longUrl, $rawMime);
+        foreach (preg_split('/\r\n|\n|\r/', $rawMime) ?: [] as $line) {
+            $this->assertLessThanOrEqual(998, strlen($line), 'Every line must stay within RFC 5322 998-byte limit.');
+        }
+    }
 }
