@@ -52,6 +52,11 @@ final class ClergyAuthorizationService
             'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
             'order' => 'priest',
         ],
+        'registration.moderate' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
     ];
 
     /** @var callable(int,string):bool|null */
@@ -147,6 +152,50 @@ final class ClergyAuthorizationService
         }
 
         return null;
+    }
+
+    /**
+     * Return distinct parish IDs where $userId holds a live, four-axis-verified
+     * grant for a parish-targeted permission (e.g. 'registration.moderate').
+     *
+     * @return list<int>
+     */
+    public function authorizedParishIdsForPermission(int $userId, string $permission): array
+    {
+        $policy = self::POLICY[$permission] ?? null;
+        if ($policy === null || $policy['target'] !== 'parish' || $userId <= 0
+            || ! $this->db->tableExists('clergy_access_grant')
+            || ! $this->coarsePermission($userId, $permission)
+            || ! $this->activeAccount($userId)) {
+            return [];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $rows = $this->db->table('clergy_access_grant')
+            ->select('scope_id')
+            ->where('user_id', $userId)
+            ->where('permission', $permission)
+            ->where('scope_type', 'parish')
+            ->where('scope_id >', 0)
+            ->where('revoked_at', null)
+            ->where('starts_at <=', $now)
+            ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $authorized = [];
+        foreach ($rows as $row) {
+            $candidateParishId = (int) ($row['scope_id'] ?? 0);
+            if ($candidateParishId <= 0 || isset($authorized[$candidateParishId])) {
+                continue;
+            }
+            if ($this->allows($userId, $permission, 'parish', $candidateParishId)) {
+                $authorized[$candidateParishId] = $candidateParishId;
+            }
+        }
+
+        return array_values($authorized);
     }
 
     /** Return the effective office or delegation grant used for this decision. */
@@ -316,7 +365,7 @@ final class ClergyAuthorizationService
             if (($parish['congregation_type'] ?? '') !== 'cathedral') {
                 return false;
             }
-            if (in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage'], true)
+            if (in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)
                 && (int) ($office['pastoral_in_charge'] ?? 0) !== 1) {
                 return false;
             }

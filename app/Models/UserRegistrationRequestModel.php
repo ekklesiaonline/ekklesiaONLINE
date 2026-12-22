@@ -186,6 +186,33 @@ class UserRegistrationRequestModel extends Model
             ->countAllResults();
     }
 
+    /**
+     * Aggregate pending registration counts by parish for diocesan oversight
+     * without exposing applicant PII.
+     *
+     * @return list<array{parish_id: int|string|null, parish_name: string|null, pending_count: int|string, oldest_submitted_at: string|null}>
+     */
+    public function countPendingByParishGrouped(int $dioceseId): array
+    {
+        $requestedParishColumn = $this->requestedParishColumn();
+        $parishCol = 'urr.' . $requestedParishColumn;
+
+        return $this->db->table($this->table . ' urr')
+            ->select(
+                $parishCol . ' AS parish_id, c.name AS parish_name, COUNT(urr.id) AS pending_count, MIN(COALESCE(urr.profile_completed_at, urr.created_at)) AS oldest_submitted_at',
+                false
+            )
+            ->join('parish c', 'c.id = ' . $parishCol, 'left')
+            ->where('urr.diocese_id', $dioceseId)
+            ->where('urr.status', 'pending_review')
+            ->where($this->excludeTopTierAdminSql(), null, false)
+            ->groupBy([$parishCol, 'c.name'])
+            ->orderBy('oldest_submitted_at', 'ASC')
+            ->orderBy('c.name', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
     public function getIncompleteByParish(int $parishId, int $limit = 50): array
     {
         $requestedParishColumn = $this->requestedParishColumn();

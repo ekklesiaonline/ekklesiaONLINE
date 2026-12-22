@@ -123,16 +123,61 @@ class People extends BaseController
         $totalPages = max(1, (int) ceil($totalItems / $perPage));
         $pagerLinks = service('pager')->makeLinks($page, $perPage, $totalItems);
 
-        $canModerateRegistrations = auth()->user()->inGroup('parishadmin') && auth()->user()->can('member.edit');
+        $moderatableParishIds = $this->resolveModeratableParishIds();
+        $canModerateRegistrations = $moderatableParishIds !== [];
+        $requestedModerationParishId = (int) ($this->request->getGet('moderation_parish_id') ?? 0);
+
+        if (in_array($requestedModerationParishId, $moderatableParishIds, true)) {
+            $moderationParishId = $requestedModerationParishId;
+        } elseif (in_array($parishId, $moderatableParishIds, true)) {
+            $moderationParishId = $parishId;
+        } elseif ($moderatableParishIds !== []) {
+            $moderationParishId = $moderatableParishIds[0];
+        } else {
+            $moderationParishId = 0;
+        }
+
         $pendingRegistrations = [];
         $incompleteRegistrations = [];
-        if ($canModerateRegistrations) {
-            $pendingRegistrations = model('UserRegistrationRequestModel')->getPendingByParish($parishId, 50);
-            $incompleteRegistrations = model('UserRegistrationRequestModel')->getIncompleteByParish($parishId, 50);
+        $moderationParishes = [];
+        $totalModerationQueue = 0;
+        if ($canModerateRegistrations && $moderationParishId > 0) {
+            $regModel = model('UserRegistrationRequestModel');
+            $pendingRegistrations = $regModel->getPendingByParish($moderationParishId, 50);
+            $incompleteRegistrations = $regModel->getIncompleteByParish($moderationParishId, 50);
+
+            $parishModel = model('ParishModel');
+            $queryBase = $this->request->getGet();
+            if (!is_array($queryBase)) {
+                $queryBase = [];
+            }
+            foreach ($moderatableParishIds as $modPid) {
+                $parishRow = $parishModel->find($modPid);
+                $pCount = $regModel->countPendingByParish($modPid);
+                $iCount = $regModel->countIncompleteByParish($modPid);
+                $qTotal = $pCount + $iCount;
+                $totalModerationQueue += $qTotal;
+
+                $params = $queryBase;
+                $params['moderation_parish_id'] = $modPid;
+                $moderationParishes[] = [
+                    'id'               => $modPid,
+                    'name'             => (string) ($parishRow['name'] ?? ('#' . $modPid)),
+                    'pending_count'    => $pCount,
+                    'incomplete_count' => $iCount,
+                    'total_count'      => $qTotal,
+                    'url'              => base_url('people') . '?' . http_build_query($params) . '#pendingRegistrationsCard',
+                ];
+            }
         }
         $pendingRegistrationsCount = count($pendingRegistrations);
         $incompleteRegistrationsCount = count($incompleteRegistrations);
-        $showProfilePendingIndicator = auth()->user()->can('member.edit')
+        $canDeleteRegistrations = $canModerateRegistrations
+            && $moderationParishId > 0
+            && $this->resolveRegistrationModerationPath($moderationParishId) === 'admin'
+            && (bool) (auth()->user()?->can('member.delete'));
+        $showProfilePendingIndicator = $canModerateRegistrations
+            || auth()->user()->can('member.edit')
             || auth()->user()->inGroup('parishadmin')
             || $this->isProvinceAdmin()
             || $this->isDioceseAdmin()
@@ -152,6 +197,10 @@ class People extends BaseController
                 'total_pages' => $totalPages,
                 'pager_links' => $pagerLinks,
                 'can_moderate_registrations' => $canModerateRegistrations,
+                'can_delete_registrations' => $canDeleteRegistrations,
+                'moderation_parish_id' => $moderationParishId,
+                'moderation_parishes' => $moderationParishes,
+                'total_moderation_queue' => $totalModerationQueue,
                 'pending_registrations_count' => $pendingRegistrationsCount,
                 'pending_registrations' => $pendingRegistrations,
                 'incomplete_registrations_count' => $incompleteRegistrationsCount,

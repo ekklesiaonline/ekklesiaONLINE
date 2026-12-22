@@ -58,11 +58,13 @@ final class ClergyReviewTest extends CIUnitTestCase
         $review = new ClergyReviewService($this->db, $auth);
         self::assertTrue($review->approveOffice($officeId, $reviewer, 'appointment-letter-1'));
         self::assertFalse($review->approveOffice($officeId, $reviewer, 'appointment-letter-1'));
-        self::assertSame(3, $this->db->table('clergy_access_grant')->where('source_position_id', $officeId)->countAllResults());
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['rector']), $this->db->table('clergy_access_grant')->where('source_position_id', $officeId)->countAllResults());
+        self::assertTrue($auth->allows($priestUser, 'registration.moderate', 'parish', $parish));
         self::assertTrue($auth->allows($priestUser, 'governance.report.finalize_clergy', 'parish', $parish));
         self::assertFalse($auth->allows($priestUser, 'governance.report.finalize_clergy', 'parish', $other));
         self::assertFalse($auth->allows($priestUser, 'governance.diocese.approve', 'diocese', $diocese));
         self::assertTrue($review->revokeOffice($officeId, $reviewer));
+        self::assertFalse($auth->allows($priestUser, 'registration.moderate', 'parish', $parish));
         self::assertFalse($auth->allows($priestUser, 'governance.report.finalize_clergy', 'parish', $parish));
         self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $priestUser)
             ->where('permission', 'governance.report.finalize_clergy')->countAllResults());
@@ -372,7 +374,7 @@ final class ClergyReviewTest extends CIUnitTestCase
         $rectorOfficeId = $this->office($rectorUser, $rectorPerson, 'parish', $parish, 'rector', null);
         self::assertFalse($review->approveOffice($rectorOfficeId, $canonUser, 'canon-staged-1'));
         self::assertTrue($review->approveOffice($rectorOfficeId, $ordinary, 'canon-staged-1'));
-        self::assertSame(3, $this->db->table('clergy_access_grant')
+        self::assertSame(count(ClergyReviewService::OFFICE_PERMISSIONS['rector']), $this->db->table('clergy_access_grant')
             ->where('source_position_id', $rectorOfficeId)->countAllResults());
 
         // Approval confers nothing back on the canon: still zero grants and no keys.

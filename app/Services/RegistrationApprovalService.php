@@ -19,6 +19,8 @@ class RegistrationApprovalService
 {
     use AdminHierarchyGuard;
 
+    public const MAX_MODERATION_NOTE_LENGTH = 1000;
+
     private const TOP_TIER_GROUPS = [
         AuthGroups::SYSTEM_ADMIN,
         AuthGroups::PROVINCE_ADMIN,
@@ -61,8 +63,13 @@ class RegistrationApprovalService
      *
      * @return string|null Error string, or null on success.
      */
-    public function approve(int $actorUserId, int $requestId, ?string $role = null, ?array $actorScope = null): ?string
-    {
+    public function approve(
+        int $actorUserId,
+        int $requestId,
+        ?string $role = null,
+        ?array $actorScope = null,
+        bool $restrictToMemberRole = false
+    ): ?string {
         $request = $this->getRequest($requestId);
         if ($request === null || $request['status'] !== 'pending_review') {
             return lang('Diocesan.registrationRequestMissingOrReviewed');
@@ -81,7 +88,7 @@ class RegistrationApprovalService
             return $this->hierarchyGuardMessage($code);
         }
 
-        return $this->performApprove($actorUserId, $request, $role, $scope);
+        return $this->performApprove($actorUserId, $request, $role, $scope, $restrictToMemberRole);
     }
 
     /**
@@ -123,9 +130,17 @@ class RegistrationApprovalService
      *
      * @return string|null Error string, or null on success.
      */
-    public function ban(int $actorUserId, int $requestId, ?array $actorScope = null): ?string
+    public function ban(int $actorUserId, int $requestId, ?array $actorScope = null, string $reason = ''): ?string
     {
-        return $this->markReviewed($actorUserId, $requestId, 'banned', true, $actorScope);
+        $reason = trim($reason);
+        if ($reason === '') {
+            return lang('Diocesan.banReasonRequired');
+        }
+        if (mb_strlen($reason, 'UTF-8') > self::MAX_MODERATION_NOTE_LENGTH) {
+            return lang('Diocesan.moderationNoteTooLong', [self::MAX_MODERATION_NOTE_LENGTH]);
+        }
+
+        return $this->markReviewed($actorUserId, $requestId, 'banned', true, $actorScope, $reason);
     }
 
     /**
@@ -197,8 +212,13 @@ class RegistrationApprovalService
             ->countAllResults() > 0;
     }
 
-    private function performApprove(int $actorUserId, array $request, ?string $role, array $scope): ?string
-    {
+    private function performApprove(
+        int $actorUserId,
+        array $request,
+        ?string $role,
+        array $scope,
+        bool $restrictToMemberRole = false
+    ): ?string {
         $users = auth()->getProvider();
 
         $allowedRoles = self::ALLOWED_ROLES;
@@ -206,6 +226,9 @@ class RegistrationApprovalService
             $role = (string) ($request['requested_role'] ?? 'member');
         }
         if (!in_array($role, $allowedRoles, true)) {
+            return lang('Diocesan.invalidRoleSelected');
+        }
+        if ($restrictToMemberRole && $role !== 'member') {
             return lang('Diocesan.invalidRoleSelected');
         }
 
@@ -306,8 +329,14 @@ class RegistrationApprovalService
         return $this->db->transStatus() ? null : lang('Diocesan.registrationApproveFailed');
     }
 
-    private function markReviewed(int $actorUserId, int $requestId, string $status, bool $deactivateUser, ?array $actorScope): ?string
-    {
+    private function markReviewed(
+        int $actorUserId,
+        int $requestId,
+        string $status,
+        bool $deactivateUser,
+        ?array $actorScope,
+        ?string $reviewNotes = null
+    ): ?string {
         $request = $this->getRequest($requestId);
         if ($request === null || !in_array($request['status'], ['pending_profile', 'pending_review'], true)) {
             return lang('Diocesan.registrationRequestMissingOrReviewed');
@@ -325,17 +354,22 @@ class RegistrationApprovalService
 
         $this->db->transStart();
 
+        $updatePayload = [
+            'status' => $status,
+            'reviewed_by' => $actorUserId,
+            'reviewed_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ];
+        if ($reviewNotes !== null) {
+            $updatePayload['review_notes'] = mb_substr($reviewNotes, 0, 1000);
+        }
+
         // Atomically claim the request so a concurrent moderation action
         // (approve/dismiss/ban) cannot interleave into an inconsistent state.
         model('UserRegistrationRequestModel')->builder()
             ->where('id', (int) $request['id'])
             ->whereIn('status', ['pending_profile', 'pending_review'])
-            ->update([
-                'status' => $status,
-                'reviewed_by' => $actorUserId,
-                'reviewed_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            ->update($updatePayload);
 
         if ($this->db->affectedRows() === 0) {
             $this->db->transRollback();
@@ -459,12 +493,21 @@ class RegistrationApprovalService
     }
 
     /**
-     * Escalate a request back to a diocesan/province-level review queue.
+     * Request diocesan consultation for a pending registration request.
+     *
+     * The request remains in `pending_review` inside the parish queue;
+     * freeform consultation notes are stored on `review_notes` and kept out
+     * of `parish_role_audit_log.details`.
      *
      * @return string|null Error string, or null on success.
      */
     public function escalate(int $actorUserId, int $requestId, ?array $actorScope = null, ?string $notes = null): ?string
     {
+        $trimmedNotes = $notes !== null ? trim($notes) : '';
+        if ($trimmedNotes !== '' && mb_strlen($trimmedNotes, 'UTF-8') > self::MAX_MODERATION_NOTE_LENGTH) {
+            return lang('Diocesan.moderationNoteTooLong', [self::MAX_MODERATION_NOTE_LENGTH]);
+        }
+
         $request = $this->getRequest($requestId);
         if ($request === null || $request['status'] !== 'pending_review') {
             return lang('Diocesan.registrationRequestMissingOrReviewed');
@@ -502,11 +545,11 @@ class RegistrationApprovalService
             $parishId,
             $actorUserId,
             (int) $request['user_id'],
-            'registration_escalated',
+            'registration_consultation_requested',
             $request['requested_role'] ?? null,
             // Freeform moderator notes stay on the request row, out of the
             // audit log (audit details must not carry freeform text).
-            'Escalated to a higher-level admin for review.'
+            'Requested diocesan consultation for pending registration.'
         );
 
         model('UserRegistrationRequestModel')->builder()
@@ -516,7 +559,7 @@ class RegistrationApprovalService
                 'reviewed_by' => $actorUserId,
                 'reviewed_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s'),
-                'review_notes' => $notes !== null ? mb_substr($notes, 0, 1000) : lang('Diocesan.escalatedToHigherAdmin'),
+                'review_notes' => $trimmedNotes !== '' ? mb_substr($trimmedNotes, 0, 1000) : lang('Diocesan.escalatedToHigherAdmin'),
             ]);
 
         if ($this->db->affectedRows() === 0) {

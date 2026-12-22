@@ -308,6 +308,56 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
         );
     }
 
+    public function testRegistrationModerateOfficeAndMatrixPolicy(): void
+    {
+        [$diocese, , $parishA, $parishB] = $this->places();
+        $this->db->table('parish')->where('id', $parishB)->update(['congregation_type' => 'cathedral']);
+        $auth = $this->service();
+
+        // Rector and Vicar: allowed on their own parish, denied on another parish.
+        foreach (['rector', 'vicar'] as $roleCode) {
+            [$user, $person] = $this->personUser();
+            $this->order($person, 'priest');
+            $this->standing($person, $diocese);
+            $pos = $this->position($user, $person, 'parish', $parishA, $roleCode);
+            $this->grant($user, $pos, 'registration.moderate', 'parish', $parishA);
+
+            self::assertTrue($auth->allows($user, 'registration.moderate', 'parish', $parishA));
+            self::assertFalse($auth->allows($user, 'registration.moderate', 'parish', $parishB));
+        }
+
+        // Cathedral dean: requires pastoral_in_charge = 1.
+        [$deanUser, $deanPerson] = $this->personUser();
+        $this->order($deanPerson, 'priest');
+        $this->standing($deanPerson, $diocese);
+        $deanPos = $this->position($deanUser, $deanPerson, 'parish', $parishB, 'cathedral_dean');
+        $this->grant($deanUser, $deanPos, 'registration.moderate', 'parish', $parishB);
+        self::assertFalse($auth->allows($deanUser, 'registration.moderate', 'parish', $parishB));
+
+        $this->db->table('leadership_position')->where('id', $deanPos)->update(['pastoral_in_charge' => 1]);
+        self::assertTrue($auth->allows($deanUser, 'registration.moderate', 'parish', $parishB));
+
+        // Regional dean: denied parish registration.moderate even with a deanery grant.
+        [$regUser, $regPerson] = $this->personUser();
+        $this->order($regPerson, 'priest');
+        $this->standing($regPerson, $diocese);
+        $deaneryId = $this->row('deanery', [
+            'diocese_id' => $diocese, 'code' => 'REG-MOD', 'name' => 'Reg Mod Deanery',
+        ]);
+        $this->row('deanery_parish_membership', [
+            'deanery_id' => $deaneryId, 'parish_id' => $parishA,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+        ]);
+        $regPos = $this->position($regUser, $regPerson, 'deanery', $deaneryId, 'regional_dean');
+        $this->grant($regUser, $regPos, 'registration.moderate', 'deanery', $deaneryId);
+        self::assertFalse($auth->allows($regUser, 'registration.moderate', 'parish', $parishA));
+
+        // Shield matrix: parishadmin carries registration.moderate; clergy group does not.
+        $matrix = config('AuthGroups')->matrix;
+        self::assertContains('registration.moderate', $matrix['parishadmin']);
+        self::assertNotContains('registration.moderate', $matrix['clergy']);
+    }
+
     private function service(): ClergyAuthorizationService
     {
         // Coarse Shield permission is mocked true to prove the independent scope gate.

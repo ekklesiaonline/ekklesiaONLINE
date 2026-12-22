@@ -192,23 +192,30 @@ Recommended flow:
 3. Build schedules.
 4. Register and check in event attendees.
 
-## 6. Diocesan Registration Moderation Workflow
+## 6. Parish Registration Moderation & Diocesan Oversight Workflow
 
-For diocesan admins:
+### Parish Moderators (Dual Path)
 
-1. Open Diocesan Dashboard.
-2. Review New User Registrations Pending Review.
-3. Select role.
-4. Select parish assignment when needed.
-5. Choose action:
-   - Approve
-   - Dismiss
-   - Ban
-   - Delete
+Parish portal registration requests are moderated locally by either:
 
-Best practice:
+- **Parish Administrators (`parishadmin`)** holding `registration.moderate` (excluding dual `provinceadmin` accounts), or
+- **Verified Clergy-in-Charge** (`rector`, `priest_in_charge`, `interim_rector`, `vicar`, or `cathedral_dean` with `pastoral_in_charge = 1`) holding a live, parish-scoped `registration.moderate` office grant.
 
-- Approve only after verifying profile data and intended parish scope.
+### Reviewing Pending Requests
+
+1. Open **People** (`/people#pendingRegistrationsCard`) from the sidebar badge, Parish Dashboard, or Clergy Dashboard alert.
+2. Review the applicant's submitted profile details.
+3. Choose an action:
+   - **Approve:** Activates portal login (pinned to `requested_role`; strictly `member` on the clergy office path) and creates a `parish_affiliation` with `membership_status = 'visitor'`. Approval **does not confer canonical membership**; promoting `visitor → member` happens separately once sacramental/register facts are verified.
+   - **Dismiss:** Rejects and deactivates an un-onboarded registration.
+   - **Request Diocesan Consultation:** Sends an advisory email (with optional moderator notes) to diocesan admins while keeping the request in `pending_review` inside the parish queue.
+   - **Ban:** Deactivates the account; requires a documented reason (stored in `review_notes`, kept out of public audit details).
+   - **Delete (`parishadmin` + `member.delete` only):** Permanently deletes an un-onboarded registration (not exposed on the clergy office path).
+
+### Diocesan Oversight & Provincial Exclusion
+
+- **Diocesan Admins:** Do not moderate parish queues. The Diocesan Dashboard displays parish-level pending counts and oldest-waiting dates only (zero applicant PII). Diocesan admins receive count-only alerts if a parish has zero local moderators, plus explicit advisory consultations.
+- **Province Admins:** Never moderate registrations and receive no notifications or applicant PII (even in dual-role accounts).
 
 ## 7. Province Oversight Workflow
 

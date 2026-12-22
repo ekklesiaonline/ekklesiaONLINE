@@ -172,6 +172,11 @@ return [
     'registrationPendingBody'    => "Un nuevo registro de usuario está pendiente de revisión.\n\nParroquia: {0}\nSolicitante: {1}\nCorreo: {2}\n\nAcción requerida: autoriza o descarta este registro en el módulo de Miembros.\nSolicitud N.º {3}\nRevisar: {4}",
     'registrationPendingUnknown' => 'Desconocida',
     'registrationPendingNoName'  => 'Nombre no proporcionado',
+    'registrationOversightSubject' => 'Supervisión diocesana: registros parroquiales pendientes',
+    'registrationOversightBody' => "Resumen de supervisión diocesana (sin datos personales de solicitantes):\n\nParroquia: {0}\nRegistros pendientes: {1}\n\nVer panel diocesano: {2}",
+    'registrationOversightNoModeratorsBody' => "Alerta de supervisión diocesana: una parroquia sin moderadores locales activos tiene registros pendientes.\n\nParroquia: {0}\nRegistros pendientes: {1}\n\nPor favor asigne o contacte a un administrador parroquial o clero a cargo.\nPanel diocesano: {2}",
+    'registrationConsultationSubject' => 'Consulta diocesana solicitada: registro parroquial',
+    'registrationConsultationBody' => "Consulta de asesoría solicitada por un moderador parroquial. La solicitud permanece en la cola de la parroquia.\n\nParroquia: {0}\nSolicitante(s): {1}\nNota del moderador: {2}\n\nPanel diocesano: {3}",
 
     // Portal access invitation email
     'portalInviteSubject'      => 'Invitación de acceso al portal - ekklesiaONLINE',

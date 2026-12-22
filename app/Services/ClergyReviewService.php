@@ -24,11 +24,11 @@ final class ClergyReviewService
         'diocesan_bishop' => [
             'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify', 'clergy.transfer.sign', 'clergy.transfer.process',
         ],
-        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
+        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
         'regional_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'deanery_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'coadjutor_bishop' => [],
@@ -306,7 +306,7 @@ final class ClergyReviewService
 
             $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
                 ->where('revoked_at', null)->update(['revoked_at' => $now]);
-            $this->removeManagedPermissions($positionId);
+            $this->removeManagedPermissions($positionId, (int) $position['user_id']);
             $this->lastRevokedDelegationIds = $this->revokeDelegationsIssuedBy(
                 (int) $position['user_id'],
                 (int) $position['diocese_id'],
@@ -475,7 +475,7 @@ final class ClergyReviewService
                 }
                 $this->db->table('clergy_access_grant')->where('source_position_id', $positionId)
                     ->where('revoked_at', null)->update(['revoked_at' => $now]);
-                $this->removeManagedPermissions($positionId);
+                $this->removeManagedPermissions($positionId, (int) $position['user_id']);
             }
             $this->lastRevokedDelegationIds = $this->revokeDelegationsIssuedBy(
                 (int) $ordinary['user_id'], $dioceseId, $now
@@ -1115,15 +1115,24 @@ final class ClergyReviewService
             ]);
             $start = max($now, ! empty($position['started_at']) ? $position['started_at'] . ' 00:00:00' : $now);
             $end = ! empty($position['ended_at']) ? $position['ended_at'] . ' 23:59:59' : null;
+            $isNonInChargeCathedralDean = (string) $position['role_code'] === 'cathedral_dean'
+                && (int) ($position['pastoral_in_charge'] ?? 0) !== 1;
             foreach (self::OFFICE_PERMISSIONS[(string) $position['role_code']] as $permission) {
-                $this->db->table('clergy_access_grant')->insert([
-                    'user_id' => (int) $position['user_id'], 'permission' => $permission,
-                    'scope_type' => $scope, 'scope_id' => $scopeId,
-                    'source_position_id' => $positionId, 'grant_type' => 'office',
-                    'granted_by_user_id' => $reviewerId,
-                    'starts_at' => $start, 'ends_at' => $end, 'created_at' => $now,
-                ]);
-                $this->provisionShieldPermission((int) $position['user_id'], $permission, $positionId, $now);
+                if ($isNonInChargeCathedralDean
+                    && in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)) {
+                    continue;
+                }
+                $this->provisionOfficePermission(
+                    (int) $position['user_id'],
+                    $positionId,
+                    $permission,
+                    $scope,
+                    $scopeId,
+                    $reviewerId,
+                    $start,
+                    $end,
+                    $now
+                );
             }
             if ($this->db->transStatus() === false) {
                 $this->db->transRollback();
@@ -1366,7 +1375,7 @@ final class ClergyReviewService
         if (! $this->positions->revoke($positionId)) {
             return false;
         }
-        $this->removeManagedPermissions($positionId);
+        $this->removeManagedPermissions($positionId, (int) $position['user_id']);
         if (($position['role_code'] ?? '') === 'diocesan_bishop' && $scope === 'diocese') {
             $this->lastRevokedDelegationIds = $this->revokeDelegationsIssuedBy(
                 (int) $position['user_id'],
@@ -1431,7 +1440,7 @@ final class ClergyReviewService
                 ->update(['revoked_at' => $now]);
         }
 
-        $this->removeManagedPermissions($positionId);
+        $this->removeManagedPermissions($positionId, (int) $position['user_id']);
 
         return true;
     }
@@ -1660,7 +1669,7 @@ final class ClergyReviewService
         }
         $this->db->table('clergy_access_grant')->where('id', $grantId)
             ->update(['revoked_at' => date('Y-m-d H:i:s')]);
-        $this->removeManagedPermissionSource('delegation', $grantId);
+        $this->removeManagedPermissionSource('delegation', $grantId, (int) $grant['user_id']);
         return true;
     }
 
@@ -1879,36 +1888,338 @@ final class ClergyReviewService
         return (int) ($row['diocese_id'] ?? 0);
     }
 
-    private function provisionShieldPermission(int $userId, string $permission, int $sourceId, string $now,
-        string $sourceType = 'office'): void
-    {
-        $existing = $this->db->table('auth_permissions_users')->select('id')
-            ->where('user_id', $userId)->where('permission', $permission)->get()->getRowArray();
-        if ($existing === null) {
-            $this->db->table('auth_permissions_users')->insert([
-                'user_id' => $userId, 'permission' => $permission, 'created_at' => $now,
-            ]);
-            $permissionId = (int) $this->db->insertID();
-        } else {
-            $permissionId = (int) $existing['id'];
+    /**
+     * Provision one office clergy_access_grant row and its managed Shield permission.
+     * Caller is responsible for transaction boundaries and eligibility/idempotency checks.
+     */
+    public function provisionOfficePermission(
+        int $userId,
+        int $positionId,
+        string $permission,
+        string $scope,
+        int $scopeId,
+        int $grantedByUserId,
+        string $startsAt,
+        ?string $endsAt,
+        string $now
+    ): int {
+        $inserted = $this->db->table('clergy_access_grant')->insert([
+            'user_id'            => $userId,
+            'permission'         => $permission,
+            'scope_type'         => $scope,
+            'scope_id'           => $scopeId,
+            'source_position_id' => $positionId,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $grantedByUserId,
+            'starts_at'          => $startsAt,
+            'ends_at'            => $endsAt,
+            'created_at'         => $now,
+        ]);
+        if ($inserted === false) {
+            throw new \RuntimeException('Failed to insert clergy_access_grant row.');
         }
-        // Do not claim a pre-existing direct grant without managed provenance.
-        $managed = $this->db->table('permission_role_sync_managed')
-            ->where('user_id', $userId)->where('permission', $permission)
-            ->where('permission_user_id', $permissionId)->countAllResults() > 0;
-        if ($existing === null || $managed) {
-            $this->db->table('permission_role_sync_managed')->insert([
-                'user_id' => $userId, 'permission' => $permission,
-                'permission_user_id' => $permissionId,
-                'source_type' => $sourceType, 'source_key' => (string) $sourceId,
-                'created_at' => $now,
+        $grantId = (int) $this->db->insertID();
+        $this->provisionShieldPermission($userId, $permission, $positionId, $now);
+
+        return $grantId;
+    }
+
+    /**
+     * Dry-run or backfill provenance-tracked `registration.moderate` grants for
+     * eligible approved parish clergy offices (rector, priest_in_charge,
+     * interim_rector, vicar, cathedral_dean with pastoral_in_charge = 1).
+     * Never revives an explicitly revoked grant.
+     *
+     * @return array{inspected:int, eligible:int, would_provision:int, provisioned:int, skipped_existing:int, skipped_revoked:int, skipped_ineligible:int}
+     */
+    public function backfillRegistrationModerate(
+        bool $apply = false,
+        ?int $actorUserId = null,
+        string $source = 'backfill'
+    ): array {
+        if ($actorUserId !== null && (
+            $actorUserId <= 0
+            || ! $this->db->tableExists('users')
+            || $this->db->table('users')->where('id', $actorUserId)->countAllResults() === 0
+        )) {
+            throw new \InvalidArgumentException('Invalid backfill actor user ID.');
+        }
+
+        $summary = [
+            'inspected'          => 0,
+            'eligible'           => 0,
+            'would_provision'    => 0,
+            'provisioned'        => 0,
+            'skipped_existing'   => 0,
+            'skipped_revoked'    => 0,
+            'skipped_ineligible' => 0,
+        ];
+
+        if (! $this->db->tableExists('leadership_position') || ! $this->db->tableExists('clergy_access_grant')) {
+            return $summary;
+        }
+
+        $today = date('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+        $positions = $this->db->table('leadership_position')
+            ->where('scope_type', 'parish')
+            ->where('parish_id IS NOT NULL', null, false)
+            ->where('parish_id >', 0)
+            ->where('active', 1)
+            ->where('approved_at IS NOT NULL', null, false)
+            ->where('approved_by_user_id IS NOT NULL', null, false)
+            ->where('approved_by_user_id >', 0)
+            ->where('revoked_at', null)
+            ->whereIn('role_code', ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'])
+            ->groupStart()->where('ended_at', null)->orWhere('ended_at >=', $today)->groupEnd()
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $offlineAuth = new ClergyAuthorizationService($this->db, static fn (): bool => true);
+        /** @var list<array{user_id:int, position_id:int, parish_id:int, role_code:string, granted_by:int, starts_at:string, ends_at:?string}> $toProvision */
+        $toProvision = [];
+
+        foreach ($positions as $position) {
+            $summary['inspected']++;
+            $positionId = (int) ($position['id'] ?? 0);
+            $userId = (int) ($position['user_id'] ?? 0);
+            $parishId = (int) ($position['parish_id'] ?? 0);
+
+            if ($positionId <= 0 || $userId <= 0 || $parishId <= 0
+                || ! $offlineAuth->officeEligible($userId, $positionId, 'registration.moderate')) {
+                $summary['skipped_ineligible']++;
+                continue;
+            }
+
+            $summary['eligible']++;
+
+            // Inspect all historical rows (including revoked) so an explicit
+            // diocesan/parish revocation is never silently re-granted.
+            $existingGrants = $this->db->table('clergy_access_grant')
+                ->select('id, revoked_at')
+                ->where('source_position_id', $positionId)
+                ->where('permission', 'registration.moderate')
+                ->where('grant_type', 'office')
+                ->get()
+                ->getResultArray();
+
+            if ($existingGrants !== []) {
+                $hasActive = false;
+                foreach ($existingGrants as $grantRow) {
+                    if ($grantRow['revoked_at'] === null) {
+                        $hasActive = true;
+                        break;
+                    }
+                }
+                if ($hasActive) {
+                    $summary['skipped_existing']++;
+                } else {
+                    $summary['skipped_revoked']++;
+                }
+                continue;
+            }
+
+            $startsAt = ! empty($position['started_at'])
+                ? substr((string) $position['started_at'], 0, 10) . ' 00:00:00'
+                : (string) $position['approved_at'];
+            $endsAt = ! empty($position['ended_at'])
+                ? substr((string) $position['ended_at'], 0, 10) . ' 23:59:59'
+                : null;
+            $grantedBy = (int) $position['approved_by_user_id'];
+
+            $toProvision[] = [
+                'user_id'     => $userId,
+                'position_id' => $positionId,
+                'parish_id'   => $parishId,
+                'role_code'   => (string) ($position['role_code'] ?? ''),
+                'granted_by'  => $grantedBy,
+                'starts_at'   => $startsAt,
+                'ends_at'     => $endsAt,
+            ];
+        }
+
+        if (! $apply) {
+            $summary['would_provision'] = count($toProvision);
+            return $summary;
+        }
+
+        if ($toProvision === []) {
+            return $summary;
+        }
+
+        usort(
+            $toProvision,
+            static fn (array $a, array $b): int => ($a['user_id'] <=> $b['user_id']) ?: ($a['position_id'] <=> $b['position_id'])
+        );
+
+        if ($this->db->transBegin() === false) {
+            throw new \RuntimeException('Failed to begin registration.moderate backfill transaction.');
+        }
+
+        /** @var list<array{grant_id:int, user_id:int, position_id:int, parish_id:int, role_code:string, granted_by:int, starts_at:string, ends_at:?string}> $provisionedItems */
+        $provisionedItems = [];
+
+        try {
+            foreach ($toProvision as $item) {
+                $grantId = $this->provisionOfficePermission(
+                    $item['user_id'],
+                    $item['position_id'],
+                    'registration.moderate',
+                    'parish',
+                    $item['parish_id'],
+                    $item['granted_by'],
+                    $item['starts_at'],
+                    $item['ends_at'],
+                    $now
+                );
+                if ($this->db->transStatus() === false) {
+                    throw new \RuntimeException('Failed while provisioning registration.moderate grant.');
+                }
+                $provisionedItems[] = ['grant_id' => $grantId] + $item;
+            }
+
+            if ($this->db->transCommit() === false) {
+                throw new \RuntimeException('Failed to commit registration.moderate backfill transaction.');
+            }
+
+            $summary['provisioned'] = count($toProvision);
+        } catch (\Throwable $e) {
+            try {
+                $this->db->transRollback();
+                $this->db->resetTransStatus();
+            } catch (\Throwable) {
+            }
+            throw $e;
+        }
+
+        // Emit audit events strictly after commit so rolled-back batches produce zero audit records.
+        foreach ($provisionedItems as $item) {
+            $this->recordAuditEvent('clergy.access_grant.backfill', [
+                'user_id'     => $actorUserId,
+                'parish_id'   => $item['parish_id'],
+                'entity_type' => 'clergy_access_grant',
+                'entity_id'   => $item['grant_id'],
+                'new_values'  => [
+                    'grant_id'             => $item['grant_id'],
+                    'target_user_id'       => $item['user_id'],
+                    'source_position_id'   => $item['position_id'],
+                    'role_code'            => $item['role_code'],
+                    'permission'           => 'registration.moderate',
+                    'scope_type'           => 'parish',
+                    'scope_id'             => $item['parish_id'],
+                    'grant_type'           => 'office',
+                    'office_approved_by_id' => $item['granted_by'],
+                    'starts_at'            => $item['starts_at'],
+                    'ends_at'              => $item['ends_at'],
+                    'provisioning_source'  => $source,
+                ],
+                'meta' => [
+                    'operation' => 'clergy:provision-registration-moderate',
+                    'source'    => $source,
+                ],
             ]);
+        }
+
+        $this->recordAuditEvent('clergy.registration_moderate.backfill', [
+            'user_id'     => $actorUserId,
+            'entity_type' => 'clergy_access_grant',
+            'new_values'  => [
+                'permission'          => 'registration.moderate',
+                'provisioning_source' => $source,
+                'inspected'           => $summary['inspected'],
+                'eligible'            => $summary['eligible'],
+                'provisioned'         => $summary['provisioned'],
+                'skipped_existing'    => $summary['skipped_existing'],
+                'skipped_revoked'     => $summary['skipped_revoked'],
+                'skipped_ineligible'  => $summary['skipped_ineligible'],
+            ],
+            'meta' => [
+                'operation' => 'clergy:provision-registration-moderate',
+                'source'    => $source,
+            ],
+        ]);
+
+        return $summary;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function recordAuditEvent(string $action, array $payload): void
+    {
+        try {
+            if (function_exists('service')) {
+                $audit = service('audit');
+                if ($audit instanceof AuditService) {
+                    $audit->log($action, $payload);
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ClergyReviewService::recordAuditEvent failed: ' . $e->getMessage());
         }
     }
 
-    private function removeManagedPermissions(int $positionId): void
+    private function provisionShieldPermission(int $userId, string $permission, int $sourceId, string $now,
+        string $sourceType = 'office'): void
     {
-        $this->removeManagedPermissionSource('office', $positionId);
+        $startedTransaction = $this->db->transDepth === 0;
+        if ($startedTransaction && $this->db->transBegin() === false) {
+            throw new \RuntimeException('Failed to begin Shield permission provisioning transaction.');
+        }
+
+        try {
+            // Serialize Shield permission creation/removal per user under REPEATABLE READ.
+            $this->lockUserForShieldSync($userId);
+
+            $existing = $this->findShieldPermissionRow($userId, $permission);
+            if ($existing === null) {
+                $insertedPerm = $this->db->table('auth_permissions_users')->insert([
+                    'user_id' => $userId, 'permission' => $permission, 'created_at' => $now,
+                ]);
+                if ($insertedPerm === false) {
+                    throw new \RuntimeException('Failed to insert auth_permissions_users row.');
+                }
+                $permissionId = (int) $this->db->insertID();
+            } else {
+                $permissionId = (int) $existing['id'];
+            }
+
+            // Do not claim a pre-existing direct grant without managed provenance.
+            $managed = $this->countManagedSourcesForPermission($userId, $permission, $permissionId) > 0;
+            if (($existing === null || $managed)
+                && $this->countManagedSourceMatch($userId, $permission, $permissionId, $sourceType, (string) $sourceId) === 0) {
+                $insertedManaged = $this->db->table('permission_role_sync_managed')->insert([
+                    'user_id' => $userId, 'permission' => $permission,
+                    'permission_user_id' => $permissionId,
+                    'source_type' => $sourceType, 'source_key' => (string) $sourceId,
+                    'created_at' => $now,
+                ]);
+                if ($insertedManaged === false) {
+                    throw new \RuntimeException('Failed to insert permission_role_sync_managed row.');
+                }
+            }
+
+            if ($startedTransaction) {
+                if ($this->db->transStatus() === false || $this->db->transCommit() === false) {
+                    throw new \RuntimeException('Failed to commit Shield permission provisioning transaction.');
+                }
+            }
+        } catch (\Throwable $e) {
+            if ($startedTransaction) {
+                try {
+                    $this->db->transRollback();
+                    $this->db->resetTransStatus();
+                } catch (\Throwable) {
+                }
+            }
+            throw $e;
+        }
+    }
+
+    private function removeManagedPermissions(int $positionId, ?int $userId = null): void
+    {
+        $this->removeManagedPermissionSource('office', $positionId, $userId);
     }
 
     /**
@@ -1981,26 +2292,255 @@ final class ClergyReviewService
             $grantId = (int) $delegation['id'];
             $this->db->table('clergy_access_grant')->where('id', $grantId)
                 ->where('revoked_at', null)->update(['revoked_at' => $now]);
-            $this->removeManagedPermissionSource('delegation', $grantId);
+            $this->removeManagedPermissionSource('delegation', $grantId, (int) $delegation['user_id']);
             $revokedIds[] = $grantId;
         }
 
         return $revokedIds;
     }
 
-    private function removeManagedPermissionSource(string $sourceType, int $sourceId): void
+    private function removeManagedPermissionSource(string $sourceType, int $sourceId, ?int $userId = null): void
     {
-        $sources = $this->db->table('permission_role_sync_managed')
-            ->where('source_type', $sourceType)->where('source_key', (string) $sourceId)->get()->getResultArray();
-        foreach ($sources as $source) {
-            $this->db->table('permission_role_sync_managed')->where('id', $source['id'])->delete();
-            if ($this->db->table('permission_role_sync_managed')
-                ->where('permission_user_id', $source['permission_user_id'])->countAllResults() === 0) {
-                $this->db->table('auth_permissions_users')
-                    ->where('id', $source['permission_user_id'])
-                    ->where('user_id', $source['user_id'])
-                    ->where('permission', $source['permission'])->delete();
+        $startedTransaction = $this->db->transDepth === 0;
+        if ($startedTransaction && $this->db->transBegin() === false) {
+            throw new \RuntimeException('Failed to begin Shield permission removal transaction.');
+        }
+
+        try {
+            if ($userId !== null && $userId > 0) {
+                $this->lockUserForShieldSync($userId);
+            } else {
+                $lockUserIds = $this->discoverSourceUserIds($sourceType, $sourceId);
+                sort($lockUserIds, SORT_NUMERIC);
+                foreach ($lockUserIds as $lockUserId) {
+                    $this->lockUserForShieldSync($lockUserId);
+                }
+            }
+
+            $sources = $this->findManagedSourcesBySource($sourceType, (string) $sourceId, $userId);
+            foreach ($sources as $source) {
+                $sourceUserId = (int) ($source['user_id'] ?? 0);
+                if ($userId === null && $sourceUserId > 0) {
+                    $this->lockUserForShieldSync($sourceUserId);
+                }
+                $this->db->table('permission_role_sync_managed')->where('id', $source['id'])->delete();
+                if ($this->countManagedSourcesByPermissionUserId(
+                    (int) $source['permission_user_id'],
+                    $sourceUserId,
+                    (string) $source['permission']
+                ) === 0) {
+                    $this->db->table('auth_permissions_users')
+                        ->where('id', $source['permission_user_id'])
+                        ->where('user_id', $source['user_id'])
+                        ->where('permission', $source['permission'])->delete();
+                }
+            }
+
+            if ($startedTransaction) {
+                if ($this->db->transStatus() === false || $this->db->transCommit() === false) {
+                    throw new \RuntimeException('Failed to commit Shield permission removal transaction.');
+                }
+            }
+        } catch (\Throwable $e) {
+            if ($startedTransaction) {
+                try {
+                    $this->db->transRollback();
+                    $this->db->resetTransStatus();
+                } catch (\Throwable) {
+                }
+            }
+            throw $e;
+        }
+    }
+
+    private function lockUserForShieldSync(int $userId): void
+    {
+        if ($userId <= 0 || $this->db->DBDriver !== 'MySQLi') {
+            return;
+        }
+
+        $usersTable = $this->db->protectIdentifiers($this->db->prefixTable('users'));
+        $result = $this->db->query('SELECT id FROM ' . $usersTable . ' WHERE id = ? FOR UPDATE', [$userId]);
+        if ($result === false) {
+            $err = $this->db->error();
+            throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to lock user for Shield sync.');
+        }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findShieldPermissionRow(int $userId, string $permission): ?array
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('auth_permissions_users'));
+            $result = $this->db->query(
+                'SELECT id FROM ' . $table . ' WHERE user_id = ? AND permission = ? ORDER BY id ASC FOR UPDATE',
+                [$userId, $permission]
+            );
+            if ($result === false) {
+                $err = $this->db->error();
+                throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to read Shield permission row.');
+            }
+            return $result->getRowArray();
+        }
+
+        return $this->db->table('auth_permissions_users')
+            ->select('id')
+            ->where('user_id', $userId)
+            ->where('permission', $permission)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getRowArray();
+    }
+
+    private function countManagedSourcesForPermission(int $userId, string $permission, int $permissionId): int
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('permission_role_sync_managed'));
+            $result = $this->db->query(
+                'SELECT COUNT(*) AS cnt FROM ' . $table . ' WHERE user_id = ? AND permission = ? AND permission_user_id = ? FOR UPDATE',
+                [$userId, $permission, $permissionId]
+            );
+            if ($result === false) {
+                $err = $this->db->error();
+                throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to count managed Shield sources.');
+            }
+            $row = $result->getRowArray();
+            return (int) ($row['cnt'] ?? 0);
+        }
+
+        return $this->db->table('permission_role_sync_managed')
+            ->where('user_id', $userId)
+            ->where('permission', $permission)
+            ->where('permission_user_id', $permissionId)
+            ->countAllResults();
+    }
+
+    private function countManagedSourceMatch(
+        int $userId,
+        string $permission,
+        int $permissionId,
+        string $sourceType,
+        string $sourceKey
+    ): int {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('permission_role_sync_managed'));
+            $result = $this->db->query(
+                'SELECT COUNT(*) AS cnt FROM ' . $table . ' WHERE user_id = ? AND permission = ? AND permission_user_id = ? AND source_type = ? AND source_key = ? FOR UPDATE',
+                [$userId, $permission, $permissionId, $sourceType, $sourceKey]
+            );
+            if ($result === false) {
+                $err = $this->db->error();
+                throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to check managed Shield source.');
+            }
+            $row = $result->getRowArray();
+            return (int) ($row['cnt'] ?? 0);
+        }
+
+        return $this->db->table('permission_role_sync_managed')
+            ->where('user_id', $userId)
+            ->where('permission', $permission)
+            ->where('permission_user_id', $permissionId)
+            ->where('source_type', $sourceType)
+            ->where('source_key', $sourceKey)
+            ->countAllResults();
+    }
+
+    private function countManagedSourcesByPermissionUserId(int $permissionUserId, int $userId = 0, string $permission = ''): int
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('permission_role_sync_managed'));
+            if ($userId > 0 && $permission !== '') {
+                $result = $this->db->query(
+                    'SELECT COUNT(*) AS cnt FROM ' . $table . ' WHERE user_id = ? AND permission = ? AND permission_user_id = ? FOR UPDATE',
+                    [$userId, $permission, $permissionUserId]
+                );
+            } else {
+                $result = $this->db->query(
+                    'SELECT COUNT(*) AS cnt FROM ' . $table . ' WHERE permission_user_id = ? FOR UPDATE',
+                    [$permissionUserId]
+                );
+            }
+            if ($result === false) {
+                $err = $this->db->error();
+                throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to count remaining managed sources.');
+            }
+            $row = $result->getRowArray();
+            return (int) ($row['cnt'] ?? 0);
+        }
+
+        return $this->db->table('permission_role_sync_managed')
+            ->where('permission_user_id', $permissionUserId)
+            ->countAllResults();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function findManagedSourcesBySource(string $sourceType, string $sourceKey, ?int $userId = null): array
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('permission_role_sync_managed'));
+            if ($userId !== null && $userId > 0) {
+                $result = $this->db->query(
+                    'SELECT id, user_id, permission, permission_user_id FROM ' . $table . ' WHERE user_id = ? AND source_type = ? AND source_key = ? ORDER BY id ASC FOR UPDATE',
+                    [$userId, $sourceType, $sourceKey]
+                );
+            } else {
+                $result = $this->db->query(
+                    'SELECT id, user_id, permission, permission_user_id FROM ' . $table . ' WHERE source_type = ? AND source_key = ? ORDER BY id ASC FOR UPDATE',
+                    [$sourceType, $sourceKey]
+                );
+            }
+            if ($result === false) {
+                $err = $this->db->error();
+                throw new \RuntimeException((string) ($err['message'] ?? '') ?: 'Failed to read managed sources.');
+            }
+            return $result->getResultArray();
+        }
+
+        return $this->db->table('permission_role_sync_managed')
+            ->select('id, user_id, permission, permission_user_id')
+            ->where('source_type', $sourceType)
+            ->where('source_key', $sourceKey)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function discoverSourceUserIds(string $sourceType, int $sourceId): array
+    {
+        $ids = [];
+        $rows = $this->db->table('permission_role_sync_managed')
+            ->select('user_id')
+            ->where('source_type', $sourceType)
+            ->where('source_key', (string) $sourceId)
+            ->get()
+            ->getResultArray();
+        foreach ($rows as $row) {
+            $uid = (int) ($row['user_id'] ?? 0);
+            if ($uid > 0) {
+                $ids[$uid] = $uid;
             }
         }
+        if ($sourceType === 'office' && $this->db->tableExists('leadership_position')) {
+            $pos = $this->db->table('leadership_position')->select('user_id')->where('id', $sourceId)->get()->getRowArray();
+            $uid = (int) ($pos['user_id'] ?? 0);
+            if ($uid > 0) {
+                $ids[$uid] = $uid;
+            }
+        } elseif ($sourceType === 'delegation' && $this->db->tableExists('clergy_access_grant')) {
+            $grant = $this->db->table('clergy_access_grant')->select('user_id')->where('id', $sourceId)->get()->getRowArray();
+            $uid = (int) ($grant['user_id'] ?? 0);
+            if ($uid > 0) {
+                $ids[$uid] = $uid;
+            }
+        }
+
+        return array_values($ids);
     }
 }

@@ -34,7 +34,7 @@ class Dashboard extends BaseController
             return view('Parish\Views\Dashboard\no_parish');
         }
 
-        $canModerateRegistrations = $user->inGroup('parishadmin') && $user->can('member.edit');
+        $canModerateRegistrations = $this->canModerateParishRegistrations((int) $parishId);
 
         $service = new ParishDashboardDataService();
         $data    = $service->assemble((int) $parishId, (int) $user->id, $canModerateRegistrations);

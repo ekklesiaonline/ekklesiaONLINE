@@ -138,7 +138,7 @@ class Dashboard extends BaseController
         $registrationRequestModel = model('UserRegistrationRequestModel');
         $pendingAdminReviewsCount = $registrationRequestModel->countPendingByDiocese($scopeDioceseId);
         $pendingAdminReviews      = $pendingAdminReviewsCount > 0
-            ? $registrationRequestModel->getPendingByDiocese($scopeDioceseId, 50)
+            ? $registrationRequestModel->countPendingByParishGrouped($scopeDioceseId)
             : [];
         $clergyAttention = $this->dashboardData->getClergyAttentionSummary($scopeDioceseId);
         $ordinaryInstalled = (new \App\Services\ClergyAuthorizationService())->hasInstalledOrdinary($scopeDioceseId);

@@ -211,6 +211,37 @@ final class RegistrationConsistencyTest extends CIUnitTestCase
         $this->assertStringNotContainsString("user_registration_request')", $source, 'Do not hardcode the singular table name; the model resolves the real table.');
     }
 
+    public function testPendingRegistrationsModalContractAndLocales(): void
+    {
+        $pendingView = file_get_contents(ROOTPATH . 'Clergy/Views/People/_index_pending.php');
+        $pendingScript = file_get_contents(ROOTPATH . 'Clergy/Views/People/_scripts_pending.php');
+        $peopleController = file_get_contents(ROOTPATH . 'Clergy/Controllers/People.php');
+        $this->assertNotFalse($pendingView);
+        $this->assertNotFalse($pendingScript);
+        $this->assertNotFalse($peopleController);
+
+        $this->assertStringContainsString('!empty($can_delete_registrations)', $pendingView);
+        $this->assertStringContainsString("resolveRegistrationModerationPath(\$moderationParishId) === 'admin'", $peopleController);
+        $this->assertStringContainsString("can('member.delete')", $peopleController);
+        $this->assertStringContainsString("lang('Dashboard.consultLabel')", $pendingView);
+        $this->assertStringContainsString("lang('Dashboard.confirmBulkConsult')", $pendingView);
+        $this->assertStringContainsString('name="ban_reason" form="bulkActionForm"', $pendingView);
+        $this->assertStringContainsString('name="escalate_notes" form="bulkActionForm"', $pendingView);
+
+        $this->assertStringContainsString('banReasonInput.required = true', $pendingScript);
+        $this->assertStringContainsString('banReasonInput.disabled = false', $pendingScript);
+        $this->assertStringContainsString('consultNotesInput.disabled = false', $pendingScript);
+        $this->assertStringContainsString("lang('Diocesan.banReasonRequired')", $pendingScript);
+
+        foreach (['en', 'es', 'fr'] as $locale) {
+            $dashboardLang = require APPPATH . "Language/{$locale}/Dashboard.php";
+            foreach (['consultLabel', 'confirmBulkConsult', 'banReasonLabel', 'consultNotesLabel'] as $key) {
+                $this->assertArrayHasKey($key, $dashboardLang, "Locale {$locale}/Dashboard.php must define {$key}.");
+                $this->assertNotSame('', trim((string) $dashboardLang[$key]));
+            }
+        }
+    }
+
     private function getMethodSource(ReflectionMethod $method): string
     {
         $file = $method->getFileName();

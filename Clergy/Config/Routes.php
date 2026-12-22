@@ -44,12 +44,12 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('attach-parish', '\\Clergy\\Controllers\\MembersAffiliation::attachParish', ['filter' => 'permission:member.edit']);
         $routes->post('detach-parish', '\\Clergy\\Controllers\\MembersAffiliation::detachParish', ['filter' => 'permission:member.edit']);
         $routes->post('set-home-parish', '\\Clergy\\Controllers\\MembersAffiliation::setHomeParish', ['filter' => 'permission:member.edit']);
-        $routes->post('registrations/approve/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::approve/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('registrations/bulk-action', '\\Diocese\\Controllers\\RegistrationRequests::bulkAction', ['filter' => 'permission:member.edit']);
-        $routes->post('registrations/dismiss/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::dismiss/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('registrations/ban/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::ban/$1', ['filter' => 'permission:member.edit']);
+        $routes->post('registrations/approve/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::approve/$1', ['filter' => 'permission:registration.moderate']);
+        $routes->post('registrations/bulk-action', '\\Diocese\\Controllers\\RegistrationRequests::bulkAction', ['filter' => 'permission:registration.moderate']);
+        $routes->post('registrations/dismiss/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::dismiss/$1', ['filter' => 'permission:registration.moderate']);
+        $routes->post('registrations/ban/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::ban/$1', ['filter' => 'permission:registration.moderate']);
         $routes->post('registrations/delete/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::delete/$1', ['filter' => 'permission:member.delete']);
-        $routes->post('registrations/escalate/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::escalate/$1', ['filter' => 'permission:member.edit']);
+        $routes->post('registrations/escalate/(:num)', '\\Diocese\\Controllers\\RegistrationRequests::escalate/$1', ['filter' => 'permission:registration.moderate']);
         $routes->get('search', '\\Clergy\\Controllers\\Members::search');
     });
 

@@ -9,6 +9,19 @@
     </div>
 <?php endif; ?>
 
+<?php if (!empty($can_moderate_registrations) && (int) ($pending_registrations_count ?? 0) > 0): ?>
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>
+            <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+            <strong><?= lang('Members.pendingRegistrationsTitle') ?></strong>
+            <span class="ms-1">(<?= (int) $pending_registrations_count ?>)</span>
+        </span>
+        <a href="<?= base_url('people#pendingRegistrationsCard') ?>" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-person-check me-1" aria-hidden="true"></i> <?= lang('Members.pendingRegistrationsTitle') ?>
+        </a>
+    </div>
+<?php endif; ?>
+
 <?php if (!empty($awaitingAppointment)): ?>
     <div class="card mb-3">
         <div class="card-body text-center py-4">
