@@ -42,6 +42,12 @@ final class ClergyGrantReconciliationService
             }
             $this->db->transBegin();
             try {
+                $sourceUserId = (int) ($source['user_id'] ?? 0);
+                if ($sourceUserId > 0 && $this->db->DBDriver === 'MySQLi') {
+                    $usersTable = $this->db->protectIdentifiers($this->db->prefixTable('users'));
+                    $this->db->query('SELECT id FROM ' . $usersTable . ' WHERE id = ? FOR UPDATE', [$sourceUserId]);
+                }
+
                 $grantQuery = $this->db->table('clergy_access_grant')
                     ->where('user_id', $source['user_id'])->where('permission', $source['permission'])
                     ->where('revoked_at', null);
@@ -56,8 +62,7 @@ final class ClergyGrantReconciliationService
                 $this->db->table('permission_role_sync_managed')->where('id', $source['id'])
                     ->where('source_type', $source['source_type'])->delete();
                 $results['removed_sources']++;
-                if ($this->db->table('permission_role_sync_managed')
-                    ->where('permission_user_id', $source['permission_user_id'])->countAllResults() === 0) {
+                if ($this->remainingManagedSourcesCount((int) $source['permission_user_id']) === 0) {
                     $this->db->table('auth_permissions_users')
                         ->where('id', $source['permission_user_id'])
                         ->where('user_id', $source['user_id'])
@@ -70,7 +75,11 @@ final class ClergyGrantReconciliationService
                 }
                 $this->db->transCommit();
             } catch (\Throwable $e) {
-                $this->db->transRollback();
+                try {
+                    $this->db->transRollback();
+                    $this->db->resetTransStatus();
+                } catch (\Throwable) {
+                }
                 throw $e;
             }
         }
@@ -116,5 +125,21 @@ final class ClergyGrantReconciliationService
         $effective = $this->authorization->matchingGrant((int) $source['user_id'],
             (string) $source['permission'], $targetType, (int) $grant['scope_id']);
         return $effective !== null && (int) $effective['id'] === $id;
+    }
+
+    private function remainingManagedSourcesCount(int $permissionUserId): int
+    {
+        if ($this->db->DBDriver === 'MySQLi') {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('permission_role_sync_managed'));
+            $row = $this->db->query(
+                'SELECT COUNT(*) AS cnt FROM ' . $table . ' WHERE permission_user_id = ? FOR UPDATE',
+                [$permissionUserId]
+            )->getRowArray();
+            return (int) ($row['cnt'] ?? 0);
+        }
+
+        return $this->db->table('permission_role_sync_managed')
+            ->where('permission_user_id', $permissionUserId)
+            ->countAllResults();
     }
 }
