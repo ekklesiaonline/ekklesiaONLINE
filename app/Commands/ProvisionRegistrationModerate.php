@@ -27,12 +27,14 @@ class ProvisionRegistrationModerate extends BaseCommand
             $result = (new ClergyReviewService())->backfillRegistrationModerate($apply);
         } catch (\Throwable $e) {
             CLI::error('Backfill failed; review the database log. No partial grants were committed.');
-            return;
+            return EXIT_ERROR;
         }
 
         CLI::write(($apply ? 'APPLIED' : 'DRY-RUN') . ': ' . json_encode($result, JSON_THROW_ON_ERROR));
         if (! $apply) {
             CLI::write('Run with --apply only after inspecting the dry-run and a database backup.');
         }
+
+        return EXIT_SUCCESS;
     }
 }

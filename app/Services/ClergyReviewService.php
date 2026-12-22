@@ -1903,7 +1903,7 @@ final class ClergyReviewService
         ?string $endsAt,
         string $now
     ): void {
-        $this->db->table('clergy_access_grant')->insert([
+        $inserted = $this->db->table('clergy_access_grant')->insert([
             'user_id'            => $userId,
             'permission'         => $permission,
             'scope_type'         => $scope,
@@ -1915,6 +1915,9 @@ final class ClergyReviewService
             'ends_at'            => $endsAt,
             'created_at'         => $now,
         ]);
+        if ($inserted === false) {
+            throw new \RuntimeException('Failed to insert clergy_access_grant row.');
+        }
         $this->provisionShieldPermission($userId, $permission, $positionId, $now);
     }
 
@@ -1960,6 +1963,8 @@ final class ClergyReviewService
             ->getResultArray();
 
         $offlineAuth = new ClergyAuthorizationService($this->db, static fn (): bool => true);
+        /** @var list<array{user_id:int, position_id:int, parish_id:int, granted_by:int, starts_at:string, ends_at:?string}> $toProvision */
+        $toProvision = [];
 
         foreach ($positions as $position) {
             $summary['inspected']++;
@@ -2001,11 +2006,6 @@ final class ClergyReviewService
                 continue;
             }
 
-            if (! $apply) {
-                $summary['would_provision']++;
-                continue;
-            }
-
             $startsAt = ! empty($position['started_at'])
                 ? substr((string) $position['started_at'], 0, 10) . ' 00:00:00'
                 : (string) $position['approved_at'];
@@ -2014,29 +2014,59 @@ final class ClergyReviewService
                 : null;
             $grantedBy = (int) $position['approved_by_user_id'];
 
-            $this->db->transBegin();
-            try {
+            $toProvision[] = [
+                'user_id'     => $userId,
+                'position_id' => $positionId,
+                'parish_id'   => $parishId,
+                'granted_by'  => $grantedBy,
+                'starts_at'   => $startsAt,
+                'ends_at'     => $endsAt,
+            ];
+        }
+
+        if (! $apply) {
+            $summary['would_provision'] = count($toProvision);
+            return $summary;
+        }
+
+        if ($toProvision === []) {
+            return $summary;
+        }
+
+        if ($this->db->transBegin() === false) {
+            throw new \RuntimeException('Failed to begin registration.moderate backfill transaction.');
+        }
+
+        try {
+            foreach ($toProvision as $item) {
                 $this->provisionOfficePermission(
-                    $userId,
-                    $positionId,
+                    $item['user_id'],
+                    $item['position_id'],
                     'registration.moderate',
                     'parish',
-                    $parishId,
-                    $grantedBy,
-                    $startsAt,
-                    $endsAt,
+                    $item['parish_id'],
+                    $item['granted_by'],
+                    $item['starts_at'],
+                    $item['ends_at'],
                     $now
                 );
                 if ($this->db->transStatus() === false) {
-                    $this->db->transRollback();
-                    continue;
+                    throw new \RuntimeException('Failed while provisioning registration.moderate grant.');
                 }
-                $this->db->transCommit();
-                $summary['provisioned']++;
-            } catch (\Throwable $e) {
-                $this->db->transRollback();
-                throw $e;
             }
+
+            if ($this->db->transCommit() === false) {
+                throw new \RuntimeException('Failed to commit registration.moderate backfill transaction.');
+            }
+
+            $summary['provisioned'] = count($toProvision);
+        } catch (\Throwable $e) {
+            try {
+                $this->db->transRollback();
+                $this->db->resetTransStatus();
+            } catch (\Throwable) {
+            }
+            throw $e;
         }
 
         return $summary;

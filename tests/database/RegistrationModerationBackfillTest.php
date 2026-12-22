@@ -304,6 +304,83 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertSame('pending_review', (string) ($stillPendingCath['status'] ?? ''));
     }
 
+    public function testBackfillFailureOnSecondOfficeRollsBackEntireBatchAndCommandReturnsExitError(): void
+    {
+        [$dioceseId, $parishId, , $missionId, $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rector1User] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+        [$vicar2User]  = $this->createApprovedParishCleric($dioceseId, $missionId, 'vicar', 1, 'resident', true, '2026-02-01', null, $reviewerId);
+
+        $grantTable = $this->db->protectIdentifiers('clergy_access_grant', true, false);
+        $this->db->query(
+            "CREATE TRIGGER trg_fail_second_backfill_grant
+             BEFORE INSERT ON {$grantTable}
+             FOR EACH ROW
+             WHEN NEW.user_id = {$vicar2User} AND NEW.permission = 'registration.moderate'
+             BEGIN
+                 SELECT RAISE(ABORT, 'simulated failure on second office');
+             END;"
+        );
+
+        try {
+            $review = new ClergyReviewService($this->db);
+            $threw = false;
+            try {
+                $review->backfillRegistrationModerate(true);
+            } catch (\Throwable $e) {
+                $threw = true;
+            }
+            self::assertTrue($threw, 'Batch apply must throw when any office grant fails.');
+
+            // Zero partial grants or Shield permissions for BOTH the first and second office
+            foreach ([$rector1User, $vicar2User] as $uid) {
+                self::assertSame(0, $this->db->table('clergy_access_grant')
+                    ->where('user_id', $uid)
+                    ->where('permission', 'registration.moderate')
+                    ->countAllResults());
+                self::assertSame(0, $this->db->table('auth_permissions_users')
+                    ->where('user_id', $uid)
+                    ->where('permission', 'registration.moderate')
+                    ->countAllResults());
+                self::assertSame(0, $this->db->table('permission_role_sync_managed')
+                    ->where('user_id', $uid)
+                    ->where('permission', 'registration.moderate')
+                    ->countAllResults());
+            }
+
+            // CLI command returns EXIT_ERROR on failure and EXIT_SUCCESS once trigger is removed
+            \CodeIgniter\CLI\CLI::init();
+            $refl = new \ReflectionProperty(\CodeIgniter\CLI\CLI::class, 'options');
+            $prevOptions = $refl->getValue();
+            $refl->setValue(null, ['apply' => '']);
+
+            $command = new \App\Commands\ProvisionRegistrationModerate(service('logger'), service('commands'));
+            ob_start();
+            try {
+                $exitFail = $command->run([]);
+            } finally {
+                ob_end_clean();
+            }
+            self::assertSame(EXIT_ERROR, $exitFail);
+
+            $this->db->query('DROP TRIGGER IF EXISTS trg_fail_second_backfill_grant');
+
+            ob_start();
+            try {
+                $exitOk = $command->run([]);
+            } finally {
+                ob_end_clean();
+                $refl->setValue(null, $prevOptions);
+            }
+            self::assertSame(EXIT_SUCCESS, $exitOk);
+            self::assertSame(2, $this->db->table('clergy_access_grant')
+                ->whereIn('user_id', [$rector1User, $vicar2User])
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+        } finally {
+            $this->db->query('DROP TRIGGER IF EXISTS trg_fail_second_backfill_grant');
+        }
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

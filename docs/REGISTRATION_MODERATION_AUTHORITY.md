@@ -99,7 +99,7 @@ Run in this order during deployment or environment setup:
 
 1. `php spark db:seed PermissionRoleSyncSeeder` — syncs `registration.moderate` to `parishadmin` (`auth_permissions_users` + `permission_role_sync_managed`).
 2. `php spark clergy:provision-registration-moderate` — dry-run inspection of eligible existing approved parish clergy offices.
-3. `php spark clergy:provision-registration-moderate --apply` — provisions missing `registration.moderate` office grants (retaining original office dates/provenance; never revives revoked grants).
+3. `php spark clergy:provision-registration-moderate --apply` — provisions missing `registration.moderate` office grants in a **single atomic batch transaction** (retaining original office dates/provenance; never revives revoked grants). On any failure, the entire batch rolls back so zero partial grants are committed and the command exits with `EXIT_ERROR`.
 4. `php spark clergy:reconcile-grants` — dry-run parity check confirming `stale_sources = 0` for newly provisioned grants.
 
 ---
