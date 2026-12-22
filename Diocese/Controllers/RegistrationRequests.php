@@ -58,34 +58,80 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', lang('Diocesan.accessDeniedDiocesanAdmin'));
         }
 
-        $requestIds = array_map('intval', (array) ($this->request->getPost('request_ids') ?? []));
-        if ($requestIds === []) {
+        $rawRequestIds = $this->request->getPost('request_ids');
+        if (!is_array($rawRequestIds) || $rawRequestIds === []) {
             return $this->redirectModeration('error', lang('Diocesan.noPendingRegistrations'));
         }
 
-        $action = (string) ($this->request->getPost('bulk_action') ?? 'approve');
-        $validActions = ['approve', 'dismiss', 'ban', 'delete', 'escalate'];
-        if (!in_array($action, $validActions, true)) {
-            return $this->redirectModeration('error', lang('Diocesan.invalidBulkAction'));
+        $normalizedIds = array_map(
+            static fn ($id): mixed => is_int($id) ? (string) $id : (is_string($id) ? trim($id) : $id),
+            $rawRequestIds
+        );
+
+        $rawAction = $this->request->getPost('bulk_action');
+        if ($rawAction === null || $rawAction === '') {
+            $normalizedAction = 'approve';
+        } else {
+            $normalizedAction = is_string($rawAction) ? trim($rawAction) : $rawAction;
         }
 
+        $rawBanReason = $this->normalizePostText('ban_reason');
+        $rawConsultNotes = $this->normalizePostText('escalate_notes');
+        $maxLen = RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH;
+        $tooLongMsg = lang('Diocesan.moderationNoteTooLong', [$maxLen]);
+
+        $payload = [
+            'request_ids'    => $normalizedIds,
+            'bulk_action'    => $normalizedAction,
+            'ban_reason'     => $rawBanReason,
+            'escalate_notes' => $rawConsultNotes,
+        ];
+        $rules = [
+            'request_ids.*'  => 'required|string|is_natural_no_zero',
+            'bulk_action'    => 'required|string|in_list[approve,dismiss,ban,delete,escalate]',
+            'ban_reason'     => ($normalizedAction === 'ban' ? 'required' : 'permit_empty') . "|string|max_length[{$maxLen}]",
+            'escalate_notes' => "permit_empty|string|max_length[{$maxLen}]",
+        ];
+        $messages = [
+            'request_ids.*' => [
+                'required'           => lang('Diocesan.noPendingRegistrations'),
+                'string'             => lang('Diocesan.noPendingRegistrations'),
+                'is_natural_no_zero' => lang('Diocesan.noPendingRegistrations'),
+            ],
+            'bulk_action' => [
+                'required' => lang('Diocesan.invalidBulkAction'),
+                'string'   => lang('Diocesan.invalidBulkAction'),
+                'in_list'  => lang('Diocesan.invalidBulkAction'),
+            ],
+            'ban_reason' => [
+                'required'   => lang('Diocesan.banReasonRequired'),
+                'string'     => lang('Diocesan.banReasonRequired'),
+                'max_length' => $tooLongMsg,
+            ],
+            'escalate_notes' => [
+                'string'     => $tooLongMsg,
+                'max_length' => $tooLongMsg,
+            ],
+        ];
+
+        service('validation')->reset();
+        if (!$this->validateData($payload, $rules, $messages)) {
+            $errors = $this->validator->getErrors();
+            $firstError = reset($errors);
+            return $this->redirectModeration('error', is_string($firstError) && $firstError !== '' ? $firstError : lang('Diocesan.bulkActionFailed'));
+        }
+
+        /** @var 'approve'|'dismiss'|'ban'|'delete'|'escalate' $action */
+        $action = $normalizedAction;
         $user = auth()->user();
         if ($action === 'delete' && ($user === null || !$user->can('member.delete'))) {
             return $this->redirectModeration('error', lang('App.errorForbidden'));
         }
 
-        $banReason = trim((string) ($this->request->getPost('ban_reason') ?? ''));
-        if ($action === 'ban' && $banReason === '') {
-            return $this->redirectModeration('error', lang('Diocesan.banReasonRequired'));
-        }
-        if ($action === 'ban' && mb_strlen($banReason, 'UTF-8') > RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH) {
-            return $this->redirectModeration('error', lang('Diocesan.moderationNoteTooLong', [RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH]));
-        }
-
-        $consultNotes = trim((string) ($this->request->getPost('escalate_notes') ?? ''));
-        if ($action === 'escalate' && mb_strlen($consultNotes, 'UTF-8') > RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH) {
-            return $this->redirectModeration('error', lang('Diocesan.moderationNoteTooLong', [RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH]));
-        }
+        /** @var list<int> $requestIds */
+        $requestIds = array_map('intval', $normalizedIds);
+        $banReason = (string) ($rawBanReason ?? '');
+        $consultNotes = (string) ($rawConsultNotes ?? '');
         $restrictToMemberRole = ($scope['via'] ?? '') === 'office';
 
         $actorUserId = (int) (auth()->id() ?? 0);
@@ -172,7 +218,22 @@ class RegistrationRequests extends BaseController
         }
 
         $actorUserId = (int) (auth()->id() ?? 0);
-        $notes = trim((string) ($this->request->getPost('escalate_notes') ?? ''));
+        $rawNotes = $this->normalizePostText('escalate_notes');
+        $maxLen = RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH;
+        $tooLongMsg = lang('Diocesan.moderationNoteTooLong', [$maxLen]);
+
+        service('validation')->reset();
+        if (!$this->validateData(
+            ['escalate_notes' => $rawNotes],
+            ['escalate_notes' => "permit_empty|string|max_length[{$maxLen}]"],
+            ['escalate_notes' => ['string' => $tooLongMsg, 'max_length' => $tooLongMsg]]
+        )) {
+            $errors = $this->validator->getErrors();
+            $firstError = reset($errors);
+            return $this->redirectModeration('error', is_string($firstError) && $firstError !== '' ? $firstError : $tooLongMsg);
+        }
+
+        $notes = (string) ($rawNotes ?? '');
         $service = new RegistrationApprovalService();
         $error = $service->escalate($actorUserId, $requestId, $scope, $notes !== '' ? $notes : null);
 
@@ -229,7 +290,26 @@ class RegistrationRequests extends BaseController
         }
 
         $actorUserId = (int) (auth()->id() ?? 0);
-        $banReason = trim((string) ($this->request->getPost('ban_reason') ?? ''));
+        $rawReason = $this->normalizePostText('ban_reason');
+        $maxLen = RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH;
+        $tooLongMsg = lang('Diocesan.moderationNoteTooLong', [$maxLen]);
+
+        service('validation')->reset();
+        if (!$this->validateData(
+            ['ban_reason' => $rawReason],
+            ['ban_reason' => "required|string|max_length[{$maxLen}]"],
+            ['ban_reason' => [
+                'required'   => lang('Diocesan.banReasonRequired'),
+                'string'     => lang('Diocesan.banReasonRequired'),
+                'max_length' => $tooLongMsg,
+            ]]
+        )) {
+            $errors = $this->validator->getErrors();
+            $firstError = reset($errors);
+            return $this->redirectModeration('error', is_string($firstError) && $firstError !== '' ? $firstError : lang('Diocesan.banReasonRequired'));
+        }
+
+        $banReason = (string) $rawReason;
         $service = new RegistrationApprovalService();
         $error = $service->ban($actorUserId, $requestId, $scope, $banReason);
 
@@ -310,6 +390,13 @@ class RegistrationRequests extends BaseController
     protected function registrationNotificationService(): \App\Services\RegistrationNotificationService
     {
         return new \App\Services\RegistrationNotificationService();
+    }
+
+    private function normalizePostText(string $field): mixed
+    {
+        $value = $this->request->getPost($field);
+
+        return is_string($value) ? trim($value) : $value;
     }
 
     private function resolveParishModerationScope(): ?array

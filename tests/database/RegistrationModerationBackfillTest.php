@@ -770,6 +770,90 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertGreaterThanOrEqual(2, substr_count($script, 'swalOpts.inputValidator = function(value)'));
     }
 
+    public function testBulkActionAndSingleActionsUseCi4ValidationAndRejectMalformedPayloads(): void
+    {
+        [$dioceseId, $parishId, , , $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rectorUser, $rectorPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $rectorUser,
+            'permission'         => 'pastoral.parish.view',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishId,
+            'source_position_id' => $rectorPos,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $reviewerId,
+            'starts_at'          => '2026-01-01 00:00:00',
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $req = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $this->injectAuth($rectorUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parishId);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        // 1. Invalid request_ids rejected cleanly
+        foreach ([['0'], ['abc'], [['nested']]] as $badIds) {
+            session()->remove(['success', 'warning', 'error']);
+            $request->setGlobal('post', [
+                'bulk_action' => 'approve',
+                'request_ids' => $badIds,
+            ]);
+            $controller->bulkAction();
+            self::assertSame(lang('Diocesan.noPendingRegistrations'), session()->getFlashdata('error'));
+        }
+
+        // 2. Invalid bulk_action rejected cleanly (including array payload)
+        foreach (['promote', ['approve']] as $badAction) {
+            session()->remove(['success', 'warning', 'error']);
+            $request->setGlobal('post', [
+                'bulk_action' => $badAction,
+                'request_ids' => [(string) $req['reqId']],
+            ]);
+            $controller->bulkAction();
+            self::assertSame(lang('Diocesan.invalidBulkAction'), session()->getFlashdata('error'));
+        }
+
+        // 3. Array ban_reason rejected cleanly in both bulkAction() and ban()
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action' => 'ban',
+            'request_ids' => [(string) $req['reqId']],
+            'ban_reason'  => ['malformed'],
+        ]);
+        $controller->bulkAction();
+        self::assertSame(lang('Diocesan.banReasonRequired'), session()->getFlashdata('error'));
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['ban_reason' => ['malformed']]);
+        $controller->ban($req['reqId']);
+        self::assertSame(lang('Diocesan.banReasonRequired'), session()->getFlashdata('error'));
+
+        // 4. Array escalate_notes rejected cleanly in both bulkAction() and escalate()
+        $expectedTooLong = lang('Diocesan.moderationNoteTooLong', [1000]);
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'    => 'escalate',
+            'request_ids'    => [(string) $req['reqId']],
+            'escalate_notes' => ['malformed'],
+        ]);
+        $controller->bulkAction();
+        self::assertSame($expectedTooLong, session()->getFlashdata('error'));
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['escalate_notes' => ['malformed']]);
+        $controller->escalate($req['reqId']);
+        self::assertSame($expectedTooLong, session()->getFlashdata('error'));
+
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+        self::assertNull($row['review_notes']);
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);
