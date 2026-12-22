@@ -477,6 +477,102 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         }
     }
 
+    public function testCommandRejectsInvalidApplyValuesAndTreatsFalseApplyAsDryRun(): void
+    {
+        [$dioceseId, $parishId, , , $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rectorUser] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+
+        \CodeIgniter\CLI\CLI::init();
+        $refl = new \ReflectionProperty(\CodeIgniter\CLI\CLI::class, 'options');
+        $prevOptions = $refl->getValue();
+        $command = new \App\Commands\ProvisionRegistrationModerate(service('logger'), service('commands'));
+
+        try {
+            $refl->setValue(null, []);
+            foreach ([
+                ['apply=false' => null],
+                ['apply' => 'false'],
+                ['apply=0' => null],
+                ['apply=no' => null],
+                ['apply=off' => null],
+            ] as $falsyParams) {
+                ob_start();
+                try {
+                    $exit = $command->run($falsyParams);
+                } finally {
+                    ob_end_clean();
+                }
+                self::assertSame(EXIT_SUCCESS, $exit);
+            }
+
+            // Also verify --apply=false via CLI::getOptions()
+            $refl->setValue(null, ['apply=false' => '']);
+            ob_start();
+            try {
+                $exitCliFalse = $command->run([]);
+            } finally {
+                ob_end_clean();
+            }
+            self::assertSame(EXIT_SUCCESS, $exitCliFalse);
+
+            self::assertSame(0, $this->db->table('clergy_access_grant')
+                ->where('user_id', $rectorUser)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(0, $this->db->table('auth_permissions_users')
+                ->where('user_id', $rectorUser)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(0, $this->db->table('audit_log')
+                ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                ->countAllResults());
+
+            $refl->setValue(null, []);
+            foreach ([
+                ['apply=maybe' => null],
+                ['apply' => 'invalid'],
+                ['apply=' => null],
+            ] as $invalidParams) {
+                ob_start();
+                try {
+                    $exitInvalid = $command->run($invalidParams);
+                } finally {
+                    ob_end_clean();
+                }
+                self::assertSame(EXIT_ERROR, $exitInvalid);
+            }
+
+            self::assertSame(0, $this->db->table('clergy_access_grant')
+                ->where('user_id', $rectorUser)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(0, $this->db->table('audit_log')
+                ->whereIn('action', ['clergy.access_grant.backfill', 'clergy.registration_moderate.backfill'])
+                ->countAllResults());
+
+            ob_start();
+            try {
+                $exitTrue = $command->run(['apply=true' => null]);
+            } finally {
+                ob_end_clean();
+            }
+            self::assertSame(EXIT_SUCCESS, $exitTrue);
+            self::assertSame(1, $this->db->table('clergy_access_grant')
+                ->where('user_id', $rectorUser)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(1, $this->db->table('auth_permissions_users')
+                ->where('user_id', $rectorUser)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(1, $this->db->table('audit_log')
+                ->where('action', 'clergy.access_grant.backfill')
+                ->countAllResults());
+        } finally {
+            $refl->setValue(null, $prevOptions);
+        }
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

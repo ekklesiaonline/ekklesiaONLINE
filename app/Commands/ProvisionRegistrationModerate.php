@@ -25,7 +25,17 @@ class ProvisionRegistrationModerate extends BaseCommand
 
     public function run(array $params)
     {
-        $apply = $this->resolveOption($params, 'apply') !== null;
+        if (array_key_exists('apply=', $params) || array_key_exists('apply=', CLI::getOptions())) {
+            CLI::error('Invalid --apply value; omit --apply for dry-run or pass --apply (true/false).');
+            return EXIT_ERROR;
+        }
+
+        $apply = $this->parseApplyOption($this->resolveOption($params, 'apply'));
+        if ($apply === null) {
+            CLI::error('Invalid --apply value; omit --apply for dry-run or pass --apply (true/false).');
+            return EXIT_ERROR;
+        }
+
         $actorOption = $this->resolveOption($params, 'actor');
         $actorUserId = null;
         if ($actorOption !== null) {
@@ -52,5 +62,21 @@ class ProvisionRegistrationModerate extends BaseCommand
         }
 
         return EXIT_SUCCESS;
+    }
+
+    private function parseApplyOption(string|bool|null $value): ?bool
+    {
+        if ($value === null) {
+            return false;
+        }
+        if (is_bool($value)) {
+            return $value;
+        }
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return true;
+        }
+
+        return filter_var($trimmed, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
     }
 }
