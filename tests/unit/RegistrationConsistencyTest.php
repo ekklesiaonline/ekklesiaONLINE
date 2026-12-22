@@ -215,10 +215,14 @@ final class RegistrationConsistencyTest extends CIUnitTestCase
     {
         $pendingView = file_get_contents(ROOTPATH . 'Clergy/Views/People/_index_pending.php');
         $pendingScript = file_get_contents(ROOTPATH . 'Clergy/Views/People/_scripts_pending.php');
+        $peopleController = file_get_contents(ROOTPATH . 'Clergy/Controllers/People.php');
         $this->assertNotFalse($pendingView);
         $this->assertNotFalse($pendingScript);
+        $this->assertNotFalse($peopleController);
 
-        $this->assertStringContainsString("can('member.delete')", $pendingView);
+        $this->assertStringContainsString('!empty($can_delete_registrations)', $pendingView);
+        $this->assertStringContainsString("resolveRegistrationModerationPath(\$moderationParishId) === 'admin'", $peopleController);
+        $this->assertStringContainsString("can('member.delete')", $peopleController);
         $this->assertStringContainsString("lang('Dashboard.consultLabel')", $pendingView);
         $this->assertStringContainsString("lang('Dashboard.confirmBulkConsult')", $pendingView);
         $this->assertStringContainsString('name="ban_reason" form="bulkActionForm"', $pendingView);
