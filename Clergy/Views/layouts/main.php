@@ -37,6 +37,9 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- Chart.js -->
     <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- SweetAlert2 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+    <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js"></script>
 
     <!-- L4: Shared CSRF helper for native fetch POST calls -->
     <script {csp-script-nonce} src="<?= base_url('assets/js/csrf.js') ?>"></script>
@@ -367,8 +370,6 @@
 
     <!-- Bootstrap 5 JS Bundle -->
     <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <!-- SweetAlert2 -->
-    <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- jQuery (for AJAX) -->
     <script {csp-script-nonce} src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
 
