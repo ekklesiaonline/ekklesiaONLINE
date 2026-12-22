@@ -956,6 +956,80 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertSame('pending_review', (string) ($mark3Row['status'] ?? ''));
     }
 
+    public function testSoftDeletedSecondaryParishIsExcludedFromModeratableParishesAndActions(): void
+    {
+        [$dioceseId, $parish1, , $parish2, $reviewerId] = $this->seedHierarchyAndReviewer();
+
+        [$priestUser, $priestPerson] = $this->createClergyUser($dioceseId, 'resident', true);
+        $pos1 = $this->insertRow('leadership_position', [
+            'user_id' => $priestUser, 'person_id' => $priestPerson, 'scope_type' => 'parish', 'parish_id' => $parish1,
+            'role_code' => 'rector', 'title' => 'Rector', 'role_category' => 'clergy', 'pastoral_in_charge' => 1,
+            'active' => 1, 'started_at' => '2026-01-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-sd-1',
+        ]);
+        $pos2 = $this->insertRow('leadership_position', [
+            'user_id' => $priestUser, 'person_id' => $priestPerson, 'scope_type' => 'parish', 'parish_id' => $parish2,
+            'role_code' => 'vicar', 'title' => 'Vicar', 'role_category' => 'clergy', 'pastoral_in_charge' => 1,
+            'active' => 1, 'started_at' => '2026-02-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-sd-2',
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id' => $priestUser, 'permission' => 'pastoral.parish.view', 'scope_type' => 'parish',
+            'scope_id' => $parish1, 'source_position_id' => $pos1, 'grant_type' => 'office',
+            'granted_by_user_id' => $reviewerId, 'starts_at' => '2026-01-01 00:00:00', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id' => $priestUser, 'permission' => 'pastoral.parish.view', 'scope_type' => 'parish',
+            'scope_id' => $parish2, 'source_position_id' => $pos2, 'grant_type' => 'office',
+            'granted_by_user_id' => $reviewerId, 'starts_at' => '2026-02-01 00:00:00', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $reqDeleted = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+
+        // Soft-delete secondary parish while leaving the office grant and pending request intact
+        $this->db->table('parish')->where('id', $parish2)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+
+        $this->injectAuth($priestUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parish1);
+
+        $request = service('request');
+        $request->setMethod('get');
+        $request->setGlobal('get', ['moderation_parish_id' => (string) $parish2]);
+
+        $probeController = new class extends RegistrationRequests {
+            /** @return list<int> */
+            public function moderatableParishes(): array
+            {
+                return $this->resolveModeratableParishIds();
+            }
+        };
+        $probeController->initController($request, service('response'), service('logger'));
+
+        self::assertSame([$parish1], $probeController->moderatableParishes());
+
+        // Attempting to moderate the soft-deleted parish is denied and leaves the request untouched
+        $request->setMethod('post');
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        session()->remove(['success', 'warning', 'error']);
+        $probeController->approve($reqDeleted['reqId']);
+        self::assertSame(lang('Diocesan.accessDeniedDiocesanAdmin'), session()->getFlashdata('error'));
+        $reqRow = $this->db->table('user_registration_requests')->where('id', $reqDeleted['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($reqRow['status'] ?? ''));
+
+        // People::index() excludes the soft-deleted parish from the switcher and badge count
+        $peopleRequest = service('request');
+        $peopleRequest->setMethod('get');
+        $peopleRequest->setGlobal('get', ['moderation_parish_id' => (string) $parish2]);
+        $peopleController = new \Clergy\Controllers\People();
+        $peopleController->initController($peopleRequest, service('response'), service('logger'));
+        $html = $peopleController->index();
+        self::assertIsString($html);
+        self::assertStringNotContainsString('Mission Backfill', $html);
+        self::assertStringNotContainsString('id="pendingRegistrationsCard"', $html);
+        self::assertStringNotContainsString('href="#pendingRegistrationsCard"', $html);
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

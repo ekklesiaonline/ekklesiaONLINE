@@ -648,7 +648,20 @@ abstract class BaseController extends Controller
             $parishIds[$authorizedParishId] = $authorizedParishId;
         }
 
-        return array_values($parishIds);
+        if ($parishIds === []) {
+            return [];
+        }
+
+        $parishModel = model('ParishModel');
+        $activeParishIds = [];
+        foreach (array_values($parishIds) as $candidateParishId) {
+            $parish = $parishModel->findWithHierarchy($candidateParishId);
+            if ($parish && ! empty($parish['diocese_id']) && ! empty($parish['province_id'])) {
+                $activeParishIds[] = $candidateParishId;
+            }
+        }
+
+        return $activeParishIds;
     }
 
     protected function canModerateParishRegistrations(?int $parishId = null): bool
