@@ -54,6 +54,17 @@ class Dashboard extends BaseController
             $standings = $standingBuilder->orderBy('effective_from', 'DESC')->limit(5)->get()->getResultArray();
         }
 
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $canModerateRegistrations = $parishId > 0 && $this->canModerateParishRegistrations($parishId);
+        $pendingRegistrationsCount = 0;
+        if ($canModerateRegistrations) {
+            try {
+                $pendingRegistrationsCount = model('UserRegistrationRequestModel')->countPendingByParish($parishId);
+            } catch (\Throwable $e) {
+                $pendingRegistrationsCount = 0;
+            }
+        }
+
         return view('Clergy\Views\Dashboard/index', array_merge(
             $this->getCommonViewData(lang('ClergyPortal.dashboardTitle')),
             [
@@ -62,6 +73,8 @@ class Dashboard extends BaseController
                 'standings' => $standings,
                 'awaitingAppointment' => $awaitingAppointment,
                 'profileIncomplete' => $this->profileIncomplete($profile),
+                'can_moderate_registrations' => $canModerateRegistrations,
+                'pending_registrations_count' => $pendingRegistrationsCount,
             ]
         ));
     }

@@ -310,7 +310,7 @@ final class ClergyAuthorizationTest extends CIUnitTestCase
 
     public function testRegistrationModerateOfficeAndMatrixPolicy(): void
     {
-        [$diocese, $parishA, $parishB] = $this->places();
+        [$diocese, , $parishA, $parishB] = $this->places();
         $this->db->table('parish')->where('id', $parishB)->update(['congregation_type' => 'cathedral']);
         $auth = $this->service();
 

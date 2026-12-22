@@ -579,6 +579,53 @@ abstract class BaseController extends Controller
     }
 
     /**
+     * Resolve how the current user is authorized to moderate parish portal
+     * registration requests for $parishId:
+     * - 'admin'  : active parishadmin with registration.moderate (excluding provinceadmin)
+     * - 'office' : four-axis-verified clergy-in-charge holding registration.moderate for $parishId
+     * - null     : not authorized
+     */
+    protected function resolveRegistrationModerationPath(?int $parishId = null): ?string
+    {
+        $user = auth()->user() ?? $this->user;
+        if (! $user) {
+            return null;
+        }
+
+        // Province admins are read-only on parish data even in dual-role accounts.
+        if ($user->inGroup('provinceadmin')) {
+            return null;
+        }
+
+        $resolvedParishId = $parishId !== null
+            ? $parishId
+            : (int) ($this->getOperationalParishId() ?? 0);
+        if ($resolvedParishId <= 0) {
+            return null;
+        }
+
+        if ($user->inGroup('parishadmin') && $user->can('registration.moderate')) {
+            return 'admin';
+        }
+
+        if ((new \App\Services\ClergyAuthorizationService())->allows(
+            (int) $user->id,
+            'registration.moderate',
+            'parish',
+            $resolvedParishId
+        )) {
+            return 'office';
+        }
+
+        return null;
+    }
+
+    protected function canModerateParishRegistrations(?int $parishId = null): bool
+    {
+        return $this->resolveRegistrationModerationPath($parishId) !== null;
+    }
+
+    /**
      * Operational parish is the active working context (session selection),
      * with fallback to home parish and scoped defaults where required.
      */
@@ -1510,7 +1557,7 @@ abstract class BaseController extends Controller
         }
 
         $pendingRegistrationsSidebarCount = 0;
-        if ($this->user && $parishId && $this->user->inGroup('parishadmin') && $this->user->can('member.edit')) {
+        if ($parishId && $this->canModerateParishRegistrations((int) $parishId)) {
             try {
                 $pendingRegistrationsSidebarCount = model('UserRegistrationRequestModel')->countPendingByParish((int) $parishId);
             } catch (\Throwable $e) {

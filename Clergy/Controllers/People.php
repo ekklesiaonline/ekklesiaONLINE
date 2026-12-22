@@ -123,7 +123,7 @@ class People extends BaseController
         $totalPages = max(1, (int) ceil($totalItems / $perPage));
         $pagerLinks = service('pager')->makeLinks($page, $perPage, $totalItems);
 
-        $canModerateRegistrations = auth()->user()->inGroup('parishadmin') && auth()->user()->can('member.edit');
+        $canModerateRegistrations = $this->canModerateParishRegistrations($parishId);
         $pendingRegistrations = [];
         $incompleteRegistrations = [];
         if ($canModerateRegistrations) {
@@ -132,7 +132,8 @@ class People extends BaseController
         }
         $pendingRegistrationsCount = count($pendingRegistrations);
         $incompleteRegistrationsCount = count($incompleteRegistrations);
-        $showProfilePendingIndicator = auth()->user()->can('member.edit')
+        $showProfilePendingIndicator = $canModerateRegistrations
+            || auth()->user()->can('member.edit')
             || auth()->user()->inGroup('parishadmin')
             || $this->isProvinceAdmin()
             || $this->isDioceseAdmin()

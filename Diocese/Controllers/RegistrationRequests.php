@@ -6,18 +6,18 @@ use App\Controllers\BaseController;
 use App\Services\RegistrationApprovalService;
 
 /**
- * Registration request moderation for the parishadmin scope.
+ * Registration request moderation for the dual parish moderation scope.
  *
  * Despite living in the Diocese module, this controller deliberately enforces
- * PARISH-level moderation: the actor must be an active parishadmin (and not
- * a province admin, who is read-only on parish data) with a resolvable
- * operational parish. It exists so parish admins can act on registration
- * requests surfaced inside diocesan dashboards; no route may expose it to
- * diocesan or higher scopes.
+ * PARISH-level moderation: the actor must be either an active parishadmin with
+ * `registration.moderate` OR a four-axis-verified clergy-in-charge holding a
+ * live `registration.moderate` office grant for the resolved operational parish
+ * (and never a provinceadmin, who is read-only on parish data). No route may
+ * expose it to diocesan or higher scopes.
  *
- * Routed under `registrations/*` in Clergy/Config/Routes.php
- * (`permission:member.edit` / `member.delete`); the parishadmin check below
- * is the authoritative scope gate.
+ * Routed under `members/registrations/*` in Clergy/Config/Routes.php
+ * (`permission:registration.moderate` / `member.delete`); the dual-path
+ * resolution in `resolveParishModerationScope()` is the authoritative scope gate.
  */
 class RegistrationRequests extends BaseController
 {
@@ -209,20 +209,13 @@ class RegistrationRequests extends BaseController
 
     private function resolveParishModerationScope(): ?array
     {
-        $user = auth()->user();
-        if (!$user || !$user->inGroup('parishadmin')) {
-            return null;
-        }
-
-        // Province admins are read-only on parish data: a dual parishadmin +
-        // provinceadmin account may not moderate parish registrations
-        // (matches PROVINCE_WRITE_DISABLED elsewhere).
-        if ($user->inGroup('provinceadmin')) {
-            return null;
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
+            return null;
+        }
+
+        $via = $this->resolveRegistrationModerationPath($parishId);
+        if ($via === null) {
             return null;
         }
 
@@ -235,6 +228,7 @@ class RegistrationRequests extends BaseController
             'parish_id' => $parishId,
             'diocese_id' => (int) $parish['diocese_id'],
             'province_id' => (int) $parish['province_id'],
+            'via' => $via,
         ];
     }
 }
