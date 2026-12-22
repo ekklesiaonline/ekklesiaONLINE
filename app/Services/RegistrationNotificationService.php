@@ -103,7 +103,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['parish_id' => $parishId]);
-                $email->setMailType('text');
+                $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -266,7 +266,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['diocese_id' => $dioceseId]);
-                $email->setMailType('text');
+                $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -354,7 +354,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['parish_id' => $parishId]);
-                $email->setMailType('text');
+                $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -454,6 +454,14 @@ class RegistrationNotificationService
         } catch (\Throwable $e) {
             log_message('warning', 'Failed writing registration audit log: {message}', ['message' => $e->getMessage()]);
         }
+    }
+
+    private function configurePlainTextEmail(\CodeIgniter\Email\Email $email): void
+    {
+        $email->setMailType('text');
+        // Preserve valid RFC 5321 addresses (up to 254 chars) intact on one line
+        // while remaining safely below RFC 5322's 998-byte SMTP line limit.
+        $email->wrapChars = 900;
     }
 
     private function sanitizePlainLine(string $value): string

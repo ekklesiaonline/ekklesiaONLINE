@@ -490,4 +490,64 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
         $this->assertStringContainsString('<a href="https://evil.example">Verify</a> Fake Line Applicant', $captured[2]['body']);
         $this->assertStringContainsString("Note line 1\nNote line 2", $captured[2]['body']);
     }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testPendingReviewEmailPreservesLongApplicantAddressThroughMimeAssembly(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => 'St. Mark Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        $this->db->table('users')->insert(['username' => 'parish_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $parishAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $parishAdmId, 'type' => 'email_password', 'secret' => 'parish.mod@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $parishAdmId, 'group' => AuthGroups::PARISH_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $parishAdmId, 'parish_id' => 100, 'first_name' => 'Parish', 'last_name' => 'Mod', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $capturedFinalBodies = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$capturedFinalBodies) {
+            return new class($capturedFinalBodies) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->protocol = 'smtp';
+                    $this->wordWrap = true;
+                    $this->wrapChars = 76;
+                    $this->mailType = 'html';
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->buildMessage();
+                    $this->recorder[] = $this->finalBody;
+                    return true;
+                }
+            };
+        });
+
+        $longEmail = 'alexandria.montgomery-smith+parish-registration@communityservices.northeast.example.org';
+        $this->assertGreaterThan(76, strlen($longEmail));
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+        $service->notifyParishAdminsOfPendingReview(
+            100,
+            77,
+            88,
+            'Alexandria',
+            'Montgomery-Smith',
+            $longEmail,
+            'profile',
+            ['parish_id', 'diocese_id', 'province_id'],
+            88
+        );
+
+        $this->assertCount(1, $capturedFinalBodies);
+        $this->assertStringContainsString('Content-Type: text/plain;', $capturedFinalBodies[0]);
+        $this->assertStringContainsString($longEmail, $capturedFinalBodies[0]);
+    }
 }
