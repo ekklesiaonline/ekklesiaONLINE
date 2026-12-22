@@ -1030,6 +1030,94 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertStringNotContainsString('href="#pendingRegistrationsCard"', $html);
     }
 
+    public function testDualParishAdminWithSecondParishClergyOfficeCannotDeleteInOfficeOnlyParish(): void
+    {
+        [$dioceseId, $parish1, , $parish2, $reviewerId] = $this->seedHierarchyAndReviewer();
+
+        // Dual user: parishadmin at $parish1 (with member.delete), plus verified vicar office at $parish2
+        [$dualUser, $dualPerson] = $this->createClergyUser($dioceseId, 'resident', true);
+        $this->db->table('profile')->where('user_id', $dualUser)->update(['parish_id' => $parish1]);
+        $this->insertRow('auth_groups_users', ['user_id' => $dualUser, 'group' => 'parishadmin', 'created_at' => date('Y-m-d H:i:s')]);
+        $pos2 = $this->insertRow('leadership_position', [
+            'user_id' => $dualUser, 'person_id' => $dualPerson, 'scope_type' => 'parish', 'parish_id' => $parish2,
+            'role_code' => 'vicar', 'title' => 'Vicar', 'role_category' => 'clergy', 'pastoral_in_charge' => 1,
+            'active' => 1, 'started_at' => '2026-02-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-dual-del',
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id' => $dualUser, 'permission' => 'pastoral.parish.view', 'scope_type' => 'parish',
+            'scope_id' => $parish2, 'source_position_id' => $pos2, 'grant_type' => 'office',
+            'granted_by_user_id' => $reviewerId, 'starts_at' => '2026-02-01 00:00:00', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $reqA  = $this->createApplicantRequest($parish1, $dioceseId, 'member');
+        $reqB1 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+        $reqB2 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+        $reqB3 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+
+        $this->injectAuth($dualUser, ['member.view', 'member.edit', 'member.delete', 'pastoral.parish.view', 'registration.moderate'], ['parishadmin', 'clergy']);
+        session()->set('operational_parish_id', $parish1);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        // 1. Single delete at office-only $parish2 is forbidden even though user holds member.delete
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        $controller->delete($reqB1['reqId']);
+        self::assertSame(lang('App.errorForbidden'), session()->getFlashdata('error'));
+        self::assertNotNull($this->db->table('user_registration_requests')->where('id', $reqB1['reqId'])->get()->getRowArray());
+        self::assertNotNull($this->db->table('users')->where('id', $reqB1['userId'])->get()->getRowArray());
+
+        // 2. Bulk delete at office-only $parish2 is forbidden
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'          => 'delete',
+            'request_ids'          => [(string) $reqB2['reqId']],
+            'moderation_parish_id' => (string) $parish2,
+        ]);
+        $controller->bulkAction();
+        self::assertSame(lang('App.errorForbidden'), session()->getFlashdata('error'));
+        self::assertNotNull($this->db->table('user_registration_requests')->where('id', $reqB2['reqId'])->get()->getRowArray());
+        self::assertNotNull($this->db->table('users')->where('id', $reqB2['userId'])->get()->getRowArray());
+
+        // 3. Approve at office-only $parish2 still succeeds
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        $controller->approve($reqB3['reqId']);
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        $b3Row = $this->db->table('user_registration_requests')->where('id', $reqB3['reqId'])->get()->getRowArray();
+        self::assertSame('approved', (string) ($b3Row['status'] ?? ''));
+
+        // 4. People::index() hides Delete button for office-only $parish2, shows it for admin $parish1
+        $peopleReq = service('request');
+        $peopleReq->setMethod('get');
+        $peopleReq->setGlobal('get', ['moderation_parish_id' => (string) $parish2]);
+        $peopleController = new \Clergy\Controllers\People();
+        $peopleController->initController($peopleReq, service('response'), service('logger'));
+        $htmlParish2 = $peopleController->index();
+        self::assertIsString($htmlParish2);
+        self::assertStringNotContainsString('data-action="delete"', $htmlParish2);
+
+        $peopleReq->setGlobal('get', ['moderation_parish_id' => (string) $parish1]);
+        $peopleController2 = new \Clergy\Controllers\People();
+        $peopleController2->initController($peopleReq, service('response'), service('logger'));
+        $htmlParish1 = $peopleController2->index();
+        self::assertIsString($htmlParish1);
+        self::assertStringContainsString('data-action="delete"', $htmlParish1);
+
+        // 5. Single delete at admin $parish1 succeeds
+        $request->setMethod('post');
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish1]);
+        session()->remove(['success', 'warning', 'error']);
+        $controller->delete($reqA['reqId']);
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        self::assertNull($this->db->table('user_registration_requests')->where('id', $reqA['reqId'])->get()->getRowArray());
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

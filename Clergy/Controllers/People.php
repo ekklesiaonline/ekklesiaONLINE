@@ -172,6 +172,10 @@ class People extends BaseController
         }
         $pendingRegistrationsCount = count($pendingRegistrations);
         $incompleteRegistrationsCount = count($incompleteRegistrations);
+        $canDeleteRegistrations = $canModerateRegistrations
+            && $moderationParishId > 0
+            && $this->resolveRegistrationModerationPath($moderationParishId) === 'admin'
+            && (bool) (auth()->user()?->can('member.delete'));
         $showProfilePendingIndicator = $canModerateRegistrations
             || auth()->user()->can('member.edit')
             || auth()->user()->inGroup('parishadmin')
@@ -193,6 +197,7 @@ class People extends BaseController
                 'total_pages' => $totalPages,
                 'pager_links' => $pagerLinks,
                 'can_moderate_registrations' => $canModerateRegistrations,
+                'can_delete_registrations' => $canDeleteRegistrations,
                 'moderation_parish_id' => $moderationParishId,
                 'moderation_parishes' => $moderationParishes,
                 'total_moderation_queue' => $totalModerationQueue,

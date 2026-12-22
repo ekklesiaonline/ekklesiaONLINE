@@ -1,4 +1,4 @@
-<?php /* Partial: pending/incomplete registrations card + action modal. Required: $can_moderate_registrations, $pending_registrations_count, $incomplete_registrations_count, $pending_registrations, $incomplete_registrations. Optional: $moderation_parish_id, $moderation_parishes */ ?>
+<?php /* Partial: pending/incomplete registrations card + action modal. Required: $can_moderate_registrations, $pending_registrations_count, $incomplete_registrations_count, $pending_registrations, $incomplete_registrations. Optional: $can_delete_registrations, $moderation_parish_id, $moderation_parishes */ ?>
 <?php $hasMultipleModerationParishes = count($moderation_parishes ?? []) > 1; ?>
 <?php if (!empty($can_moderate_registrations) && (!empty($pending_registrations_count) || !empty($incomplete_registrations_count) || $hasMultipleModerationParishes)): ?>
     <div class="card mb-3" id="pendingRegistrationsCard">
@@ -60,7 +60,7 @@
                             <button type="button" class="btn btn-sm btn-success pending-action-btn" data-action="approve" data-title="<?= esc(lang('Dashboard.approveLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkApprove'), 'attr') ?>"><i class="bi bi-person-check" aria-hidden="true"></i> <?= lang('Dashboard.approveLabel') ?></button>
                             <button type="button" class="btn btn-sm btn-outline-secondary pending-action-btn" data-action="dismiss" data-title="<?= esc(lang('Dashboard.dismissLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkDismiss'), 'attr') ?>"><?= lang('Dashboard.dismissLabel') ?></button>
                             <button type="button" class="btn btn-sm btn-outline-warning pending-action-btn" data-action="ban" data-title="<?= esc(lang('Dashboard.banLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkBan'), 'attr') ?>"><?= lang('Dashboard.banLabel') ?></button>
-                            <?php if (auth()->user()?->can('member.delete')): ?>
+                            <?php if (!empty($can_delete_registrations)): ?>
                                 <button type="button" class="btn btn-sm btn-outline-danger pending-action-btn" data-action="delete" data-title="<?= esc(lang('App.delete'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkDelete'), 'attr') ?>"><?= lang('App.delete') ?></button>
                             <?php endif; ?>
                             <button type="button" class="btn btn-sm btn-outline-info pending-action-btn" data-action="escalate" data-title="<?= esc(lang('Dashboard.consultLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkConsult'), 'attr') ?>"><?= lang('Dashboard.consultLabel') ?></button>
@@ -95,7 +95,7 @@
                         <div class="p-2 border-top border-bottom bg-light d-flex align-items-center gap-2 flex-wrap">
                             <button type="button" class="btn btn-sm btn-outline-secondary pending-action-btn" data-action="dismiss" data-title="<?= esc(lang('Dashboard.dismissLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkDismiss'), 'attr') ?>"><?= lang('Dashboard.dismissLabel') ?></button>
                             <button type="button" class="btn btn-sm btn-outline-warning pending-action-btn" data-action="ban" data-title="<?= esc(lang('Dashboard.banLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkBan'), 'attr') ?>"><?= lang('Dashboard.banLabel') ?></button>
-                            <?php if (auth()->user()?->can('member.delete')): ?>
+                            <?php if (!empty($can_delete_registrations)): ?>
                                 <button type="button" class="btn btn-sm btn-outline-danger pending-action-btn" data-action="delete" data-title="<?= esc(lang('App.delete'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkDelete'), 'attr') ?>"><?= lang('App.delete') ?></button>
                             <?php endif; ?>
                             <span class="text-muted small ms-auto"><i class="bi bi-info-circle me-1"></i><?= lang('Members.profilePendingHelp') ?></span>

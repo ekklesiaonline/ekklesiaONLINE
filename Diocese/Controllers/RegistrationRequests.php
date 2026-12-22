@@ -132,8 +132,8 @@ class RegistrationRequests extends BaseController
         /** @var 'approve'|'dismiss'|'ban'|'delete'|'escalate' $action */
         $action = $normalizedAction;
         $user = auth()->user();
-        if ($action === 'delete' && ($user === null || !$user->can('member.delete'))) {
-            return $this->redirectModeration('error', lang('App.errorForbidden'));
+        if ($action === 'delete' && (($scope['via'] ?? '') !== 'admin' || $user === null || !$user->can('member.delete'))) {
+            return $this->redirectModeration('error', lang('App.errorForbidden'), (int) $scope['parish_id']);
         }
 
         /** @var list<int> $requestIds */
@@ -333,6 +333,11 @@ class RegistrationRequests extends BaseController
         $scope = $this->resolveParishModerationScope();
         if ($scope === null) {
             return $this->redirectModeration('error', lang('Diocesan.accessDeniedDiocesanAdmin'));
+        }
+
+        $user = auth()->user();
+        if (($scope['via'] ?? '') !== 'admin' || $user === null || !$user->can('member.delete')) {
+            return $this->redirectModeration('error', lang('App.errorForbidden'), (int) $scope['parish_id']);
         }
 
         $actorUserId = (int) (auth()->id() ?? 0);
