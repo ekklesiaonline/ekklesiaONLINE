@@ -573,6 +573,113 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         }
     }
 
+    public function testConsultationWithoutEligibleDiocesanRecipientsWarnsAndPreservesNote(): void
+    {
+        [$dioceseId, $parishId, , , $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rectorUser, $rectorPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $rectorUser,
+            'permission'         => 'pastoral.parish.view',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishId,
+            'source_position_id' => $rectorPos,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $reviewerId,
+            'starts_at'          => '2026-01-01 00:00:00',
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $req1 = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $req2 = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $req3 = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+
+        $this->injectAuth($rectorUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parishId);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        // 1. Single-request consultation with zero diocesan admins -> warning, note & pending status preserved
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['escalate_notes' => 'Need chancellor guidance']);
+        $controller->escalate($req1['reqId']);
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        $row1 = $this->db->table('user_registration_requests')->where('id', $req1['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row1['status'] ?? ''));
+        self::assertSame('Need chancellor guidance', (string) ($row1['review_notes'] ?? ''));
+        self::assertSame(lang('Diocesan.registrationConsultationNotDelivered'), session()->getFlashdata('warning'));
+        self::assertNull(session()->getFlashdata('success'));
+
+        // 2. Bulk consultation with zero diocesan admins -> warning, notes & pending status preserved
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'    => 'escalate',
+            'request_ids'    => [$req2['reqId'], $req3['reqId']],
+            'escalate_notes' => 'Batch consultation note',
+        ]);
+        $controller->bulkAction();
+        foreach ([$req2['reqId'], $req3['reqId']] as $id) {
+            $row = $this->db->table('user_registration_requests')->where('id', $id)->get()->getRowArray();
+            self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+            self::assertSame('Batch consultation note', (string) ($row['review_notes'] ?? ''));
+        }
+        self::assertSame(lang('Diocesan.bulkConsultationNotDelivered', [2]), session()->getFlashdata('warning'));
+        self::assertNull(session()->getFlashdata('success'));
+
+        // 3. Partial bulk consultation with zero diocesan admins -> partial-not-delivered warning
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'    => 'escalate',
+            'request_ids'    => [$req1['reqId'], 9999999],
+            'escalate_notes' => 'Partial batch note',
+        ]);
+        $controller->bulkAction();
+        $row1After = $this->db->table('user_registration_requests')->where('id', $req1['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row1After['status'] ?? ''));
+        self::assertSame('Partial batch note', (string) ($row1After['review_notes'] ?? ''));
+        self::assertSame(lang('Diocesan.bulkConsultationPartialNotDelivered', [1, 2]), session()->getFlashdata('warning'));
+        self::assertNull(session()->getFlashdata('success'));
+
+        // 4. When at least one diocesan admin receives the email -> success flashdata
+        $deliveredController = new class extends RegistrationRequests {
+            protected function registrationNotificationService(): \App\Services\RegistrationNotificationService
+            {
+                return new class extends \App\Services\RegistrationNotificationService {
+                    public function notifyDiocesanConsultation(
+                        int $parishId,
+                        array $requesterNames,
+                        string $moderatorNote,
+                        int $actorUserId,
+                        ?int $targetUserId = null,
+                        ?string $profileTable = 'profile'
+                    ): int {
+                        return 1;
+                    }
+                };
+            }
+        };
+        $deliveredController->initController($request, service('response'), service('logger'));
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['escalate_notes' => 'Delivered single note']);
+        $deliveredController->escalate($req1['reqId']);
+        self::assertSame(lang('Diocesan.registrationConsultationSent'), session()->getFlashdata('success'));
+        self::assertNull(session()->getFlashdata('warning'));
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'    => 'escalate',
+            'request_ids'    => [$req2['reqId']],
+            'escalate_notes' => 'Delivered bulk note',
+        ]);
+        $deliveredController->bulkAction();
+        self::assertSame(lang('Diocesan.bulkEscalatedSuccess', [1]), session()->getFlashdata('success'));
+        self::assertNull(session()->getFlashdata('warning'));
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

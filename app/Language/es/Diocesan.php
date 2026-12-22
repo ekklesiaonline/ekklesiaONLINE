@@ -54,6 +54,7 @@ return [
     'registrationUpdated' => 'Solicitud de registro actualizada.',
     'banReasonRequired' => 'Se requiere un motivo para bloquear una solicitud de registro.',
     'registrationConsultationSent' => 'Consulta diocesana solicitada. El registro permanece en la cola de tu parroquia.',
+    'registrationConsultationNotDelivered' => 'La nota de consulta se guardo y el registro permanece en la cola de tu parroquia, pero no se pudo entregar ningun correo a administradores diocesanos. Contacta directamente a tu diocesis.',
     'registrationEscalated' => 'Solicitud de registro escalada a un administrador de nivel superior.',
     'escalatedToHigherAdmin' => 'Consulta diocesana solicitada para revisión.',
     'invalidBulkAction' => 'La acción masiva seleccionada no es válida.',
@@ -67,6 +68,8 @@ return [
     'bulkDeletedPartial' => 'Eliminadas {0} de {1} solicitudes.',
     'bulkEscalatedSuccess' => 'Consulta diocesana solicitada para {0} solicitudes.',
     'bulkEscalatedPartial' => 'Consulta diocesana solicitada para {0} de {1} solicitudes.',
+    'bulkConsultationNotDelivered' => 'Nota de consulta guardada para {0} solicitudes en la cola de tu parroquia, pero no se pudo entregar ningun correo a administradores diocesanos. Contacta directamente a tu diocesis.',
+    'bulkConsultationPartialNotDelivered' => 'Nota de consulta guardada para {0} de {1} solicitudes en la cola de tu parroquia, pero no se pudo entregar ningun correo a administradores diocesanos. Contacta directamente a tu diocesis.',
     'bulkActionFailed' => 'La acción masiva falló. No se actualizaron solicitudes.',
 
     'dioceseProvinceScopeResolveFailed' => 'No se pudo resolver tu alcance de diocesis/provincia.',

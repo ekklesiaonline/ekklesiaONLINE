@@ -55,6 +55,7 @@ return [
     'registrationUpdated' => 'Registration request updated.',
     'banReasonRequired' => 'A reason is required to ban a registration request.',
     'registrationConsultationSent' => 'Diocesan consultation requested. The registration remains in your parish queue.',
+    'registrationConsultationNotDelivered' => 'Consultation note saved and the registration remains in your parish queue, but no diocesan admin email could be delivered. Please contact your diocese directly.',
     'registrationEscalated' => 'Registration request escalated to a higher-level admin.',
     'escalatedToHigherAdmin' => 'Diocesan consultation requested for review.',
     'invalidBulkAction' => 'The selected bulk action is not valid.',
@@ -68,6 +69,8 @@ return [
     'bulkDeletedPartial' => 'Deleted {0} of {1} registration(s).',
     'bulkEscalatedSuccess' => 'Requested diocesan consultation for {0} registration(s).',
     'bulkEscalatedPartial' => 'Requested diocesan consultation for {0} of {1} registration(s).',
+    'bulkConsultationNotDelivered' => 'Saved consultation note for {0} registration(s) in your parish queue, but no diocesan admin email could be delivered. Please contact your diocese directly.',
+    'bulkConsultationPartialNotDelivered' => 'Saved consultation note for {0} of {1} registration(s) in your parish queue, but no diocesan admin email could be delivered. Please contact your diocese directly.',
     'bulkActionFailed' => 'Bulk action failed. No registrations were updated.',
 
     'dioceseProvinceScopeResolveFailed' => 'Unable to resolve your diocese/province scope.',

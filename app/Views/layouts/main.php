@@ -335,6 +335,13 @@
                     </div>
                 <?php endif; ?>
 
+                <?php if (session()->has('warning')): ?>
+                    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                        <?= esc(session('warning')) ?>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <?php endif; ?>
+
                 <?php if (session()->has('error')): ?>
                     <div class="alert alert-danger alert-dismissible fade show" role="alert">
                         <?= esc(session('error')) ?>

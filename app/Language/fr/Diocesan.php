@@ -54,6 +54,7 @@ return [
     'registrationUpdated' => 'Demande d\'inscription mise a jour.',
     'banReasonRequired' => 'Un motif est requis pour bannir une demande d\'inscription.',
     'registrationConsultationSent' => 'Consultation diocesaine demandee. L\'inscription reste dans la file de votre paroisse.',
+    'registrationConsultationNotDelivered' => 'La note de consultation a ete enregistree et l\'inscription reste dans la file de votre paroisse, mais aucun courriel n\'a pu etre remis a un administrateur diocesain. Veuillez contacter directement votre diocese.',
     'registrationEscalated' => 'Demande d\'inscription escaladee a un administrateur superieur.',
     'escalatedToHigherAdmin' => 'Consultation diocesaine demandee pour examen.',
     'invalidBulkAction' => 'L\'action grouppee selectionnee n\'est pas valide.',
@@ -67,6 +68,8 @@ return [
     'bulkDeletedPartial' => '{0} inscription(s) sur {1} supprimee(s).',
     'bulkEscalatedSuccess' => 'Consultation diocesaine demandee pour {0} inscription(s).',
     'bulkEscalatedPartial' => 'Consultation diocesaine demandee pour {0} inscription(s) sur {1}.',
+    'bulkConsultationNotDelivered' => 'Note de consultation enregistree pour {0} inscription(s) dans la file de votre paroisse, mais aucun courriel n\'a pu etre remis a un administrateur diocesain. Veuillez contacter directement votre diocese.',
+    'bulkConsultationPartialNotDelivered' => 'Note de consultation enregistree pour {0} inscription(s) sur {1} dans la file de votre paroisse, mais aucun courriel n\'a pu etre remis a un administrateur diocesain. Veuillez contacter directement votre diocese.',
     'bulkActionFailed' => 'L\'action grouppee a echoue. Aucune inscription n\'a ete mise a jour.',
 
     'dioceseProvinceScopeResolveFailed' => 'Impossible de resoudre votre portee diocese/province.',

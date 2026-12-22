@@ -107,10 +107,11 @@ class RegistrationRequests extends BaseController
             }
         }
 
+        $consultDelivered = 0;
         if ($action === 'escalate' && $consultedRequestIds !== []) {
             try {
                 $requesterNames = $this->resolveRequesterDisplayNames($consultedRequestIds);
-                (new \App\Services\RegistrationNotificationService())->notifyDiocesanConsultation(
+                $consultDelivered = $this->registrationNotificationService()->notifyDiocesanConsultation(
                     (int) $scope['parish_id'],
                     $requesterNames,
                     $consultNotes,
@@ -122,6 +123,14 @@ class RegistrationRequests extends BaseController
         }
 
         $total = count($requestIds);
+
+        if ($action === 'escalate' && $successCount > 0 && $consultDelivered < 1) {
+            if ($successCount === $total) {
+                return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationNotDelivered', [$successCount]));
+            }
+
+            return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationPartialNotDelivered', [$successCount, $total]));
+        }
 
         $successKey = match ($action) {
             'approve' => 'Diocesan.bulkApprovedSuccess',
@@ -165,11 +174,12 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', $error);
         }
 
+        $delivered = 0;
         try {
             $reqRow = model('UserRegistrationRequestModel')->find($requestId);
             $targetUserId = (int) ($reqRow['user_id'] ?? 0);
             $requesterNames = $this->resolveRequesterDisplayNames([$requestId]);
-            (new \App\Services\RegistrationNotificationService())->notifyDiocesanConsultation(
+            $delivered = $this->registrationNotificationService()->notifyDiocesanConsultation(
                 (int) $scope['parish_id'],
                 $requesterNames,
                 $notes,
@@ -178,6 +188,10 @@ class RegistrationRequests extends BaseController
             );
         } catch (\Throwable $e) {
             log_message('warning', 'Diocesan consultation notification failed: {error}', ['error' => $e->getMessage()]);
+        }
+
+        if ($delivered < 1) {
+            return $this->redirectModeration('warning', lang('Diocesan.registrationConsultationNotDelivered'));
         }
 
         return $this->redirectModeration('success', lang('Diocesan.registrationConsultationSent'));
@@ -285,6 +299,11 @@ class RegistrationRequests extends BaseController
         }
 
         return $names;
+    }
+
+    protected function registrationNotificationService(): \App\Services\RegistrationNotificationService
+    {
+        return new \App\Services\RegistrationNotificationService();
     }
 
     private function resolveParishModerationScope(): ?array
