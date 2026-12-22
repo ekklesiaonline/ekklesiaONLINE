@@ -52,6 +52,11 @@ final class ClergyAuthorizationService
             'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
             'order' => 'priest',
         ],
+        'registration.moderate' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
     ];
 
     /** @var callable(int,string):bool|null */
@@ -316,7 +321,7 @@ final class ClergyAuthorizationService
             if (($parish['congregation_type'] ?? '') !== 'cathedral') {
                 return false;
             }
-            if (in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage'], true)
+            if (in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)
                 && (int) ($office['pastoral_in_charge'] ?? 0) !== 1) {
                 return false;
             }

@@ -24,11 +24,11 @@ final class ClergyReviewService
         'diocesan_bishop' => [
             'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify', 'clergy.transfer.sign', 'clergy.transfer.process',
         ],
-        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
-        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'governance.report.finalize_clergy'],
+        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
         'regional_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'deanery_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'coadjutor_bishop' => [],
@@ -1115,15 +1115,24 @@ final class ClergyReviewService
             ]);
             $start = max($now, ! empty($position['started_at']) ? $position['started_at'] . ' 00:00:00' : $now);
             $end = ! empty($position['ended_at']) ? $position['ended_at'] . ' 23:59:59' : null;
+            $isNonInChargeCathedralDean = (string) $position['role_code'] === 'cathedral_dean'
+                && (int) ($position['pastoral_in_charge'] ?? 0) !== 1;
             foreach (self::OFFICE_PERMISSIONS[(string) $position['role_code']] as $permission) {
-                $this->db->table('clergy_access_grant')->insert([
-                    'user_id' => (int) $position['user_id'], 'permission' => $permission,
-                    'scope_type' => $scope, 'scope_id' => $scopeId,
-                    'source_position_id' => $positionId, 'grant_type' => 'office',
-                    'granted_by_user_id' => $reviewerId,
-                    'starts_at' => $start, 'ends_at' => $end, 'created_at' => $now,
-                ]);
-                $this->provisionShieldPermission((int) $position['user_id'], $permission, $positionId, $now);
+                if ($isNonInChargeCathedralDean
+                    && in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)) {
+                    continue;
+                }
+                $this->provisionOfficePermission(
+                    (int) $position['user_id'],
+                    $positionId,
+                    $permission,
+                    $scope,
+                    $scopeId,
+                    $reviewerId,
+                    $start,
+                    $end,
+                    $now
+                );
             }
             if ($this->db->transStatus() === false) {
                 $this->db->transRollback();
@@ -1879,6 +1888,36 @@ final class ClergyReviewService
         return (int) ($row['diocese_id'] ?? 0);
     }
 
+    /**
+     * Provision one office clergy_access_grant row and its managed Shield permission.
+     * Caller is responsible for transaction boundaries and eligibility/idempotency checks.
+     */
+    public function provisionOfficePermission(
+        int $userId,
+        int $positionId,
+        string $permission,
+        string $scope,
+        int $scopeId,
+        int $grantedByUserId,
+        string $startsAt,
+        ?string $endsAt,
+        string $now
+    ): void {
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id'            => $userId,
+            'permission'         => $permission,
+            'scope_type'         => $scope,
+            'scope_id'           => $scopeId,
+            'source_position_id' => $positionId,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $grantedByUserId,
+            'starts_at'          => $startsAt,
+            'ends_at'            => $endsAt,
+            'created_at'         => $now,
+        ]);
+        $this->provisionShieldPermission($userId, $permission, $positionId, $now);
+    }
+
     private function provisionShieldPermission(int $userId, string $permission, int $sourceId, string $now,
         string $sourceType = 'office'): void
     {
@@ -1896,7 +1935,14 @@ final class ClergyReviewService
         $managed = $this->db->table('permission_role_sync_managed')
             ->where('user_id', $userId)->where('permission', $permission)
             ->where('permission_user_id', $permissionId)->countAllResults() > 0;
-        if ($existing === null || $managed) {
+        if (($existing === null || $managed)
+            && $this->db->table('permission_role_sync_managed')
+                ->where('user_id', $userId)
+                ->where('permission', $permission)
+                ->where('permission_user_id', $permissionId)
+                ->where('source_type', $sourceType)
+                ->where('source_key', (string) $sourceId)
+                ->countAllResults() === 0) {
             $this->db->table('permission_role_sync_managed')->insert([
                 'user_id' => $userId, 'permission' => $permission,
                 'permission_user_id' => $permissionId,
