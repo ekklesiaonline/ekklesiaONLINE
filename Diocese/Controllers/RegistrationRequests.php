@@ -418,17 +418,25 @@ class RegistrationRequests extends BaseController
     private function resolveParishModerationScope(): ?array
     {
         $rawModParish = $this->request->getPost('moderation_parish_id');
-        if ($rawModParish !== null && $rawModParish !== '') {
-            if (is_int($rawModParish) && $rawModParish > 0) {
-                $parishId = $rawModParish;
-            } elseif (is_string($rawModParish) && ctype_digit(trim($rawModParish)) && (int) trim($rawModParish) > 0) {
-                $parishId = (int) trim($rawModParish);
-            } else {
-                return null;
-            }
-        } else {
-            $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $normalizedModParish = is_int($rawModParish)
+            ? (string) $rawModParish
+            : (is_string($rawModParish) ? trim($rawModParish) : $rawModParish);
+
+        service('validation')->reset();
+        if (!$this->validateData(
+            ['moderation_parish_id' => $normalizedModParish],
+            ['moderation_parish_id' => 'permit_empty|string|is_natural_no_zero'],
+            ['moderation_parish_id' => [
+                'string'             => lang('Diocesan.accessDeniedDiocesanAdmin'),
+                'is_natural_no_zero' => lang('Diocesan.accessDeniedDiocesanAdmin'),
+            ]]
+        )) {
+            return null;
         }
+
+        $parishId = ($normalizedModParish !== null && $normalizedModParish !== '')
+            ? (int) $normalizedModParish
+            : (int) ($this->getOperationalParishId() ?? 0);
 
         if ($parishId <= 0) {
             return null;

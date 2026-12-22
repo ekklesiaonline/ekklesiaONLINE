@@ -849,6 +849,19 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         $controller->escalate($req['reqId']);
         self::assertSame($expectedTooLong, session()->getFlashdata('error'));
 
+        // 5. Malformed moderation_parish_id rejected cleanly by CI4 Validation on single actions
+        foreach (['0', 'abc', ['1']] as $badModParish) {
+            session()->remove(['success', 'warning', 'error']);
+            $request->setGlobal('post', ['moderation_parish_id' => $badModParish]);
+            $controller->approve($req['reqId']);
+            self::assertSame(lang('Diocesan.accessDeniedDiocesanAdmin'), session()->getFlashdata('error'));
+
+            session()->remove(['success', 'warning', 'error']);
+            $request->setGlobal('post', ['moderation_parish_id' => $badModParish]);
+            $controller->dismiss($req['reqId']);
+            self::assertSame(lang('Diocesan.accessDeniedDiocesanAdmin'), session()->getFlashdata('error'));
+        }
+
         $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
         self::assertSame('pending_review', (string) ($row['status'] ?? ''));
         self::assertNull($row['review_notes']);
