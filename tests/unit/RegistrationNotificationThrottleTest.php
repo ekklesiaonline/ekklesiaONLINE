@@ -65,4 +65,26 @@ final class RegistrationNotificationThrottleTest extends CIUnitTestCase
         $this->assertSame(1, $throttle->acquire('consult:42', 1000));
         $this->assertSame(2, $throttle->acquire('oversight:42', 1000));
     }
+
+    public function testStaleBucketNeverErasesActiveWindow(): void
+    {
+        $throttle = new RegistrationNotificationThrottle($this->db);
+
+        // Interleave N, N+1, N, N+1 — the delayed write from the old window
+        // must not reset the counter the new window has already claimed.
+        $this->assertSame(1, $throttle->acquire('oversight:42', 1000));
+        $this->assertSame(1, $throttle->acquire('oversight:42', 1001));
+
+        // Straggler from the old window: the row stays in bucket 1001.
+        $throttle->acquire('oversight:42', 1000);
+        $row = $this->db->table('registration_notification_throttle')
+            ->where('throttle_key', 'oversight:42')
+            ->get()
+            ->getRowArray();
+        $this->assertSame('1001', (string) $row['bucket'], 'A stale bucket must never move the row backwards.');
+
+        // The next legitimate acquisition in the active window continues the
+        // count instead of restarting at slot one.
+        $this->assertSame(2, $throttle->acquire('oversight:42', 1001));
+    }
 }
