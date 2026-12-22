@@ -84,15 +84,16 @@ class RegistrationNotificationService
             return;
         }
 
-        $parishName = $this->hierarchy->nameFor('parish', $parishId);
+        $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
 
-        $requesterName = trim($firstName . ' ' . $lastName);
+        $requesterName = $this->sanitizePlainLine($firstName . ' ' . $lastName);
+        $cleanEmail = $this->sanitizePlainLine($emailAddress);
         $dashboardUrl = base_url('people#pendingRegistrationsCard');
         $subject = lang('Auth.registrationPendingSubject');
         $message = lang('Auth.registrationPendingBody', [
             $parishName !== '' ? $parishName : lang('Auth.registrationPendingUnknown'),
             $requesterName !== '' ? $requesterName : lang('Auth.registrationPendingNoName'),
-            $emailAddress,
+            $cleanEmail,
             $requestId,
             $dashboardUrl,
         ]);
@@ -102,6 +103,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['parish_id' => $parishId]);
+                $email->setMailType('text');
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -251,7 +253,7 @@ class RegistrationNotificationService
             return 0;
         }
 
-        $parishName = $this->hierarchy->nameFor('parish', $parishId);
+        $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
         $displayParish = $parishName !== '' ? $parishName : lang('Auth.registrationPendingUnknown');
         $dashboardUrl = base_url('diocese/dashboard');
         $subject = lang('Auth.registrationOversightSubject');
@@ -264,6 +266,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['diocese_id' => $dioceseId]);
+                $email->setMailType('text');
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -325,13 +328,16 @@ class RegistrationNotificationService
             return 0;
         }
 
-        $parishName = $this->hierarchy->nameFor('parish', $parishId);
+        $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
         $displayParish = $parishName !== '' ? $parishName : lang('Auth.registrationPendingUnknown');
-        $cleanNames = array_values(array_filter(array_map('trim', $requesterNames), static fn (string $n): bool => $n !== ''));
+        $cleanNames = array_values(array_filter(
+            array_map(fn ($name): string => $this->sanitizePlainLine((string) $name), $requesterNames),
+            static fn (string $n): bool => $n !== ''
+        ));
         if ($cleanNames === []) {
             $cleanNames = [lang('Auth.registrationPendingNoName')];
         }
-        $cleanNote = trim($moderatorNote);
+        $cleanNote = $this->sanitizePlainBlock($moderatorNote);
         if ($cleanNote === '') {
             $cleanNote = lang('Diocesan.escalatedToHigherAdmin');
         }
@@ -348,6 +354,7 @@ class RegistrationNotificationService
         foreach ($recipients as $recipient) {
             try {
                 $email = $this->emailScope->mailer(['parish_id' => $parishId]);
+                $email->setMailType('text');
                 $email->setTo($recipient);
                 $email->setSubject($subject);
                 $email->setMessage($message);
@@ -447,5 +454,20 @@ class RegistrationNotificationService
         } catch (\Throwable $e) {
             log_message('warning', 'Failed writing registration audit log: {message}', ['message' => $e->getMessage()]);
         }
+    }
+
+    private function sanitizePlainLine(string $value): string
+    {
+        $cleaned = preg_replace('/[\r\n\x00-\x1F\x7F]+/', ' ', $value);
+
+        return trim($cleaned ?? $value);
+    }
+
+    private function sanitizePlainBlock(string $value): string
+    {
+        $normalized = str_replace(["\r\n", "\r"], "\n", $value);
+        $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $normalized);
+
+        return trim($cleaned ?? $normalized);
     }
 }

@@ -393,4 +393,101 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
         $this->assertStringNotContainsString('last_name', $section);
         $this->assertStringNotContainsString("['email']", $section);
     }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testRegistrationEmailsUsePlainTextMailTypeAndNeutralizeMarkupAndNewlineInjection(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => "St. Mark\r\nParish", 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        // Parish admin
+        $this->db->table('users')->insert(['username' => 'parish_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $parishAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $parishAdmId, 'type' => 'email_password', 'secret' => 'parish.mod@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $parishAdmId, 'group' => AuthGroups::PARISH_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $parishAdmId, 'parish_id' => 100, 'first_name' => 'Parish', 'last_name' => 'Mod', 'created_at' => date('Y-m-d H:i:s')]);
+
+        // Diocese admin
+        $this->db->table('users')->insert(['username' => 'diocese_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dioceseAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $dioceseAdmId, 'type' => 'email_password', 'secret' => 'diocese.mod@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioceseAdmId, 'group' => AuthGroups::DIOCESE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dioceseAdmId, 'diocese_id' => 10, 'first_name' => 'Diocese', 'last_name' => 'Mod', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $captured = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$captured) {
+            return new class($captured) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+                private string $capturedBody = '';
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->mailType = 'html';
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function setMessage($body)
+                {
+                    $this->capturedBody = (string) $body;
+                    return parent::setMessage($body);
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->recorder[] = [
+                        'to'       => $this->recipients ?? [],
+                        'mailType' => $this->mailType,
+                        'body'     => $this->capturedBody,
+                    ];
+                    return true;
+                }
+            };
+        });
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+
+        $markupName = "<a href=\"https://evil.example\">Verify</a>\r\nFake Line";
+
+        // 1. Pending review mail to parish moderators
+        $service->notifyParishAdminsOfPendingReview(
+            100,
+            55,
+            88,
+            $markupName,
+            'Applicant',
+            "user@example.org\r\nBcc: spoof@example.org",
+            'profile',
+            ['parish_id', 'diocese_id', 'province_id'],
+            88
+        );
+
+        // 2. Count-only diocesan oversight mail
+        $service->notifyDiocesanOversight(100, 3, false, 'profile', $dioceseAdmId, 88);
+
+        // 3. Diocesan consultation mail
+        $service->notifyDiocesanConsultation(
+            100,
+            [$markupName . ' Applicant'],
+            "Note line 1\r\nNote line 2",
+            $parishAdmId,
+            88
+        );
+
+        $this->assertCount(3, $captured);
+        foreach ($captured as $sent) {
+            $this->assertSame('text', $sent['mailType']);
+            $this->assertStringNotContainsString("\r", $sent['body']);
+        }
+
+        // Single-line fields have newlines collapsed to spaces (preventing spoofed lines)
+        $this->assertStringContainsString('<a href="https://evil.example">Verify</a> Fake Line Applicant', $captured[0]['body']);
+        $this->assertStringContainsString('user@example.org Bcc: spoof@example.org', $captured[0]['body']);
+        $this->assertStringContainsString('St. Mark Parish', $captured[1]['body']);
+        $this->assertStringContainsString('<a href="https://evil.example">Verify</a> Fake Line Applicant', $captured[2]['body']);
+        $this->assertStringContainsString("Note line 1\nNote line 2", $captured[2]['body']);
+    }
 }
