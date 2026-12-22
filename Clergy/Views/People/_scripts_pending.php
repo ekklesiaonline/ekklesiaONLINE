@@ -136,80 +136,9 @@
                 const actionModal = getPendingActionModal();
                 if (actionModal) {
                     actionModal.show();
-                } else if (typeof Swal !== 'undefined') {
-                    const swalOpts = {
-                        title: title,
-                        text: template.replace('{0}', String(count)),
-                        icon: 'question',
-                        showCancelButton: true,
-                        confirmButtonText: title,
-                        cancelButtonText: '<?= esc(lang('App.cancel'), 'js') ?>',
-                        confirmButtonColor: getSwalColor(color)
-                    };
-                    if (action === 'ban') {
-                        swalOpts.input = 'textarea';
-                        swalOpts.inputLabel = '<?= esc(lang('Dashboard.banReasonLabel'), 'js') ?>';
-                        swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };
-                        swalOpts.inputValidator = function(value) {
-                            const trimmed = (value || '').trim();
-                            if (trimmed === '') {
-                                return banReasonRequiredMsg;
-                            }
-                            if (trimmed.length > maxNoteLength) {
-                                return noteTooLongMsg;
-                            }
-                            return null;
-                        };
-                    } else if (action === 'escalate') {
-                        swalOpts.input = 'textarea';
-                        swalOpts.inputLabel = '<?= esc(lang('Dashboard.consultNotesLabel'), 'js') ?>';
-                        swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };
-                        swalOpts.inputValidator = function(value) {
-                            const trimmed = (value || '').trim();
-                            return trimmed.length > maxNoteLength ? noteTooLongMsg : null;
-                        };
-                    }
-                    Swal.fire(swalOpts).then(function(result) {
-                        if (result.isConfirmed) {
-                            if (action === 'ban' && banReasonInput) {
-                                banReasonInput.disabled = false;
-                                banReasonInput.value = (result.value || '').trim();
-                            } else if (action === 'escalate' && consultNotesInput) {
-                                consultNotesInput.disabled = false;
-                                consultNotesInput.value = (result.value || '').trim();
-                            }
-                            bulkForm.submit();
-                        }
-                    });
-                } else if (action === 'ban') {
-                    const reason = window.prompt(banReasonRequiredMsg);
-                    if (reason !== null) {
-                        const trimmed = reason.trim();
-                        if (trimmed.length > maxNoteLength) {
-                            alert(noteTooLongMsg);
-                        } else if (trimmed !== '') {
-                            if (banReasonInput) {
-                                banReasonInput.disabled = false;
-                                banReasonInput.value = trimmed;
-                            }
-                            bulkForm.submit();
-                        }
-                    }
-                } else if (confirm(template.replace('{0}', String(count)))) {
-                    bulkForm.submit();
                 }
             });
         });
 
-        function getSwalColor(color) {
-            const colors = {
-                success: '#198754',
-                warning: '#ffc107',
-                danger: '#dc3545',
-                info: '#0dcaf0',
-                secondary: '#6c757d'
-            };
-            return colors[color] || '#6c757d';
-        }
     })();
 </script>

@@ -326,3 +326,18 @@
     color: var(--bs-primary);
     font-size: 1.15rem;
 }
+
+/* SweetAlert2 dark-theme bridge: mirrors the official [data-swal2-theme=dark]
+   palette, keyed on the app's own data-bs-theme so manual theme toggles and
+   OS-independent choices are respected. html[...] beats :root specificity. */
+html[data-bs-theme='dark'] {
+    --swal2-dark-theme-black: #19191a;
+    --swal2-dark-theme-white: #e1e1e1;
+    --swal2-background: var(--swal2-dark-theme-black);
+    --swal2-color: var(--swal2-dark-theme-white);
+    --swal2-footer-border-color: #555;
+    --swal2-input-background: color-mix(in srgb, var(--swal2-dark-theme-black), var(--swal2-dark-theme-white) 10%);
+    --swal2-validation-message-background: color-mix(in srgb, var(--swal2-dark-theme-black), var(--swal2-dark-theme-white) 10%);
+    --swal2-validation-message-color: var(--swal2-dark-theme-white);
+    --swal2-timer-progress-bar-background: rgba(255, 255, 255, 0.7);
+}

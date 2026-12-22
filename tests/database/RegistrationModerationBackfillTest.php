@@ -771,13 +771,18 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertSame('banned', (string) ($row['status'] ?? ''));
         self::assertSame($exactLimit, (string) ($row['review_notes'] ?? ''));
 
-        // 4. SweetAlert script enforces maxlength and inputValidator for both ban and escalate
+        // 4. Client-side enforcement: submit-time validation plus native maxlength caps for both ban and escalate
         $script = file_get_contents(ROOTPATH . 'Clergy/Views/People/_scripts_pending.php');
         self::assertNotFalse($script);
         self::assertStringContainsString('const maxNoteLength = 1000;', $script);
-        self::assertStringContainsString('swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };', $script);
         self::assertStringContainsString('noteTooLongMsg', $script);
-        self::assertGreaterThanOrEqual(2, substr_count($script, 'swalOpts.inputValidator = function(value)'));
+        // Bootstrap-modal submit-time validation rejects overlong notes for both actions
+        self::assertGreaterThanOrEqual(2, substr_count($script, 'setCustomValidity(noteTooLongMsg)'));
+
+        // Modal textareas natively cap input at the note limit
+        $modal = file_get_contents(ROOTPATH . 'Clergy/Views/People/_index_pending.php');
+        self::assertNotFalse($modal);
+        self::assertGreaterThanOrEqual(2, substr_count($modal, 'maxlength="1000"'));
     }
 
     public function testBulkActionAndSingleActionsUseCi4ValidationAndRejectMalformedPayloads(): void
