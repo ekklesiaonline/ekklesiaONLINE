@@ -23,6 +23,14 @@ use CodeIgniter\Database\BaseConnection;
  * Rows are stable per key and rewritten in place when the window rolls
  * over, so no expired state accumulates.
  *
+ * Buckets advance monotonically: a delayed acquisition carrying an older
+ * bucket (a straggler frozen across a window boundary) never rewrites the
+ * row, so it cannot erase slots the new window has already claimed. The
+ * straggler is reported the current count rather than position 1; in the
+ * microscopic boundary-straddle case that can yield at most one extra
+ * batch — a legitimate notification — while the counter and the window
+ * stay intact.
+ *
  * Failure posture is fail-open (position 1 = deliver): flood protection
  * must never break legitimate notification delivery, and a missing table
  * simply means the rollout migration has not run yet.
@@ -68,8 +76,10 @@ final class RegistrationNotificationThrottle
             "INSERT INTO {$table} (throttle_key, bucket, slot_count, updated_at)
              VALUES (?, ?, LAST_INSERT_ID(1), ?)
              ON DUPLICATE KEY UPDATE
-                 slot_count = LAST_INSERT_ID(IF(bucket = VALUES(bucket), slot_count + 1, 1)),
-                 bucket     = VALUES(bucket),
+                 slot_count = LAST_INSERT_ID(IF(bucket <= VALUES(bucket),
+                     IF(bucket = VALUES(bucket), slot_count + 1, 1),
+                     slot_count)),
+                 bucket     = IF(VALUES(bucket) > bucket, VALUES(bucket), bucket),
                  updated_at = VALUES(updated_at)",
             [$key, $bucket, date('Y-m-d H:i:s')]
         );
@@ -95,8 +105,11 @@ final class RegistrationNotificationThrottle
             "INSERT INTO {$table} (throttle_key, bucket, slot_count, updated_at)
              VALUES (?, ?, 1, ?)
              ON CONFLICT(throttle_key) DO UPDATE SET
-                 slot_count = CASE WHEN bucket = excluded.bucket THEN slot_count + 1 ELSE 1 END,
-                 bucket     = excluded.bucket,
+                 slot_count = CASE
+                     WHEN bucket < excluded.bucket THEN 1
+                     WHEN bucket = excluded.bucket THEN slot_count + 1
+                     ELSE slot_count END,
+                 bucket     = MAX(bucket, excluded.bucket),
                  updated_at = excluded.updated_at",
             [$key, $bucket, $now]
         );
