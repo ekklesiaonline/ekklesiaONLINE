@@ -67,6 +67,8 @@ This file is the single source of truth for which documentation should be retain
   Step-by-step Diocesan Admin and Ordinary tutorial for inviting clergy, verifying ordinations and canonical standing, appointing and approving parish/deanery/diocesan offices, handling Ordinary vacancy, and managing portal access.
 - `docs/DEANERY_AUTHORIZATION.md`
   Canonical deanery scoping policy: deanery creation/membership, regional-dean office scope, and deanery routes.
+- `docs/REGISTRATION_MODERATION_AUTHORITY.md`
+  Canonical registration moderation authority policy: TEC polity baseline, dual-path parishadmin and clergy-in-charge (`registration.moderate`) model, consultation semantics, PII minimization, and visitor-vs-member boundary.
 - `docs/CONTENT_SECURITY_POLICY.md`
   Canonical CSP directive set, approved external origins, and the `{csp-script-nonce}`/`{csp-style-nonce}` view convention.
 - `docs/LAUNCH_READINESS.md`
