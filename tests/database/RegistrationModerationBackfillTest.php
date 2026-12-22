@@ -1,0 +1,503 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Database;
+
+use App\Services\ClergyAuthorizationService;
+use App\Services\ClergyGrantReconciliationService;
+use App\Services\ClergyReviewService;
+use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Entities\User;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use Config\Services;
+use Diocese\Controllers\RegistrationRequests;
+
+/**
+ * @internal
+ */
+final class RegistrationModerationBackfillTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+
+    protected $migrate = true;
+    protected $refresh = true;
+    private string $previousDefaultGroup = 'default';
+    /** @var array<string, list<int>> */
+    private array $created = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $databaseConfig = config('Database');
+        $this->previousDefaultGroup = (string) ($databaseConfig->defaultGroup ?? 'default');
+        $databaseConfig->defaultGroup = 'tests';
+        helper('auth');
+        Services::reset(true);
+        $this->ensureRegistrationRequestsTable();
+        $this->ensureParishRoleAuditLogTable();
+    }
+
+    protected function tearDown(): void
+    {
+        $databaseConfig = config('Database');
+        $databaseConfig->defaultGroup = $this->previousDefaultGroup;
+
+        try {
+            $this->db->query('DROP TABLE IF EXISTS ' . $this->db->protectIdentifiers('user_registration_requests', true, false));
+            $this->db->resetDataCache();
+        } catch (\Throwable $e) {
+        }
+
+        if (! empty($this->created['diocese'])) {
+            $deaneryIds = array_column(
+                $this->db->table('deanery')->whereIn('diocese_id', $this->created['diocese'])->get()->getResultArray(),
+                'id'
+            );
+            if ($deaneryIds !== []) {
+                $this->db->table('deanery_parish_membership')->whereIn('deanery_id', $deaneryIds)->delete();
+            }
+            $this->db->table('deanery')->whereIn('diocese_id', $this->created['diocese'])->delete();
+        }
+        if (! empty($this->created['users'])) {
+            if ($this->db->tableExists('parish_role_audit_log')) {
+                $this->db->table('parish_role_audit_log')->whereIn('target_user_id', $this->created['users'])->delete();
+            }
+            $this->db->table('parish_affiliation')->whereIn('linked_user_id', $this->created['users'])->delete();
+            $this->db->table('permission_role_sync_managed')->whereIn('user_id', $this->created['users'])->delete();
+            $this->db->table('auth_permissions_users')->whereIn('user_id', $this->created['users'])->delete();
+            $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
+        }
+        foreach ([
+            'clergy_access_grant',
+            'clergy_ordination',
+            'clergy_canonical_status',
+            'leadership_position',
+            'user_person',
+            'profile',
+            'auth_identities',
+            'users',
+            'person',
+            'parish',
+            'diocese',
+            'province',
+        ] as $table) {
+            if (! empty($this->created[$table])) {
+                $this->db->table($table)->whereIn('id', $this->created[$table])->delete();
+            }
+        }
+        $this->created = [];
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session()->destroy();
+        }
+        $_SESSION = [];
+        $_POST = [];
+        $_GET = [];
+        $_REQUEST = [];
+        \CodeIgniter\Config\Factories::reset('models');
+        Services::reset(true);
+        parent::tearDown();
+    }
+
+    public function testBackfillDryRunApplyIdempotencyRevocationSafetyAndReconciliation(): void
+    {
+        [$dioceseId, $parishId, $cathedralId, $missionId, $reviewerId] = $this->seedHierarchyAndReviewer();
+
+        // 1. Eligible approved rector (no registration.moderate grant yet)
+        [$rectorUser, $rectorPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-15', '2028-12-31', $reviewerId);
+        // 2. Eligible approved vicar (no registration.moderate grant yet)
+        [$vicarUser, $vicarPos] = $this->createApprovedParishCleric($dioceseId, $missionId, 'vicar', 1, 'resident', true, '2026-02-01', null, $reviewerId);
+        // 3. Eligible cathedral_dean with pastoral_in_charge = 1
+        [$deanInChargeUser, $deanInChargePos] = $this->createApprovedParishCleric($dioceseId, $cathedralId, 'cathedral_dean', 1, 'resident', true, '2026-02-10', null, $reviewerId);
+        // 4. Ineligible cathedral_dean with pastoral_in_charge = 0
+        [$deanNoChargeUser, $deanNoChargePos] = $this->createApprovedParishCleric($dioceseId, $cathedralId, 'cathedral_dean', 0, 'resident', true, '2026-02-10', null, $reviewerId);
+        // 5. Ineligible suspended priest_in_charge
+        [$suspUser, $suspPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'priest_in_charge', 1, 'suspended', true, '2026-02-15', null, $reviewerId);
+        // 6. Explicitly revoked vicar grant (must NEVER be revived)
+        [$revokedVicarUser, $revokedVicarPos] = $this->createApprovedParishCleric($dioceseId, $missionId, 'vicar', 1, 'resident', true, '2026-03-01', null, $reviewerId);
+        $this->db->table('clergy_access_grant')->insert([
+            'user_id'            => $revokedVicarUser,
+            'permission'         => 'registration.moderate',
+            'scope_type'         => 'parish',
+            'scope_id'           => $missionId,
+            'source_position_id' => $revokedVicarPos,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $reviewerId,
+            'starts_at'          => '2026-03-01 00:00:00',
+            'revoked_at'         => date('Y-m-d H:i:s'),
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        // 7. Regional dean (not in target role_codes)
+        $deaneryId = $this->insertRow('deanery', ['diocese_id' => $dioceseId, 'code' => 'D-1', 'name' => 'Deanery 1']);
+        [$regUser, $regPerson] = $this->createClergyUser($dioceseId, 'resident', true);
+        $this->insertRow('leadership_position', [
+            'user_id' => $regUser, 'person_id' => $regPerson, 'scope_type' => 'deanery', 'deanery_id' => $deaneryId,
+            'role_code' => 'regional_dean', 'title' => 'Regional Dean', 'role_category' => 'clergy',
+            'active' => 1, 'started_at' => '2026-01-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-reg',
+        ]);
+
+        $review = new ClergyReviewService($this->db);
+
+        // Dry-run: must not write grants
+        $dryRun = $review->backfillRegistrationModerate(false);
+        self::assertSame(6, $dryRun['inspected']);
+        self::assertSame(4, $dryRun['eligible']);
+        self::assertSame(3, $dryRun['would_provision']);
+        self::assertSame(0, $dryRun['provisioned']);
+        self::assertSame(1, $dryRun['skipped_revoked']);
+        self::assertSame(2, $dryRun['skipped_ineligible']);
+        self::assertSame(0, $this->db->table('clergy_access_grant')
+            ->where('permission', 'registration.moderate')
+            ->where('revoked_at', null)
+            ->countAllResults());
+
+        // Apply: provisions the 3 eligible offices and skips the revoked one
+        $applied = $review->backfillRegistrationModerate(true);
+        self::assertSame(3, $applied['provisioned']);
+        self::assertSame(1, $applied['skipped_revoked']);
+
+        $rectorGrant = $this->db->table('clergy_access_grant')
+            ->where('source_position_id', $rectorPos)
+            ->where('permission', 'registration.moderate')
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($rectorGrant);
+        self::assertSame('2026-01-15 00:00:00', (string) $rectorGrant['starts_at']);
+        self::assertSame('2028-12-31 23:59:59', (string) $rectorGrant['ends_at']);
+        self::assertSame($reviewerId, (int) $rectorGrant['granted_by_user_id']);
+
+        foreach ([$rectorUser, $vicarUser, $deanInChargeUser] as $uid) {
+            self::assertSame(1, $this->db->table('auth_permissions_users')
+                ->where('user_id', $uid)
+                ->where('permission', 'registration.moderate')
+                ->countAllResults());
+            self::assertSame(1, $this->db->table('permission_role_sync_managed')
+                ->where('user_id', $uid)
+                ->where('permission', 'registration.moderate')
+                ->where('source_type', 'office')
+                ->countAllResults());
+        }
+
+        // Ineligible / revoked actors remain without active grants
+        foreach ([$deanNoChargeUser, $suspUser, $revokedVicarUser] as $uid) {
+            self::assertSame(0, $this->db->table('clergy_access_grant')
+                ->where('user_id', $uid)
+                ->where('permission', 'registration.moderate')
+                ->where('revoked_at', null)
+                ->countAllResults());
+        }
+
+        // Re-apply: idempotent, skips existing + revoked, no duplicate provenance
+        $reapplied = $review->backfillRegistrationModerate(true);
+        self::assertSame(0, $reapplied['provisioned']);
+        self::assertSame(3, $reapplied['skipped_existing']);
+        self::assertSame(1, $reapplied['skipped_revoked']);
+        self::assertSame(1, $this->db->table('permission_role_sync_managed')
+            ->where('user_id', $rectorUser)
+            ->where('permission', 'registration.moderate')
+            ->countAllResults());
+
+        // Grant reconciliation parity: none of the newly provisioned grants are stale
+        $reconcile = (new ClergyGrantReconciliationService($this->db))->reconcile(false);
+        self::assertSame(0, $reconcile['stale_sources']);
+    }
+
+    public function testDualPathControllerPermissionsAndRestrictionsAfterBackfill(): void
+    {
+        [$dioceseId, $parishId, $cathedralId, $missionId, $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rectorUser, $rectorPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+        // Existing appointed rector already holds pastoral.parish.view from pre-rollout approval
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $rectorUser,
+            'permission'         => 'pastoral.parish.view',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishId,
+            'source_position_id' => $rectorPos,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $reviewerId,
+            'starts_at'          => '2026-01-01 00:00:00',
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        [$deanNoChargeUser] = $this->createApprovedParishCleric($dioceseId, $cathedralId, 'cathedral_dean', 0, 'resident', true, '2026-01-01', null, $reviewerId);
+
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        // Dual parishadmin + provinceadmin must be denied
+        $dualUser = $this->insertRow('users', ['username' => 'dual.prov.admin', 'active' => 1]);
+        $this->insertRow('auth_groups_users', ['user_id' => $dualUser, 'group' => 'parishadmin', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->insertRow('auth_groups_users', ['user_id' => $dualUser, 'group' => 'provinceadmin', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->insertRow('profile', ['user_id' => $dualUser, 'parish_id' => $parishId, 'portal_access' => 'enabled']);
+
+        $applicantApprove = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $applicantDismiss = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $applicantConsult = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $applicantBan     = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $applicantFinance = $this->createApplicantRequest($parishId, $dioceseId, 'finance');
+
+        // Backfilled rector (clergy group only, NOT parishadmin)
+        $this->injectAuth($rectorUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parishId);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        // Approve member -> visitor affiliation
+        $respApprove = $controller->approve($applicantApprove['reqId']);
+        self::assertInstanceOf(RedirectResponse::class, $respApprove);
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        $approvedRow = $this->db->table('user_registration_requests')->where('id', $applicantApprove['reqId'])->get()->getRowArray();
+        self::assertSame('approved', (string) ($approvedRow['status'] ?? ''));
+        $aff = $this->db->table('parish_affiliation')->where('linked_user_id', $applicantApprove['userId'])->where('parish_id', $parishId)->get()->getRowArray();
+        self::assertSame('visitor', (string) ($aff['membership_status'] ?? ''));
+
+        // Clergy path rejects non-member requested_role
+        $controller->approve($applicantFinance['reqId']);
+        $financeRow = $this->db->table('user_registration_requests')->where('id', $applicantFinance['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($financeRow['status'] ?? ''));
+
+        // Dismiss
+        $controller->dismiss($applicantDismiss['reqId']);
+        $dismissedRow = $this->db->table('user_registration_requests')->where('id', $applicantDismiss['reqId'])->get()->getRowArray();
+        self::assertSame('dismissed', (string) ($dismissedRow['status'] ?? ''));
+
+        // Consult (escalate)
+        $request->setGlobal('post', ['escalate_notes' => 'Verify prior parish']);
+        $controller->escalate($applicantConsult['reqId']);
+        $consultRow = $this->db->table('user_registration_requests')->where('id', $applicantConsult['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($consultRow['status'] ?? ''));
+        self::assertSame('Verify prior parish', (string) ($consultRow['review_notes'] ?? ''));
+
+        // Ban without reason rejected, then ban with reason succeeds
+        $request->setGlobal('post', ['ban_reason' => '   ']);
+        $controller->ban($applicantBan['reqId']);
+        $banRow1 = $this->db->table('user_registration_requests')->where('id', $applicantBan['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($banRow1['status'] ?? ''));
+
+        $request->setGlobal('post', ['ban_reason' => 'Confirmed bot spam']);
+        $controller->ban($applicantBan['reqId']);
+        $banRow2 = $this->db->table('user_registration_requests')->where('id', $applicantBan['reqId'])->get()->getRowArray();
+        self::assertSame('banned', (string) ($banRow2['status'] ?? ''));
+        self::assertSame('Confirmed bot spam', (string) ($banRow2['review_notes'] ?? ''));
+
+        // Dual parishadmin + provinceadmin is denied
+        $this->injectAuth($dualUser, ['member.view', 'registration.moderate'], ['parishadmin', 'provinceadmin']);
+        $dualController = new RegistrationRequests();
+        $dualController->initController($request, service('response'), service('logger'));
+        $dualController->approve($applicantFinance['reqId']);
+        $stillPending = $this->db->table('user_registration_requests')->where('id', $applicantFinance['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($stillPending['status'] ?? ''));
+
+        // Cathedral dean with pastoral_in_charge = 0 is denied
+        $this->injectAuth($deanNoChargeUser, ['member.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $cathedralId);
+        $deanController = new RegistrationRequests();
+        $deanController->initController($request, service('response'), service('logger'));
+        $cathedralReq = $this->createApplicantRequest($cathedralId, $dioceseId, 'member');
+        $deanController->approve($cathedralReq['reqId']);
+        $stillPendingCath = $this->db->table('user_registration_requests')->where('id', $cathedralReq['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($stillPendingCath['status'] ?? ''));
+    }
+
+    private function seedHierarchyAndReviewer(): array
+    {
+        $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);
+        $dioceseId   = $this->insertRow('diocese', ['province_id' => $provinceId, 'name' => 'Diocese Backfill']);
+        $parishId    = $this->insertRow('parish', ['diocese_id' => $dioceseId, 'name' => 'Parish Backfill', 'congregation_type' => 'parish']);
+        $cathedralId = $this->insertRow('parish', ['diocese_id' => $dioceseId, 'name' => 'Cathedral Backfill', 'congregation_type' => 'cathedral']);
+        $missionId   = $this->insertRow('parish', ['diocese_id' => $dioceseId, 'name' => 'Mission Backfill', 'congregation_type' => 'mission']);
+        $reviewerId  = $this->insertRow('users', ['username' => 'bishop.reviewer.' . uniqid(), 'active' => 1]);
+
+        return [$dioceseId, $parishId, $cathedralId, $missionId, $reviewerId];
+    }
+
+    private function createClergyUser(int $dioceseId, string $standingCode, bool $portalEnabled): array
+    {
+        $personId = $this->insertRow('person', ['first_name' => 'Cleric', 'last_name' => 'Test']);
+        $userId   = $this->insertRow('users', ['username' => 'cleric.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'cleric.' . uniqid() . '@example.org']);
+        $this->insertRow('user_person', ['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
+        $this->insertRow('profile', ['user_id' => $userId, 'person_id' => $personId, 'diocese_id' => $dioceseId, 'portal_access' => $portalEnabled ? 'enabled' : 'invited']);
+        $this->insertRow('clergy_ordination', [
+            'person_id' => $personId, 'order_code' => 'priest', 'verification_status' => 'verified',
+            'verified_by_user_id' => 999, 'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('clergy_canonical_status', [
+            'person_id' => $personId, 'diocese_id' => $dioceseId,
+            'status_code' => $standingCode, 'effective_from' => date('Y-m-d', strtotime('-1 month')),
+        ]);
+
+        return [$userId, $personId];
+    }
+
+    private function createApprovedParishCleric(
+        int $dioceseId,
+        int $parishId,
+        string $roleCode,
+        int $pastoralInCharge,
+        string $standingCode,
+        bool $portalEnabled,
+        string $startedAt,
+        ?string $endedAt,
+        int $reviewerId
+    ): array {
+        [$userId, $personId] = $this->createClergyUser($dioceseId, $standingCode, $portalEnabled);
+        $positionId = $this->insertRow('leadership_position', [
+            'user_id'                     => $userId,
+            'person_id'                   => $personId,
+            'scope_type'                  => 'parish',
+            'parish_id'                   => $parishId,
+            'role_code'                   => $roleCode,
+            'title'                       => ucfirst($roleCode),
+            'role_category'               => 'clergy',
+            'pastoral_in_charge'          => $pastoralInCharge,
+            'active'                      => 1,
+            'started_at'                  => $startedAt,
+            'ended_at'                    => $endedAt,
+            'approved_by_user_id'         => $reviewerId,
+            'approved_at'                 => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'ev-' . uniqid(),
+        ]);
+
+        return [$userId, $positionId];
+    }
+
+    private function createApplicantRequest(int $parishId, int $dioceseId, string $requestedRole): array
+    {
+        $provinceRow = $this->db->table('diocese')->select('province_id')->where('id', $dioceseId)->get()->getRowArray();
+        $provinceId = (int) ($provinceRow['province_id'] ?? 1);
+        $userId = $this->insertRow('users', ['username' => 'app.' . uniqid(), 'active' => 1]);
+        $this->insertRow('profile', ['user_id' => $userId, 'first_name' => 'App', 'last_name' => 'User']);
+        $reqId = $this->insertRow('user_registration_requests', [
+            'user_id'             => $userId,
+            'province_id'         => $provinceId,
+            'diocese_id'          => $dioceseId,
+            'requested_parish_id' => $parishId,
+            'status'              => 'pending_review',
+            'requested_role'      => $requestedRole,
+            'created_at'          => date('Y-m-d H:i:s'),
+            'updated_at'          => date('Y-m-d H:i:s'),
+        ]);
+
+        return ['userId' => $userId, 'reqId' => $reqId];
+    }
+
+    private function injectAuth(int $userId, array $permissions, array $groups): void
+    {
+        $fakeUser = new class($userId, $permissions, $groups) extends User {
+            public function __construct(
+                private int $uid,
+                private array $perms,
+                private array $grps
+            ) {
+                parent::__construct(['id' => $uid, 'username' => 'u.' . $uid, 'active' => 1]);
+            }
+
+            public function can(string ...$permissions): bool
+            {
+                foreach ($permissions as $perm) {
+                    if (in_array($perm, $this->perms, true)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            public function inGroup(string ...$groups): bool
+            {
+                foreach ($groups as $grp) {
+                    if (in_array($grp, $this->grps, true)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        };
+
+        $auth = new class(config('Auth'), $fakeUser, $userId) extends Auth {
+            public function __construct($config, private User $fakeUser, private int $uid)
+            {
+                parent::__construct($config);
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): ?int
+            {
+                return $this->uid;
+            }
+
+            public function user(): ?User
+            {
+                return $this->fakeUser;
+            }
+        };
+
+        Services::injectMock('auth', $auth);
+    }
+
+    private function ensureRegistrationRequestsTable(): void
+    {
+        if ($this->db->tableExists('user_registration_requests')) {
+            return;
+        }
+
+        $table = $this->db->protectIdentifiers('user_registration_requests', true, false);
+        $this->db->query("CREATE TABLE IF NOT EXISTS {$table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            province_id INTEGER NULL,
+            diocese_id INTEGER NULL,
+            parish_id INTEGER NULL,
+            requested_parish_id INTEGER NULL,
+            status TEXT NOT NULL DEFAULT 'pending_profile',
+            requested_role TEXT NULL DEFAULT 'member',
+            reviewed_by INTEGER NULL,
+            review_notes TEXT NULL,
+            profile_completed_at TEXT NULL,
+            reviewed_at TEXT NULL,
+            created_at TEXT NULL,
+            updated_at TEXT NULL
+        )");
+    }
+
+    private function ensureParishRoleAuditLogTable(): void
+    {
+        if ($this->db->tableExists('parish_role_audit_log')) {
+            return;
+        }
+
+        $table = $this->db->protectIdentifiers('parish_role_audit_log', true, false);
+        $this->db->query("CREATE TABLE IF NOT EXISTS {$table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            parish_id INTEGER NULL,
+            actor_user_id INTEGER NOT NULL,
+            target_user_id INTEGER NOT NULL,
+            action TEXT NOT NULL,
+            role TEXT NULL,
+            details TEXT NULL,
+            created_at TEXT NULL
+        )");
+    }
+
+    private function insertRow(string $table, array $data): int
+    {
+        $this->db->table($table)->insert($data);
+        $id = (int) $this->db->insertID();
+        $this->created[$table][] = $id;
+        return $id;
+    }
+}

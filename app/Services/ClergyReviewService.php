@@ -1918,6 +1918,130 @@ final class ClergyReviewService
         $this->provisionShieldPermission($userId, $permission, $positionId, $now);
     }
 
+    /**
+     * Dry-run or backfill provenance-tracked `registration.moderate` grants for
+     * eligible approved parish clergy offices (rector, priest_in_charge,
+     * interim_rector, vicar, cathedral_dean with pastoral_in_charge = 1).
+     * Never revives an explicitly revoked grant.
+     *
+     * @return array{inspected:int, eligible:int, would_provision:int, provisioned:int, skipped_existing:int, skipped_revoked:int, skipped_ineligible:int}
+     */
+    public function backfillRegistrationModerate(bool $apply = false): array
+    {
+        $summary = [
+            'inspected'          => 0,
+            'eligible'           => 0,
+            'would_provision'    => 0,
+            'provisioned'        => 0,
+            'skipped_existing'   => 0,
+            'skipped_revoked'    => 0,
+            'skipped_ineligible' => 0,
+        ];
+
+        if (! $this->db->tableExists('leadership_position') || ! $this->db->tableExists('clergy_access_grant')) {
+            return $summary;
+        }
+
+        $today = date('Y-m-d');
+        $now = date('Y-m-d H:i:s');
+        $positions = $this->db->table('leadership_position')
+            ->where('scope_type', 'parish')
+            ->where('parish_id IS NOT NULL', null, false)
+            ->where('parish_id >', 0)
+            ->where('active', 1)
+            ->where('approved_at IS NOT NULL', null, false)
+            ->where('approved_by_user_id IS NOT NULL', null, false)
+            ->where('approved_by_user_id >', 0)
+            ->where('revoked_at', null)
+            ->whereIn('role_code', ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'])
+            ->groupStart()->where('ended_at', null)->orWhere('ended_at >=', $today)->groupEnd()
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $offlineAuth = new ClergyAuthorizationService($this->db, static fn (): bool => true);
+
+        foreach ($positions as $position) {
+            $summary['inspected']++;
+            $positionId = (int) ($position['id'] ?? 0);
+            $userId = (int) ($position['user_id'] ?? 0);
+            $parishId = (int) ($position['parish_id'] ?? 0);
+
+            if ($positionId <= 0 || $userId <= 0 || $parishId <= 0
+                || ! $offlineAuth->officeEligible($userId, $positionId, 'registration.moderate')) {
+                $summary['skipped_ineligible']++;
+                continue;
+            }
+
+            $summary['eligible']++;
+
+            // Inspect all historical rows (including revoked) so an explicit
+            // diocesan/parish revocation is never silently re-granted.
+            $existingGrants = $this->db->table('clergy_access_grant')
+                ->select('id, revoked_at')
+                ->where('source_position_id', $positionId)
+                ->where('permission', 'registration.moderate')
+                ->where('grant_type', 'office')
+                ->get()
+                ->getResultArray();
+
+            if ($existingGrants !== []) {
+                $hasActive = false;
+                foreach ($existingGrants as $grantRow) {
+                    if ($grantRow['revoked_at'] === null) {
+                        $hasActive = true;
+                        break;
+                    }
+                }
+                if ($hasActive) {
+                    $summary['skipped_existing']++;
+                } else {
+                    $summary['skipped_revoked']++;
+                }
+                continue;
+            }
+
+            if (! $apply) {
+                $summary['would_provision']++;
+                continue;
+            }
+
+            $startsAt = ! empty($position['started_at'])
+                ? substr((string) $position['started_at'], 0, 10) . ' 00:00:00'
+                : (string) $position['approved_at'];
+            $endsAt = ! empty($position['ended_at'])
+                ? substr((string) $position['ended_at'], 0, 10) . ' 23:59:59'
+                : null;
+            $grantedBy = (int) $position['approved_by_user_id'];
+
+            $this->db->transBegin();
+            try {
+                $this->provisionOfficePermission(
+                    $userId,
+                    $positionId,
+                    'registration.moderate',
+                    'parish',
+                    $parishId,
+                    $grantedBy,
+                    $startsAt,
+                    $endsAt,
+                    $now
+                );
+                if ($this->db->transStatus() === false) {
+                    $this->db->transRollback();
+                    continue;
+                }
+                $this->db->transCommit();
+                $summary['provisioned']++;
+            } catch (\Throwable $e) {
+                $this->db->transRollback();
+                throw $e;
+            }
+        }
+
+        return $summary;
+    }
+
     private function provisionShieldPermission(int $userId, string $permission, int $sourceId, string $now,
         string $sourceType = 'office'): void
     {
