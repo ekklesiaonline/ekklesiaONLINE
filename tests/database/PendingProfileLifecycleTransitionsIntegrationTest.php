@@ -167,16 +167,22 @@ final class PendingProfileLifecycleTransitionsIntegrationTest extends CIUnitTest
         $req1 = $this->db->table($this->resolveTableName('user_registration_requests'))->where('id', $req1Id)->get()->getRowArray();
         $this->assertSame('dismissed', (string) ($req1['status'] ?? ''));
 
-        // 2. Ban pending_profile
+        // 2. Ban pending_profile requires a reason, then succeeds with reason
         $user2Id = $this->insertUser('user2.ban', 'user2@example.org');
         $this->insertProfile($user2Id, null, 'User', 'Two');
         $req2Id = $this->insertRegistrationRequest($user2Id, $parishId, $dioceseId, $provinceId, 'pending_profile');
 
-        $error = $service->ban($adminId, $req2Id, $actorScope);
+        $emptyReasonError = $service->ban($adminId, $req2Id, $actorScope, '   ');
+        $this->assertSame(lang('Diocesan.banReasonRequired'), $emptyReasonError);
+        $unchangedReq2 = $this->db->table($this->resolveTableName('user_registration_requests'))->where('id', $req2Id)->get()->getRowArray();
+        $this->assertSame('pending_profile', (string) ($unchangedReq2['status'] ?? ''));
+
+        $error = $service->ban($adminId, $req2Id, $actorScope, 'Duplicate spam account');
         $this->assertNull($error);
 
         $req2 = $this->db->table($this->resolveTableName('user_registration_requests'))->where('id', $req2Id)->get()->getRowArray();
         $this->assertSame('banned', (string) ($req2['status'] ?? ''));
+        $this->assertSame('Duplicate spam account', (string) ($req2['review_notes'] ?? ''));
 
         $user2Record = $this->db->table($this->resolveTableName('users'))->where('id', $user2Id)->get()->getRowArray();
         $this->assertSame(0, (int) ($user2Record['active'] ?? 1));
@@ -266,6 +272,68 @@ final class PendingProfileLifecycleTransitionsIntegrationTest extends CIUnitTest
             ->where('linked_user_id', $adminId)
             ->where('parish_id', $parishId)
             ->countAllResults());
+    }
+
+    public function testClergyOfficePathRestrictsRoleApprovalRespectsHierarchyAndLogsConsultation(): void
+    {
+        [$parishId, $dioceseId, $provinceId] = $this->seedHierarchy();
+        $clergyActorId = $this->insertUser('clergy.moderator', 'clergy.mod@example.org');
+        $this->insertGroup($clergyActorId, 'clergy');
+        $this->insertProfile($clergyActorId, null, 'Rector', 'Moderator');
+        $actorScope = ['parish_id' => $parishId, 'diocese_id' => $dioceseId, 'province_id' => $provinceId, 'via' => 'office'];
+
+        $service = new RegistrationApprovalService();
+
+        // 1. Clergy office path rejects non-member requested_role
+        $financeReqUser = $this->insertUser('finance.applicant', 'fin.app@example.org');
+        $this->insertProfile($financeReqUser, null, 'Fin', 'Applicant');
+        $financeReqId = $this->insertRegistrationRequest($financeReqUser, $parishId, $dioceseId, $provinceId, 'pending_review');
+        $this->db->table($this->resolveTableName('user_registration_requests'))
+            ->where('id', $financeReqId)
+            ->update(['requested_role' => 'finance']);
+
+        $roleErr = $service->approve($clergyActorId, $financeReqId, null, $actorScope, true);
+        $this->assertSame(lang('Diocesan.invalidRoleSelected'), $roleErr);
+
+        // 2. Clergy office path approves requested_role = 'member'
+        $memberReqUser = $this->insertUser('member.applicant', 'mem.app@example.org');
+        $this->insertProfile($memberReqUser, null, 'Mem', 'Applicant');
+        $memberReqId = $this->insertRegistrationRequest($memberReqUser, $parishId, $dioceseId, $provinceId, 'pending_review');
+
+        $okErr = $service->approve($clergyActorId, $memberReqId, null, $actorScope, true);
+        $this->assertNull($okErr);
+
+        // 3. Rank-0 clergy actor is blocked by AdminHierarchyGuard from mutating a parishadmin target
+        $parishAdminTarget = $this->insertUser('target.parishadmin', 'target.pa@example.org');
+        $this->insertGroup($parishAdminTarget, 'parishadmin');
+        $this->insertProfile($parishAdminTarget, null, 'Target', 'Admin');
+        $adminTargetReqId = $this->insertRegistrationRequest($parishAdminTarget, $parishId, $dioceseId, $provinceId, 'pending_review');
+
+        $guardBanErr = $service->ban($clergyActorId, $adminTargetReqId, $actorScope, 'Attempting rank bypass');
+        $this->assertSame(lang('App.errorCannotModifyHigherAdmin'), $guardBanErr);
+        $guardDismissErr = $service->dismiss($clergyActorId, $adminTargetReqId, $actorScope);
+        $this->assertSame(lang('App.errorCannotModifyHigherAdmin'), $guardDismissErr);
+
+        // 4. Consultation preserves pending_review and writes registration_consultation_requested audit if table exists
+        $consultUser = $this->insertUser('consult.applicant', 'consult.app@example.org');
+        $this->insertProfile($consultUser, null, 'Consult', 'Applicant');
+        $consultReqId = $this->insertRegistrationRequest($consultUser, $parishId, $dioceseId, $provinceId, 'pending_review');
+
+        $consultErr = $service->escalate($clergyActorId, $consultReqId, $actorScope, 'Please advise on prior parish record');
+        $this->assertNull($consultErr);
+        $consultReq = $this->db->table($this->resolveTableName('user_registration_requests'))->where('id', $consultReqId)->get()->getRowArray();
+        $this->assertSame('pending_review', (string) ($consultReq['status'] ?? ''));
+        $this->assertSame('Please advise on prior parish record', (string) ($consultReq['review_notes'] ?? ''));
+
+        if ($this->db->tableExists('parish_role_audit_log')) {
+            $audit = $this->db->table('parish_role_audit_log')
+                ->where('target_user_id', $consultUser)
+                ->where('action', 'registration_consultation_requested')
+                ->get()
+                ->getRowArray();
+            $this->assertNotNull($audit);
+            $this->assertStringNotContainsString('Please advise', (string) ($audit['details'] ?? ''));
+        }
     }
 
     private function seedHierarchy(): array

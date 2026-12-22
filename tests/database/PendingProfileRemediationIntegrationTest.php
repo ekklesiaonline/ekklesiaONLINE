@@ -121,6 +121,7 @@ final class PendingProfileRemediationIntegrationTest extends CIUnitTestCase
         unset($serverVars['HTTP_REFERER']);
         $request->setGlobal('server', $serverVars);
         $req3Id = $this->insertRegistrationRequest($applicantUserId, $parish1Id, $dioceseId, $provinceId, 'pending_review');
+        $request->setGlobal('post', ['ban_reason' => 'Suspicious duplicate registration']);
         $result3 = $controller->ban($req3Id);
 
         $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $result3);

@@ -31,9 +31,10 @@ class RegistrationRequests extends BaseController
         // The role is never taken from request input: approval always grants
         // the request's requested_role (member for self-registrations).
         $actorUserId = (int) (auth()->id() ?? 0);
+        $restrictToMemberRole = ($scope['via'] ?? '') === 'office';
 
         $service = new RegistrationApprovalService();
-        $error = $service->approve($actorUserId, $requestId, null, $scope);
+        $error = $service->approve($actorUserId, $requestId, null, $scope, $restrictToMemberRole);
 
         if ($error !== null) {
             return $this->redirectModeration('error', $error);
@@ -73,6 +74,14 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', lang('App.errorForbidden'));
         }
 
+        $banReason = trim((string) ($this->request->getPost('ban_reason') ?? ''));
+        if ($action === 'ban' && $banReason === '') {
+            return $this->redirectModeration('error', lang('Diocesan.banReasonRequired'));
+        }
+
+        $consultNotes = trim((string) ($this->request->getPost('escalate_notes') ?? ''));
+        $restrictToMemberRole = ($scope['via'] ?? '') === 'office';
+
         $actorUserId = (int) (auth()->id() ?? 0);
         $service = new RegistrationApprovalService();
 
@@ -80,11 +89,11 @@ class RegistrationRequests extends BaseController
         $firstError = null;
         foreach ($requestIds as $requestId) {
             $error = match ($action) {
-                'approve' => $service->approve($actorUserId, $requestId, null, $scope),
+                'approve' => $service->approve($actorUserId, $requestId, null, $scope, $restrictToMemberRole),
                 'dismiss' => $service->dismiss($actorUserId, $requestId, $scope),
-                'ban' => $service->ban($actorUserId, $requestId, $scope),
+                'ban' => $service->ban($actorUserId, $requestId, $scope, $banReason),
                 'delete' => $service->delete($actorUserId, $requestId, $scope),
-                'escalate' => $service->escalate($actorUserId, $requestId, $scope),
+                'escalate' => $service->escalate($actorUserId, $requestId, $scope, $consultNotes !== '' ? $consultNotes : null),
             };
 
             if ($error === null) {
@@ -130,7 +139,7 @@ class RegistrationRequests extends BaseController
         }
 
         $actorUserId = (int) (auth()->id() ?? 0);
-        $notes = (string) ($this->request->getPost('escalate_notes') ?? '');
+        $notes = trim((string) ($this->request->getPost('escalate_notes') ?? ''));
         $service = new RegistrationApprovalService();
         $error = $service->escalate($actorUserId, $requestId, $scope, $notes !== '' ? $notes : null);
 
@@ -138,7 +147,7 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', $error);
         }
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationEscalated'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationConsultationSent'));
     }
 
     public function dismiss(int $requestId)
@@ -167,8 +176,9 @@ class RegistrationRequests extends BaseController
         }
 
         $actorUserId = (int) (auth()->id() ?? 0);
+        $banReason = trim((string) ($this->request->getPost('ban_reason') ?? ''));
         $service = new RegistrationApprovalService();
-        $error = $service->ban($actorUserId, $requestId, $scope);
+        $error = $service->ban($actorUserId, $requestId, $scope, $banReason);
 
         if ($error !== null) {
             return $this->redirectModeration('error', $error);
