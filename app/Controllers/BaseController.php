@@ -597,14 +597,15 @@ abstract class BaseController extends Controller
             return null;
         }
 
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
         $resolvedParishId = $parishId !== null
             ? $parishId
-            : (int) ($this->getOperationalParishId() ?? 0);
+            : $operationalParishId;
         if ($resolvedParishId <= 0) {
             return null;
         }
 
-        if ($user->inGroup('parishadmin') && $user->can('registration.moderate')) {
+        if ($user->inGroup('parishadmin') && $user->can('registration.moderate') && $resolvedParishId === $operationalParishId) {
             return 'admin';
         }
 
@@ -618,6 +619,36 @@ abstract class BaseController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Return distinct parish IDs where the current actor may moderate
+     * portal registrations (operational parish for parishadmin, plus all
+     * live four-axis-verified `registration.moderate` office grants).
+     *
+     * @return list<int>
+     */
+    protected function resolveModeratableParishIds(): array
+    {
+        $user = auth()->user() ?? $this->user;
+        if (! $user || $user->inGroup('provinceadmin')) {
+            return [];
+        }
+
+        $parishIds = [];
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        if ($user->inGroup('parishadmin') && $user->can('registration.moderate') && $operationalParishId > 0) {
+            $parishIds[$operationalParishId] = $operationalParishId;
+        }
+
+        foreach ((new \App\Services\ClergyAuthorizationService())->authorizedParishIdsForPermission(
+            (int) $user->id,
+            'registration.moderate'
+        ) as $authorizedParishId) {
+            $parishIds[$authorizedParishId] = $authorizedParishId;
+        }
+
+        return array_values($parishIds);
     }
 
     protected function canModerateParishRegistrations(?int $parishId = null): bool

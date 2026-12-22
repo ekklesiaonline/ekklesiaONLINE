@@ -98,11 +98,12 @@ $this->setVar('canPortalAccessManage', $canPortalAccessManage);
     </div>
     <?php
         $totalPendingRegistrations = (int) ($pending_registrations_count ?? 0) + (int) ($incomplete_registrations_count ?? 0);
+        $moderationBadgeCount = (int) ($total_moderation_queue ?? $totalPendingRegistrations);
     ?>
-    <?php if (!empty($can_moderate_registrations) && $totalPendingRegistrations > 0): ?>
+    <?php if (!empty($can_moderate_registrations) && $moderationBadgeCount > 0): ?>
         <a href="#pendingRegistrationsCard" class="btn btn-outline-warning btn-sm">
             <i class="bi bi-person-check" aria-hidden="true"></i> <?= lang('Members.pendingRegistrationsTitle') ?>
-            <span class="badge border border-warning text-warning fw-normal ms-1"><?= $totalPendingRegistrations ?></span>
+            <span class="badge border border-warning text-warning fw-normal ms-1"><?= $moderationBadgeCount ?></span>
         </a>
     <?php endif; ?>
 </div>

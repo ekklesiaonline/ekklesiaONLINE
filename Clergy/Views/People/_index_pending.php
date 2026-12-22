@@ -1,7 +1,28 @@
-<?php /* Partial: pending/incomplete registrations card + action modal. Required: $can_moderate_registrations, $pending_registrations_count, $incomplete_registrations_count, $pending_registrations, $incomplete_registrations */ ?>
-<?php if (!empty($can_moderate_registrations) && (!empty($pending_registrations_count) || !empty($incomplete_registrations_count))): ?>
+<?php /* Partial: pending/incomplete registrations card + action modal. Required: $can_moderate_registrations, $pending_registrations_count, $incomplete_registrations_count, $pending_registrations, $incomplete_registrations. Optional: $moderation_parish_id, $moderation_parishes */ ?>
+<?php $hasMultipleModerationParishes = count($moderation_parishes ?? []) > 1; ?>
+<?php if (!empty($can_moderate_registrations) && (!empty($pending_registrations_count) || !empty($incomplete_registrations_count) || $hasMultipleModerationParishes)): ?>
     <div class="card mb-3" id="pendingRegistrationsCard">
         <div class="card-header border-bottom-0 pb-0 bg-light">
+            <?php if ($hasMultipleModerationParishes): ?>
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pb-2">
+                    <span class="small fw-semibold text-muted"><?= esc(lang('Profile.selectParish')) ?>:</span>
+                    <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="<?= esc(lang('Profile.selectParish'), 'attr') ?>">
+                        <?php foreach (($moderation_parishes ?? []) as $modParish): ?>
+                            <?php
+                                $isSelectedModParish = (int) ($modParish['id'] ?? 0) === (int) ($moderation_parish_id ?? 0);
+                                $modParishTotal = (int) ($modParish['total_count'] ?? 0);
+                            ?>
+                            <a href="<?= esc((string) ($modParish['url'] ?? '#pendingRegistrationsCard'), 'attr') ?>"
+                               class="btn <?= $isSelectedModParish ? 'btn-primary' : 'btn-outline-secondary' ?>">
+                                <?= esc((string) ($modParish['name'] ?? '')) ?>
+                                <?php if ($modParishTotal > 0): ?>
+                                    <span class="badge border border-warning text-warning fw-normal ms-1"><?= $modParishTotal ?></span>
+                                <?php endif; ?>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
             <ul class="nav nav-tabs card-header-tabs" id="pendingRegistrationsTabs" role="tablist">
                 <?php if (!empty($pending_registrations_count)): ?>
                     <li class="nav-item" role="presentation">
@@ -25,8 +46,14 @@
         <form id="bulkActionForm" action="<?= base_url('members/registrations/bulk-action') ?>" method="post">
             <?= csrf_field() ?>
             <input type="hidden" name="bulk_action" id="pendingBulkAction" value="">
+            <?php if (!empty($moderation_parish_id)): ?>
+                <input type="hidden" name="moderation_parish_id" value="<?= (int) $moderation_parish_id ?>">
+            <?php endif; ?>
 
             <div class="tab-content" id="pendingRegistrationsTabContent">
+                <?php if (empty($pending_registrations_count) && empty($incomplete_registrations_count) && $hasMultipleModerationParishes): ?>
+                    <div class="card-body text-muted small"><?= esc(lang('Diocesan.noPendingRegistrations')) ?></div>
+                <?php endif; ?>
                 <?php if (!empty($pending_registrations_count)): ?>
                     <div class="tab-pane fade show active" id="ready-pane" role="tabpanel" aria-labelledby="ready-tab">
                         <div class="p-2 border-top border-bottom bg-light d-flex align-items-center gap-2 flex-wrap">

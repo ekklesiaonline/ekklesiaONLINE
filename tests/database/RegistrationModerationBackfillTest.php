@@ -854,6 +854,108 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertNull($row['review_notes']);
     }
 
+    public function testMultiAppointmentClergyCanModerateSecondParishWithoutWideningUnauthorizedParishes(): void
+    {
+        [$dioceseId, $parish1, , $parish2, $reviewerId] = $this->seedHierarchyAndReviewer();
+        $parish3 = $this->insertRow('parish', ['diocese_id' => $dioceseId, 'name' => 'St. John Unauthorized', 'congregation_type' => 'parish']);
+
+        // Appoint Priest P to BOTH $parish1 (rector) and $parish2 (vicar), NOT $parish3
+        [$priestUser, $priestPerson] = $this->createClergyUser($dioceseId, 'resident', true);
+        $pos1 = $this->insertRow('leadership_position', [
+            'user_id' => $priestUser, 'person_id' => $priestPerson, 'scope_type' => 'parish', 'parish_id' => $parish1,
+            'role_code' => 'rector', 'title' => 'Rector', 'role_category' => 'clergy', 'pastoral_in_charge' => 1,
+            'active' => 1, 'started_at' => '2026-01-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-p1',
+        ]);
+        $pos2 = $this->insertRow('leadership_position', [
+            'user_id' => $priestUser, 'person_id' => $priestPerson, 'scope_type' => 'parish', 'parish_id' => $parish2,
+            'role_code' => 'vicar', 'title' => 'Vicar', 'role_category' => 'clergy', 'pastoral_in_charge' => 1,
+            'active' => 1, 'started_at' => '2026-02-01', 'approved_by_user_id' => $reviewerId,
+            'approved_at' => date('Y-m-d H:i:s'), 'approval_evidence_reference' => 'ev-p2',
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id' => $priestUser, 'permission' => 'pastoral.parish.view', 'scope_type' => 'parish',
+            'scope_id' => $parish1, 'source_position_id' => $pos1, 'grant_type' => 'office',
+            'granted_by_user_id' => $reviewerId, 'starts_at' => '2026-01-01 00:00:00', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id' => $priestUser, 'permission' => 'pastoral.parish.view', 'scope_type' => 'parish',
+            'scope_id' => $parish2, 'source_position_id' => $pos2, 'grant_type' => 'office',
+            'granted_by_user_id' => $reviewerId, 'starts_at' => '2026-02-01 00:00:00', 'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $this->injectAuth($priestUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parish1);
+
+        $authSvc = new ClergyAuthorizationService($this->db);
+        $authorized = $authSvc->authorizedParishIdsForPermission($priestUser, 'registration.moderate');
+        self::assertSame([$parish1, $parish2], $authorized);
+        self::assertNotContains($parish3, $authorized);
+
+        $reqMark1 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+        $reqMark2 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+        $reqJohn  = $this->createApplicantRequest($parish3, $dioceseId, 'member');
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        // 1. Single approve at second parish ($parish2) while operational parish is $parish1
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        $controller->approve($reqMark1['reqId']);
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        $mark1Row = $this->db->table('user_registration_requests')->where('id', $reqMark1['reqId'])->get()->getRowArray();
+        self::assertSame('approved', (string) ($mark1Row['status'] ?? ''));
+
+        // 2. Bulk dismiss at second parish ($parish2)
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'          => 'dismiss',
+            'request_ids'          => [(string) $reqMark2['reqId']],
+            'moderation_parish_id' => (string) $parish2,
+        ]);
+        $controller->bulkAction();
+        self::assertNull(session()->getFlashdata('error'), (string) session()->getFlashdata('error'));
+        $mark2Row = $this->db->table('user_registration_requests')->where('id', $reqMark2['reqId'])->get()->getRowArray();
+        self::assertSame('dismissed', (string) ($mark2Row['status'] ?? ''));
+
+        // 3. Forged moderation_parish_id for unauthorized $parish3 is denied
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish3]);
+        $controller->approve($reqJohn['reqId']);
+        self::assertSame(lang('Diocesan.accessDeniedDiocesanAdmin'), session()->getFlashdata('error'));
+        $johnRow = $this->db->table('user_registration_requests')->where('id', $reqJohn['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($johnRow['status'] ?? ''));
+
+        // 4. Request from $parish3 submitted under $parish2 scope is rejected by scope check
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        $controller->approve($reqJohn['reqId']);
+        self::assertSame(lang('Diocesan.requestOutsideDioceseScope'), session()->getFlashdata('error'));
+        $johnRow2 = $this->db->table('user_registration_requests')->where('id', $reqJohn['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($johnRow2['status'] ?? ''));
+
+        // 5. A parishadmin at $parish1 cannot forge moderation_parish_id for $parish2
+        $paUser = $this->insertRow('users', ['username' => 'pa.single.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_groups_users', ['user_id' => $paUser, 'group' => 'parishadmin', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->insertRow('profile', ['user_id' => $paUser, 'parish_id' => $parish1, 'portal_access' => 'enabled']);
+        $this->injectAuth($paUser, ['member.view', 'registration.moderate'], ['parishadmin']);
+        session()->set('operational_parish_id', $parish1);
+
+        $reqMark3 = $this->createApplicantRequest($parish2, $dioceseId, 'member');
+        $paController = new RegistrationRequests();
+        $paController->initController($request, service('response'), service('logger'));
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['moderation_parish_id' => (string) $parish2]);
+        $paController->approve($reqMark3['reqId']);
+        self::assertSame(lang('Diocesan.accessDeniedDiocesanAdmin'), session()->getFlashdata('error'));
+        $mark3Row = $this->db->table('user_registration_requests')->where('id', $reqMark3['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($mark3Row['status'] ?? ''));
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);

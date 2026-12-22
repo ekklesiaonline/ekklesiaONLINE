@@ -48,7 +48,7 @@ class RegistrationRequests extends BaseController
             ?? 0
         );
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationApproved'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationApproved'), (int) $scope['parish_id']);
     }
 
     public function bulkAction()
@@ -77,20 +77,24 @@ class RegistrationRequests extends BaseController
 
         $rawBanReason = $this->normalizePostText('ban_reason');
         $rawConsultNotes = $this->normalizePostText('escalate_notes');
+        $rawModParish = $this->request->getPost('moderation_parish_id');
+        $normalizedModParish = is_int($rawModParish) ? (string) $rawModParish : (is_string($rawModParish) ? trim($rawModParish) : $rawModParish);
         $maxLen = RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH;
         $tooLongMsg = lang('Diocesan.moderationNoteTooLong', [$maxLen]);
 
         $payload = [
-            'request_ids'    => $normalizedIds,
-            'bulk_action'    => $normalizedAction,
-            'ban_reason'     => $rawBanReason,
-            'escalate_notes' => $rawConsultNotes,
+            'request_ids'          => $normalizedIds,
+            'bulk_action'          => $normalizedAction,
+            'ban_reason'           => $rawBanReason,
+            'escalate_notes'       => $rawConsultNotes,
+            'moderation_parish_id' => $normalizedModParish,
         ];
         $rules = [
-            'request_ids.*'  => 'required|string|is_natural_no_zero',
-            'bulk_action'    => 'required|string|in_list[approve,dismiss,ban,delete,escalate]',
-            'ban_reason'     => ($normalizedAction === 'ban' ? 'required' : 'permit_empty') . "|string|max_length[{$maxLen}]",
-            'escalate_notes' => "permit_empty|string|max_length[{$maxLen}]",
+            'request_ids.*'        => 'required|string|is_natural_no_zero',
+            'bulk_action'          => 'required|string|in_list[approve,dismiss,ban,delete,escalate]',
+            'ban_reason'           => ($normalizedAction === 'ban' ? 'required' : 'permit_empty') . "|string|max_length[{$maxLen}]",
+            'escalate_notes'       => "permit_empty|string|max_length[{$maxLen}]",
+            'moderation_parish_id' => 'permit_empty|string|is_natural_no_zero',
         ];
         $messages = [
             'request_ids.*' => [
@@ -111,6 +115,10 @@ class RegistrationRequests extends BaseController
             'escalate_notes' => [
                 'string'     => $tooLongMsg,
                 'max_length' => $tooLongMsg,
+            ],
+            'moderation_parish_id' => [
+                'string'             => lang('Diocesan.accessDeniedDiocesanAdmin'),
+                'is_natural_no_zero' => lang('Diocesan.accessDeniedDiocesanAdmin'),
             ],
         ];
 
@@ -178,10 +186,10 @@ class RegistrationRequests extends BaseController
 
         if ($action === 'escalate' && $successCount > 0 && $consultDelivered < 1) {
             if ($successCount === $total) {
-                return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationNotDelivered', [$successCount]));
+                return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationNotDelivered', [$successCount]), (int) $scope['parish_id']);
             }
 
-            return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationPartialNotDelivered', [$successCount, $total]));
+            return $this->redirectModeration('warning', lang('Diocesan.bulkConsultationPartialNotDelivered', [$successCount, $total]), (int) $scope['parish_id']);
         }
 
         $successKey = match ($action) {
@@ -200,14 +208,14 @@ class RegistrationRequests extends BaseController
         };
 
         if ($successCount === $total) {
-            return $this->redirectModeration('success', lang($successKey, [$successCount]));
+            return $this->redirectModeration('success', lang($successKey, [$successCount]), (int) $scope['parish_id']);
         }
 
         if ($successCount > 0) {
-            return $this->redirectModeration('warning', lang($partialKey, [$successCount, $total - $successCount]));
+            return $this->redirectModeration('warning', lang($partialKey, [$successCount, $total - $successCount]), (int) $scope['parish_id']);
         }
 
-        return $this->redirectModeration('error', $firstError ?? lang('Diocesan.bulkActionFailed'));
+        return $this->redirectModeration('error', $firstError ?? lang('Diocesan.bulkActionFailed'), (int) $scope['parish_id']);
     }
 
     public function escalate(int $requestId)
@@ -258,10 +266,10 @@ class RegistrationRequests extends BaseController
         }
 
         if ($delivered < 1) {
-            return $this->redirectModeration('warning', lang('Diocesan.registrationConsultationNotDelivered'));
+            return $this->redirectModeration('warning', lang('Diocesan.registrationConsultationNotDelivered'), (int) $scope['parish_id']);
         }
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationConsultationSent'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationConsultationSent'), (int) $scope['parish_id']);
     }
 
     public function dismiss(int $requestId)
@@ -279,7 +287,7 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', $error);
         }
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationUpdated'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationUpdated'), (int) $scope['parish_id']);
     }
 
     public function ban(int $requestId)
@@ -317,7 +325,7 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', $error);
         }
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationUpdated'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationUpdated'), (int) $scope['parish_id']);
     }
 
     public function delete(int $requestId)
@@ -335,12 +343,15 @@ class RegistrationRequests extends BaseController
             return $this->redirectModeration('error', $error);
         }
 
-        return $this->redirectModeration('success', lang('Diocesan.registrationDeleted'));
+        return $this->redirectModeration('success', lang('Diocesan.registrationDeleted'), (int) $scope['parish_id']);
     }
 
-    private function redirectModeration(string $type, string $message): \CodeIgniter\HTTP\RedirectResponse
+    private function redirectModeration(string $type, string $message, ?int $moderationParishId = null): \CodeIgniter\HTTP\RedirectResponse
     {
-        $fallback = '/people#pendingRegistrationsCard';
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        $fallback = ($moderationParishId !== null && $moderationParishId > 0 && $moderationParishId !== $operationalParishId)
+            ? '/people?moderation_parish_id=' . $moderationParishId . '#pendingRegistrationsCard'
+            : '/people#pendingRegistrationsCard';
         $previous = previous_url();
         $isRoot = ($previous === site_url('/') || $previous === base_url() || $previous === rtrim(base_url(), '/'));
         if ($previous !== null && $previous !== '' && !$isRoot && !str_contains($previous, '/diocese/dashboard')) {
@@ -401,7 +412,19 @@ class RegistrationRequests extends BaseController
 
     private function resolveParishModerationScope(): ?array
     {
-        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $rawModParish = $this->request->getPost('moderation_parish_id');
+        if ($rawModParish !== null && $rawModParish !== '') {
+            if (is_int($rawModParish) && $rawModParish > 0) {
+                $parishId = $rawModParish;
+            } elseif (is_string($rawModParish) && ctype_digit(trim($rawModParish)) && (int) trim($rawModParish) > 0) {
+                $parishId = (int) trim($rawModParish);
+            } else {
+                return null;
+            }
+        } else {
+            $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        }
+
         if ($parishId <= 0) {
             return null;
         }
