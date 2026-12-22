@@ -98,6 +98,8 @@ class RegistrationNotificationService
             $dashboardUrl,
         ]);
 
+        $wrappedMessage = $this->wrapUtf8PlainText($message);
+
         $delivered = 0;
 
         foreach ($recipients as $recipient) {
@@ -106,7 +108,7 @@ class RegistrationNotificationService
                 $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
-                $email->setMessage($message);
+                $email->setMessage($wrappedMessage);
                 if ($email->send(false) === false) {
                     log_message('warning', 'Pending review notification send failed; code={code}; parish_id={parishId}', [
                         'code'     => EmailFailureClassifier::classify((string) $email->printDebugger(['headers'])),
@@ -262,6 +264,8 @@ class RegistrationNotificationService
             : 'Auth.registrationOversightBody';
         $message = lang($bodyKey, [$displayParish, max(0, $pendingCount), $dashboardUrl]);
 
+        $wrappedMessage = $this->wrapUtf8PlainText($message);
+
         $delivered = 0;
         foreach ($recipients as $recipient) {
             try {
@@ -269,7 +273,7 @@ class RegistrationNotificationService
                 $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
-                $email->setMessage($message);
+                $email->setMessage($wrappedMessage);
                 if ($email->send(false) === false) {
                     log_message('warning', 'Diocesan oversight notification send failed; code={code}; diocese_id={dioceseId}', [
                         'code'      => EmailFailureClassifier::classify((string) $email->printDebugger(['headers'])),
@@ -350,6 +354,8 @@ class RegistrationNotificationService
             base_url('diocese/dashboard'),
         ]);
 
+        $wrappedMessage = $this->wrapUtf8PlainText($message);
+
         $delivered = 0;
         foreach ($recipients as $recipient) {
             try {
@@ -357,7 +363,7 @@ class RegistrationNotificationService
                 $this->configurePlainTextEmail($email);
                 $email->setTo($recipient);
                 $email->setSubject($subject);
-                $email->setMessage($message);
+                $email->setMessage($wrappedMessage);
                 if ($email->send(false) === false) {
                     log_message('warning', 'Diocesan consultation notification send failed; code={code}; parish_id={parishId}', [
                         'code'     => EmailFailureClassifier::classify((string) $email->printDebugger(['headers'])),
@@ -459,9 +465,63 @@ class RegistrationNotificationService
     private function configurePlainTextEmail(\CodeIgniter\Email\Email $email): void
     {
         $email->setMailType('text');
-        // Preserve valid RFC 5321 addresses (up to 254 chars) intact on one line
-        // while remaining safely below RFC 5322's 998-byte SMTP line limit.
-        $email->wrapChars = 900;
+        // Disable CI4's byte-based Email::wordWrap() so multi-byte UTF-8 text is
+        // never split mid-codepoint; wrapUtf8PlainText() handles wrapping safely.
+        $email->setWordWrap(false);
+    }
+
+    /**
+     * Wrap plain-text lines to at most $maxBytes on UTF-8 character boundaries
+     * while keeping lines <= $maxBytes (including long email addresses) intact.
+     */
+    private function wrapUtf8PlainText(string $text, int $maxBytes = 900): string
+    {
+        $normalized = str_replace(["\r\n", "\r"], "\n", $text);
+        $wrappedLines = [];
+
+        foreach (explode("\n", $normalized) as $line) {
+            if (strlen($line) <= $maxBytes) {
+                $wrappedLines[] = $line;
+                continue;
+            }
+
+            $current = '';
+            foreach (explode(' ', $line) as $token) {
+                if (strlen($token) > $maxBytes) {
+                    if ($current !== '') {
+                        $wrappedLines[] = $current;
+                        $current = '';
+                    }
+                    $remaining = $token;
+                    while (strlen($remaining) > $maxBytes) {
+                        $chunk = mb_strcut($remaining, 0, $maxBytes, 'UTF-8');
+                        if ($chunk === '') {
+                            break;
+                        }
+                        $wrappedLines[] = $chunk;
+                        $remaining = substr($remaining, strlen($chunk));
+                    }
+                    if ($remaining !== '') {
+                        $current = $remaining;
+                    }
+                    continue;
+                }
+
+                $candidate = $current === '' ? $token : $current . ' ' . $token;
+                if (strlen($candidate) <= $maxBytes) {
+                    $current = $candidate;
+                } else {
+                    $wrappedLines[] = $current;
+                    $current = $token;
+                }
+            }
+
+            if ($current !== '') {
+                $wrappedLines[] = $current;
+            }
+        }
+
+        return implode("\n", $wrappedLines);
     }
 
     private function sanitizePlainLine(string $value): string

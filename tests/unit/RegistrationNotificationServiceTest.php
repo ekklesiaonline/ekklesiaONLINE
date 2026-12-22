@@ -550,4 +550,62 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
         $this->assertStringContainsString('Content-Type: text/plain;', $capturedFinalBodies[0]);
         $this->assertStringContainsString($longEmail, $capturedFinalBodies[0]);
     }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testConsultationEmailWrapsUnbrokenMultiByteUtf8NoteWithoutCorruptingCharacters(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => 'St. Mark Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        $this->db->table('users')->insert(['username' => 'diocese_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dioceseAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $dioceseAdmId, 'type' => 'email_password', 'secret' => 'diocese.utf8@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioceseAdmId, 'group' => AuthGroups::DIOCESE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dioceseAdmId, 'diocese_id' => 10, 'first_name' => 'Diocese', 'last_name' => 'Admin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $capturedFinalBodies = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$capturedFinalBodies) {
+            return new class($capturedFinalBodies) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->protocol = 'smtp';
+                    $this->wordWrap = true;
+                    $this->wrapChars = 76;
+                    $this->mailType = 'html';
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->buildMessage();
+                    $this->recorder[] = $this->finalBody;
+                    return true;
+                }
+            };
+        });
+
+        $chineseNote = str_repeat('漢', 310); // 930 bytes, 3 bytes per char
+        $accentedNote = str_repeat('é', 500); // 1000 bytes, 2 bytes per char
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+        $this->assertSame(1, $service->notifyDiocesanConsultation(100, ['Jane Applicant'], $chineseNote, $dioceseAdmId, 88));
+        $this->assertSame(1, $service->notifyDiocesanConsultation(100, ['Jane Applicant'], $accentedNote, $dioceseAdmId, 88));
+
+        $this->assertCount(2, $capturedFinalBodies);
+        foreach ([$chineseNote, $accentedNote] as $idx => $expectedNote) {
+            $rawMime = $capturedFinalBodies[$idx];
+            $this->assertTrue(mb_check_encoding($rawMime, 'UTF-8'), 'MIME body must remain valid UTF-8 after wrapping.');
+            foreach (preg_split('/\r\n|\n|\r/', $rawMime) ?: [] as $line) {
+                $this->assertLessThanOrEqual(998, strlen($line), 'Every line must stay within RFC 5322 998-byte limit.');
+            }
+            $rejoined = str_replace(["\r\n", "\n", "\r"], '', $rawMime);
+            $this->assertStringContainsString($expectedNote, $rejoined);
+        }
+    }
 }
