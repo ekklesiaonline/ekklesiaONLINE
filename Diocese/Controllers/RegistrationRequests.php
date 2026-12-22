@@ -425,7 +425,9 @@ class RegistrationRequests extends BaseController
         service('validation')->reset();
         if (!$this->validateData(
             ['moderation_parish_id' => $normalizedModParish],
-            ['moderation_parish_id' => 'permit_empty|string|is_natural_no_zero'],
+            ['moderation_parish_id' => ($rawModParish === null || $rawModParish === '')
+                ? 'permit_empty|string|is_natural_no_zero'
+                : 'required|string|is_natural_no_zero'],
             ['moderation_parish_id' => [
                 'string'             => lang('Diocesan.accessDeniedDiocesanAdmin'),
                 'is_natural_no_zero' => lang('Diocesan.accessDeniedDiocesanAdmin'),
