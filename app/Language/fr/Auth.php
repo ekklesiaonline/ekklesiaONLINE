@@ -169,7 +169,7 @@ return [
 
     // Pending-registration admin notification email
     'registrationPendingSubject' => 'Nouvelle inscription en attente de validation paroissiale',
-    'registrationPendingBody'    => "Une nouvelle inscription utilisateur est en attente de validation.\n\nParoisse : {0}\nDemandeur : {1}\nCourriel : {2}\n\nAction requise : autorisez ou rejetez cette inscription dans le module Membres.\nDemande n° {3}\nRéviser : {4}",
+    'registrationPendingBody'    => "Une nouvelle inscription utilisateur est en attente de validation.\n\nParoisse : {0}\nDemandeur : {1}\nCourriel : {2}\n\nAction requise : examinez cette inscription sur la page Personnes, dans la section des inscriptions en attente.\nDemande n° {3}\nRéviser : {4}",
     'registrationPendingUnknown' => 'Inconnue',
     'registrationPendingNoName'  => 'Nom non fourni',
     'registrationOversightSubject' => 'Supervision diocesaine : inscriptions paroissiales en attente',

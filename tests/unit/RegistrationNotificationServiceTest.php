@@ -8,6 +8,7 @@ use App\Services\EmailScopeService;
 use App\Services\RegistrationNotificationService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\Mock\MockCache;
 use Config\AuthGroups;
 use Tests\Support\Database\CanonicalTestSchema;
 
@@ -21,6 +22,10 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Isolate the notification throttle cache per test.
+        \Config\Services::reset(true);
+        \Config\Services::injectMock('cache', new MockCache());
 
         CanonicalTestSchema::ensure($this->db);
         foreach ([
@@ -669,5 +674,66 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
         foreach (preg_split('/\r\n|\n|\r/', $rawMime) ?: [] as $line) {
             $this->assertLessThanOrEqual(998, strlen($line), 'Every line must stay within RFC 5322 998-byte limit.');
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+    public function testOversightAndConsultationThrottlesSuppressFloodsWithoutBlockingFirstDelivery(): void
+    {
+        $this->db->table('province')->insert(['id' => 1, 'name' => 'Province 1', 'province_number' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('diocese')->insert(['id' => 10, 'name' => 'Diocese 10', 'province_id' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('parish')->insert(['id' => 100, 'name' => 'St. Throttle Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-100', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+
+        $this->db->table('users')->insert(['username' => 'diocese_adm', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
+        $dioceseAdmId = (int) $this->db->insertID();
+        $this->db->table('auth_identities')->insert(['user_id' => $dioceseAdmId, 'type' => 'email_password', 'secret' => 'diocese.oversight@example.org', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('auth_groups_users')->insert(['user_id' => $dioceseAdmId, 'group' => AuthGroups::DIOCESE_ADMIN, 'created_at' => date('Y-m-d H:i:s')]);
+        $this->db->table('profile')->insert(['user_id' => $dioceseAdmId, 'diocese_id' => 10, 'first_name' => 'Diocese', 'last_name' => 'Admin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        $captured = [];
+        $emailScopeMock = $this->createMock(EmailScopeService::class);
+        $emailScopeMock->method('mailer')->willReturnCallback(function () use (&$captured) {
+            return new class($captured) extends \CodeIgniter\Email\Email {
+                private array $recorder;
+
+                public function __construct(array &$recorder)
+                {
+                    parent::__construct(new \Config\Email());
+                    $this->recorder = &$recorder;
+                    $this->setFrom('noreply@example.org', 'ekklesiaONLINE');
+                }
+
+                public function send($autoClear = true): bool
+                {
+                    $this->recorder[] = ['to' => $this->recipients ?? []];
+                    return true;
+                }
+            };
+        });
+
+        $service = new RegistrationNotificationService($this->db, null, null, $emailScopeMock);
+
+        // Oversight: first alert in the window is delivered, a scripted wave
+        // of repeat signups in the same window is suppressed.
+        $this->assertSame(1, $service->notifyDiocesanOversight(100, 1, true, 'profile', $dioceseAdmId, 88));
+        $this->assertSame(0, $service->notifyDiocesanOversight(100, 2, true, 'profile', $dioceseAdmId, 88));
+        $this->assertSame(0, $service->notifyDiocesanOversight(100, 3, true, 'profile', $dioceseAdmId, 88));
+        $this->assertCount(1, $captured);
+
+        // Consultation: a small injected cap proves the ceiling; the first
+        // deliveries pass and anything past the cap is suppressed.
+        $cappedService = new RegistrationNotificationService($this->db, null, null, $emailScopeMock, null, 2);
+        $this->assertSame(1, $cappedService->notifyDiocesanConsultation(100, ['A One'], 'note', $dioceseAdmId, 88));
+        $this->assertSame(1, $cappedService->notifyDiocesanConsultation(100, ['A Two'], 'note', $dioceseAdmId, 88));
+        $this->assertSame(0, $cappedService->notifyDiocesanConsultation(100, ['A Three'], 'note', $dioceseAdmId, 88));
+        $this->assertCount(3, $captured);
+
+        // Throttle state is per-parish: another parish is unaffected.
+        $this->db->table('parish')->insert(['id' => 101, 'name' => 'Other Parish', 'diocese_id' => 10, 'parish_ueid' => 'UEID-101', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->assertSame(1, $service->notifyDiocesanOversight(101, 1, true, 'profile', $dioceseAdmId, 88));
+
+        // Disabling the throttle (window = 0) restores unlimited delivery.
+        $unthrottled = new RegistrationNotificationService($this->db, null, null, $emailScopeMock, 0, 0);
+        $this->assertSame(1, $unthrottled->notifyDiocesanOversight(100, 9, true, 'profile', $dioceseAdmId, 88));
+        $this->assertSame(1, $unthrottled->notifyDiocesanConsultation(100, ['A Four'], 'note', $dioceseAdmId, 88));
     }
 }

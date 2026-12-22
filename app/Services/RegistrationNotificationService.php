@@ -22,21 +22,40 @@ class RegistrationNotificationService
     private const PLAIN_TEXT_MAX_LINE_BYTES = 900;
     private const SMTP_MAX_LINE_BYTES = 998;
 
+    /**
+     * Count-only oversight alerts are signup-triggered (untrusted input):
+     * cap them at one email batch per parish per 6-hour window so a scripted
+     * registration wave cannot flood diocesan inboxes.
+     */
+    public const OVERSIGHT_THROTTLE_SECONDS = 21600;
+
+    /**
+     * Consultation emails are moderator-initiated, but a per-parish hourly
+     * cap guards against scripted abuse or accidental resend loops.
+     */
+    public const CONSULTATION_CAP_PER_HOUR = 10;
+
     private BaseConnection $db;
     private ParishRoleAuditModel $roleAudit;
     private HierarchyService $hierarchy;
     private EmailScopeService $emailScope;
+    private int $oversightThrottleSeconds;
+    private int $consultationCapPerHour;
 
     public function __construct(
         ?BaseConnection $db = null,
         ?ParishRoleAuditModel $roleAudit = null,
         ?HierarchyService $hierarchy = null,
-        ?EmailScopeService $emailScope = null
+        ?EmailScopeService $emailScope = null,
+        ?int $oversightThrottleSeconds = null,
+        ?int $consultationCapPerHour = null
     ) {
         $this->db = $db ?? db_connect();
         $this->roleAudit = $roleAudit ?? model(ParishRoleAuditModel::class);
         $this->hierarchy = $hierarchy ?? new HierarchyService($this->db);
         $this->emailScope = $emailScope ?? new EmailScopeService(null, $this->hierarchy);
+        $this->oversightThrottleSeconds = $oversightThrottleSeconds ?? self::OVERSIGHT_THROTTLE_SECONDS;
+        $this->consultationCapPerHour = $consultationCapPerHour ?? self::CONSULTATION_CAP_PER_HOUR;
     }
 
     /**
@@ -247,6 +266,14 @@ class RegistrationNotificationService
             return 0;
         }
 
+        if ($this->oversightThrottleSeconds > 0 && $this->oversightThrottled($parishId)) {
+            log_message('debug', 'Diocesan oversight alert suppressed by per-parish throttle; parish_id={parishId}', [
+                'parishId' => $parishId,
+            ]);
+
+            return 0;
+        }
+
         $parish = $this->hierarchy->parishRow($parishId);
         $dioceseId = (int) ($parish['diocese_id'] ?? 0);
         if ($dioceseId <= 0) {
@@ -256,6 +283,12 @@ class RegistrationNotificationService
         $recipients = $this->diocesanOversightRecipients($dioceseId, $profileTable);
         if ($recipients === []) {
             return 0;
+        }
+
+        // Claim the throttle slot only once a deliverable batch exists, so a
+        // parish with zero diocesan recipients never burns its window.
+        if ($this->oversightThrottleSeconds > 0) {
+            $this->markOversightSent($parishId);
         }
 
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
@@ -324,6 +357,14 @@ class RegistrationNotificationService
             return 0;
         }
 
+        if ($this->consultationCapPerHour > 0 && $this->consultationCapped($parishId)) {
+            log_message('warning', 'Diocesan consultation email suppressed by per-parish hourly cap; parish_id={parishId}', [
+                'parishId' => $parishId,
+            ]);
+
+            return 0;
+        }
+
         $parish = $this->hierarchy->parishRow($parishId);
         $dioceseId = (int) ($parish['diocese_id'] ?? 0);
         if ($dioceseId <= 0) {
@@ -333,6 +374,10 @@ class RegistrationNotificationService
         $recipients = $this->diocesanOversightRecipients($dioceseId, $profileTable);
         if ($recipients === []) {
             return 0;
+        }
+
+        if ($this->consultationCapPerHour > 0) {
+            $this->markConsultationSent($parishId);
         }
 
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
@@ -547,5 +592,63 @@ class RegistrationNotificationService
         $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $normalized);
 
         return trim($cleaned ?? $normalized);
+    }
+
+    /**
+     * Time-bucketed throttle keys: the bucket is embedded in the key itself,
+     * so windows roll over deterministically without TTL bookkeeping. Cache
+     * failures degrade to "unthrottled" — flood protection must never break
+     * legitimate notification delivery.
+     */
+    private function oversightThrottled(int $parishId): bool
+    {
+        try {
+            return cache()->get($this->oversightKey($parishId)) !== null;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private function markOversightSent(int $parishId): void
+    {
+        try {
+            cache()->save($this->oversightKey($parishId), 1, $this->oversightThrottleSeconds * 2);
+        } catch (\Throwable $e) {
+            // Best-effort throttle; never block delivery on cache failure.
+        }
+    }
+
+    private function oversightKey(int $parishId): string
+    {
+        $bucket = (int) floor(time() / max(1, $this->oversightThrottleSeconds));
+
+        return "regmod_oversight_{$parishId}_{$bucket}";
+    }
+
+    private function consultationCapped(int $parishId): bool
+    {
+        try {
+            return (int) (cache()->get($this->consultationKey($parishId)) ?? 0) >= $this->consultationCapPerHour;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private function markConsultationSent(int $parishId): void
+    {
+        try {
+            $key = $this->consultationKey($parishId);
+            $count = (int) (cache()->get($key) ?? 0);
+            cache()->save($key, $count + 1, 7200);
+        } catch (\Throwable $e) {
+            // Best-effort throttle; never block delivery on cache failure.
+        }
+    }
+
+    private function consultationKey(int $parishId): string
+    {
+        $bucket = (int) floor(time() / 3600);
+
+        return "regmod_consult_{$parishId}_{$bucket}";
     }
 }

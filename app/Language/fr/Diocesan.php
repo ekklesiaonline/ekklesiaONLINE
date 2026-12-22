@@ -56,7 +56,6 @@ return [
     'moderationNoteTooLong' => 'Les notes de moderation et motifs de bannissement ne doivent pas depasser {0} caracteres.',
     'registrationConsultationSent' => 'Consultation diocesaine demandee. L\'inscription reste dans la file de votre paroisse.',
     'registrationConsultationNotDelivered' => 'La note de consultation a ete enregistree et l\'inscription reste dans la file de votre paroisse, mais aucun courriel n\'a pu etre remis a un administrateur diocesain. Veuillez contacter directement votre diocese.',
-    'registrationEscalated' => 'Demande d\'inscription escaladee a un administrateur superieur.',
     'escalatedToHigherAdmin' => 'Consultation diocesaine demandee pour examen.',
     'invalidBulkAction' => 'L\'action grouppee selectionnee n\'est pas valide.',
     'bulkApprovedSuccess' => '{0} inscription(s) approuvee(s).',

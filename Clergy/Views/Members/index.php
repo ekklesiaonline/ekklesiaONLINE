@@ -84,12 +84,6 @@
             </button>
         <?php endif; ?>
     </div>
-    <?php if (!empty($can_moderate_registrations)): ?>
-        <a href="#pendingRegistrationsCard" class="btn btn-outline-warning btn-sm">
-            <i class="bi bi-person-check" aria-hidden="true"></i> <?= lang('Members.pendingRegistrationsTitle') ?>
-            <span class="badge border border-warning text-warning fw-normal ms-1"><?= (int) ($pending_registrations_count ?? 0) ?></span>
-        </a>
-    <?php endif; ?>
 </div>
 
 <?php if (auth()->user()->can('member.create') && !auth()->user()->inGroup('provinceadmin')): ?>
@@ -375,48 +369,6 @@ if (!in_array($selectedPerPage, [25, 50, 100], true)) {
         <?php endif; ?>
     </div>
 </div>
-
-<?php if (!empty($can_moderate_registrations) && !empty($pending_registrations_count)): ?>
-    <div class="card mb-3" id="pendingRegistrationsCard">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <strong><?= lang('Members.pendingRegistrationsTitle') ?></strong>
-            <span class="badge border border-warning text-warning fw-normal"><?= (int) ($pending_registrations_count ?? 0) ?></span>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th scope="col"><?= lang('App.colName') ?></th>
-                            <th scope="col"><?= lang('App.colEmail') ?></th>
-                            <th scope="col"><?= lang('App.colPhone') ?></th>
-                            <th scope="col" class="text-end"><?= lang('App.colActions') ?></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($pending_registrations as $req): ?>
-                            <tr>
-                                <td><?= esc(trim((string) ($req['first_name'] ?? '') . ' ' . (string) ($req['last_name'] ?? ''))) ?></td>
-                                <td><?= esc((string) ($req['email'] ?? '')) ?></td>
-                                <td><?= esc((string) ($req['phone'] ?? '-')) ?></td>
-                                <td class="text-end">
-                                    <form action="<?= base_url('members/registrations/approve/' . (int) ($req['id'] ?? 0)) ?>" method="post" class="d-inline">
-                                        <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-sm btn-success" data-confirm="<?= esc(lang('Dashboard.confirmApproveRegistration'), 'attr') ?>"><?= lang('Dashboard.approveLabel') ?></button>
-                                    </form>
-                                    <form action="<?= base_url('members/registrations/dismiss/' . (int) ($req['id'] ?? 0)) ?>" method="post" class="d-inline">
-                                        <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary ms-1" data-confirm="<?= esc(lang('Dashboard.confirmDismissRegistration'), 'attr') ?>"><?= lang('Dashboard.dismissLabel') ?></button>
-                                    </form>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-<?php endif; ?>
 
 <?php if (!empty($isProvinceAdmin)): ?>
     <div class="modal fade" id="bulkTransferModal" tabindex="-1" aria-hidden="true">

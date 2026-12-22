@@ -169,7 +169,7 @@ return [
 
     // Pending-registration admin notification email
     'registrationPendingSubject' => 'Nuevo registro pendiente de revisión parroquial',
-    'registrationPendingBody'    => "Un nuevo registro de usuario está pendiente de revisión.\n\nParroquia: {0}\nSolicitante: {1}\nCorreo: {2}\n\nAcción requerida: autoriza o descarta este registro en el módulo de Miembros.\nSolicitud N.º {3}\nRevisar: {4}",
+    'registrationPendingBody'    => "Un nuevo registro de usuario está pendiente de revisión.\n\nParroquia: {0}\nSolicitante: {1}\nCorreo: {2}\n\nAcción requerida: revisa este registro en la página de Personas, en la sección de registros pendientes.\nSolicitud N.º {3}\nRevisar: {4}",
     'registrationPendingUnknown' => 'Desconocida',
     'registrationPendingNoName'  => 'Nombre no proporcionado',
     'registrationOversightSubject' => 'Supervisión diocesana: registros parroquiales pendientes',

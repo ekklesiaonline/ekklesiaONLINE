@@ -57,7 +57,6 @@ return [
     'moderationNoteTooLong' => 'Moderation notes and ban reasons must not exceed {0} characters.',
     'registrationConsultationSent' => 'Diocesan consultation requested. The registration remains in your parish queue.',
     'registrationConsultationNotDelivered' => 'Consultation note saved and the registration remains in your parish queue, but no diocesan admin email could be delivered. Please contact your diocese directly.',
-    'registrationEscalated' => 'Registration request escalated to a higher-level admin.',
     'escalatedToHigherAdmin' => 'Diocesan consultation requested for review.',
     'invalidBulkAction' => 'The selected bulk action is not valid.',
     'bulkApprovedSuccess' => 'Approved {0} registration(s) successfully.',

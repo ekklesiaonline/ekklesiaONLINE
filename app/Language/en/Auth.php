@@ -191,7 +191,7 @@ return [
 
     // Pending-registration admin notification email
     'registrationPendingSubject' => 'New registration awaiting parish review',
-    'registrationPendingBody'    => "A new user registration is awaiting review.\n\nParish: {0}\nApplicant: {1}\nEmail: {2}\n\nAction needed: authorize or ban this registration in the Members module.\nRequest ID: #{3}\nReview: {4}",
+    'registrationPendingBody'    => "A new user registration is awaiting review.\n\nParish: {0}\nApplicant: {1}\nEmail: {2}\n\nAction needed: review this registration on the People page under Pending Registrations.\nRequest ID: #{3}\nReview: {4}",
     'registrationPendingUnknown' => 'Unknown',
     'registrationPendingNoName'  => 'Name not provided',
     'registrationOversightSubject' => 'Diocesan oversight: pending parish registrations',
