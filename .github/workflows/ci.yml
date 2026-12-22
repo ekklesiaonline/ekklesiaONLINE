@@ -205,6 +205,7 @@ jobs:
           vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/PrimaryAdminReassignmentConcurrencyMySqlTest.php
           vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/CanonicalIdentityMergeConcurrencyMySqlTest.php
           vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/RegistrationModerationBackfillConcurrencyMySqlTest.php
+          vendor/bin/phpunit --no-coverage --fail-on-skipped tests/database/RegistrationNotificationThrottleConcurrencyMySqlTest.php
 
       - name: Run MySQL hierarchy upgrade, deletion, and rollback tests
         run: |

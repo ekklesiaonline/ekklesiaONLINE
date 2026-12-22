@@ -171,12 +171,28 @@ class RegistrationRequests extends BaseController
         if ($action === 'escalate' && $consultedRequestIds !== []) {
             try {
                 $requesterNames = $this->resolveRequesterDisplayNames($consultedRequestIds);
-                $consultDelivered = $this->registrationNotificationService()->notifyDiocesanConsultation(
+                $notificationService = $this->registrationNotificationService();
+                $consultDelivered = $notificationService->notifyDiocesanConsultation(
                     (int) $scope['parish_id'],
                     $requesterNames,
                     $consultNotes,
                     $actorUserId
                 );
+
+                // Delivery evidence per consulted request: the single-request
+                // endpoint audits inside the service, so the bulk path mirrors
+                // that granularity here (one row per target user).
+                if ($consultDelivered > 0) {
+                    foreach ($this->resolveRequestUserIds($consultedRequestIds) as $targetUserId) {
+                        $notificationService->logAudit(
+                            (int) $scope['parish_id'],
+                            $actorUserId,
+                            $targetUserId,
+                            'registration_consultation_notification_sent',
+                            'Diocesan consultation email dispatched to ' . $consultDelivered . ' recipient(s).'
+                        );
+                    }
+                }
             } catch (\Throwable $e) {
                 log_message('warning', 'Bulk diocesan consultation notification failed: {error}', ['error' => $e->getMessage()]);
             }
@@ -401,6 +417,31 @@ class RegistrationRequests extends BaseController
         }
 
         return $names;
+    }
+
+    /**
+     * Resolve the target user ids for a set of registration requests.
+     *
+     * @param list<int> $requestIds
+     * @return list<int>
+     */
+    private function resolveRequestUserIds(array $requestIds): array
+    {
+        $requestIds = array_values(array_unique(array_filter(array_map('intval', $requestIds), static fn (int $id): bool => $id > 0)));
+        if ($requestIds === []) {
+            return [];
+        }
+
+        $rows = model('UserRegistrationRequestModel')->whereIn('id', $requestIds)->findAll();
+        $userIds = [];
+        foreach ($rows as $row) {
+            $uid = (int) ($row['user_id'] ?? 0);
+            if ($uid > 0) {
+                $userIds[] = $uid;
+            }
+        }
+
+        return array_values(array_unique($userIds));
     }
 
     protected function registrationNotificationService(): \App\Services\RegistrationNotificationService

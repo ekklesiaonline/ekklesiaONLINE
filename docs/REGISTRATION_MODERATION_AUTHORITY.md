@@ -76,9 +76,11 @@ Parish registration moderation uses a **dual-path gate** (`BaseController::resol
 2. **Diocesan Oversight (`diocesanOversightRecipients()` + `notifyDiocesanOversight()`):**
    - **Dashboard (`Diocese/Controllers/Dashboard.php` + `Diocese/Views/Dashboard/diocese.php`):** Displays only `parish_name`, `pending_count`, and `oldest_submitted_at` via `UserRegistrationRequestModel::countPendingByParishGrouped()` — zero applicant names, emails, or phone numbers.
    - **Email Trigger:** Sent to active `dioceseadmin` users **only when a parish has zero local moderators** (`parishAdminRecipients()` returns `[]`, e.g., vacant parish with no active `parishadmin`), containing parish name and pending count with **zero applicant PII**.
+   - **Anti-Flood Throttle:** Oversight alerts are signup-triggered (untrusted input), so delivery is capped at **one email batch per parish per 6-hour window** (`RegistrationNotificationService::OVERSIGHT_THROTTLE_SECONDS`); suppressed batches are logged at debug level. A scripted registration wave cannot flood diocesan inboxes, while the first alert in each window always goes out. Slots are claimed through `RegistrationNotificationThrottle`, an atomic database counter (single-statement InnoDB upsert) — cache-layer read-modify-write cannot serialize concurrent signups, and the stable per-parish row is overwritten each window so no expired state accumulates. Acquisition is fail-open: a throttle-store failure never blocks legitimate delivery.
 3. **Diocesan Consultation (`escalate` → "Request diocesan consultation"):**
    - Explicit moderator-initiated action; the request **remains in `pending_review` in the parish queue**.
    - Dispatches an advisory consultation email to active `dioceseadmin` users containing the parish name, requester name(s), and the moderator's consultation note.
+   - **Hourly Safety Cap:** Although consultations are moderator-initiated, delivery is capped at **10 email batches per parish per hour** (`RegistrationNotificationService::CONSULTATION_CAP_PER_HOUR`) as a guard against scripted abuse or accidental resend loops. A suppressed batch returns zero deliveries, so the moderator sees the accurate "consultation recorded but email not delivered" warning rather than a false success.
 4. **Provincial Exclusion:** `provinceadmin` receives zero registration notifications, zero backlog counts, and zero applicant PII.
 
 ---
@@ -86,6 +88,8 @@ Parish registration moderation uses a **dual-path gate** (`BaseController::resol
 ## 6. Audit & Redaction Contract
 
 - **No Freeform PII/Notes in Audit Details:** Freeform `ban_reason` and consultation notes are stored on `user_registration_requests.review_notes` (max 1,000 characters) and **never** written into `parish_role_audit_log.details`.
+- **Actor-Authority Provenance:** Every moderation audit row carries a fixed-vocabulary suffix recording *how* the actor was authorized: `actor_path=admin` (parishadmin path) or `actor_path=office` plus `source_position_id=<id>` (the verified office backing the grant). This preserves the canonical accountability chain — which office, not just which user, performed the act — without any freeform content.
+- **Consultation Delivery Evidence:** Single-request consultations write `registration_consultation_notification_sent` inside the service; bulk consultations mirror that granularity with one audit row per consulted request when at least one diocesan recipient was delivered.
 - **Canonical Audit Actions (`parish_role_audit_log.action`):**
   - `registration_approved`
   - `registration_dismissed`

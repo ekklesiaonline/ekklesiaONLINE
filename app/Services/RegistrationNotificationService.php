@@ -22,21 +22,40 @@ class RegistrationNotificationService
     private const PLAIN_TEXT_MAX_LINE_BYTES = 900;
     private const SMTP_MAX_LINE_BYTES = 998;
 
+    /**
+     * Count-only oversight alerts are signup-triggered (untrusted input):
+     * cap them at one email batch per parish per 6-hour window so a scripted
+     * registration wave cannot flood diocesan inboxes.
+     */
+    public const OVERSIGHT_THROTTLE_SECONDS = 21600;
+
+    /**
+     * Consultation emails are moderator-initiated, but a per-parish hourly
+     * cap guards against scripted abuse or accidental resend loops.
+     */
+    public const CONSULTATION_CAP_PER_HOUR = 10;
+
     private BaseConnection $db;
     private ParishRoleAuditModel $roleAudit;
     private HierarchyService $hierarchy;
     private EmailScopeService $emailScope;
+    private int $oversightThrottleSeconds;
+    private int $consultationCapPerHour;
 
     public function __construct(
         ?BaseConnection $db = null,
         ?ParishRoleAuditModel $roleAudit = null,
         ?HierarchyService $hierarchy = null,
-        ?EmailScopeService $emailScope = null
+        ?EmailScopeService $emailScope = null,
+        ?int $oversightThrottleSeconds = null,
+        ?int $consultationCapPerHour = null
     ) {
         $this->db = $db ?? db_connect();
         $this->roleAudit = $roleAudit ?? model(ParishRoleAuditModel::class);
         $this->hierarchy = $hierarchy ?? new HierarchyService($this->db);
         $this->emailScope = $emailScope ?? new EmailScopeService(null, $this->hierarchy);
+        $this->oversightThrottleSeconds = $oversightThrottleSeconds ?? self::OVERSIGHT_THROTTLE_SECONDS;
+        $this->consultationCapPerHour = $consultationCapPerHour ?? self::CONSULTATION_CAP_PER_HOUR;
     }
 
     /**
@@ -258,6 +277,22 @@ class RegistrationNotificationService
             return 0;
         }
 
+        // Atomically claim the window slot only once a deliverable batch
+        // exists, so a parish with zero diocesan recipients never burns its
+        // window. Position 1 wins the window; anything higher means a
+        // concurrent or earlier batch already claimed it.
+        if ($this->oversightThrottleSeconds > 0) {
+            $bucket = (int) floor(time() / max(1, $this->oversightThrottleSeconds));
+            $slot = $this->throttle()->acquire("oversight:{$parishId}", $bucket);
+            if ($slot > 1) {
+                log_message('debug', 'Diocesan oversight alert suppressed by per-parish throttle; parish_id={parishId}', [
+                    'parishId' => $parishId,
+                ]);
+
+                return 0;
+            }
+        }
+
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
         $displayParish = $parishName !== '' ? $parishName : lang('Auth.registrationPendingUnknown');
         $dashboardUrl = base_url('diocese/dashboard');
@@ -333,6 +368,20 @@ class RegistrationNotificationService
         $recipients = $this->diocesanOversightRecipients($dioceseId, $profileTable);
         if ($recipients === []) {
             return 0;
+        }
+
+        // Atomically claim an hourly slot only once a deliverable batch
+        // exists; positions past the cap mean the window is exhausted.
+        if ($this->consultationCapPerHour > 0) {
+            $bucket = (int) floor(time() / 3600);
+            $slot = $this->throttle()->acquire("consult:{$parishId}", $bucket);
+            if ($slot > $this->consultationCapPerHour) {
+                log_message('warning', 'Diocesan consultation email suppressed by per-parish hourly cap; parish_id={parishId}', [
+                    'parishId' => $parishId,
+                ]);
+
+                return 0;
+            }
         }
 
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
@@ -547,5 +596,15 @@ class RegistrationNotificationService
         $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $normalized);
 
         return trim($cleaned ?? $normalized);
+    }
+
+    /**
+     * Flood caps are enforced by atomic database counters — see
+     * RegistrationNotificationThrottle for why cache-layer read-modify-write
+     * cannot serialize concurrent signup waves.
+     */
+    private function throttle(): RegistrationNotificationThrottle
+    {
+        return new RegistrationNotificationThrottle($this->db);
     }
 }

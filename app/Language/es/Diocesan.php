@@ -56,7 +56,6 @@ return [
     'moderationNoteTooLong' => 'Las notas de moderacion y los motivos de bloqueo no deben superar los {0} caracteres.',
     'registrationConsultationSent' => 'Consulta diocesana solicitada. El registro permanece en la cola de tu parroquia.',
     'registrationConsultationNotDelivered' => 'La nota de consulta se guardo y el registro permanece en la cola de tu parroquia, pero no se pudo entregar ningun correo a administradores diocesanos. Contacta directamente a tu diocesis.',
-    'registrationEscalated' => 'Solicitud de registro escalada a un administrador de nivel superior.',
     'escalatedToHigherAdmin' => 'Consulta diocesana solicitada para revisión.',
     'invalidBulkAction' => 'La acción masiva seleccionada no es válida.',
     'bulkApprovedSuccess' => 'Aprobadas {0} solicitudes correctamente.',

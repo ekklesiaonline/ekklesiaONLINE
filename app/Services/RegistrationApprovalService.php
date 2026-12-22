@@ -183,6 +183,7 @@ class RegistrationApprovalService
             'registration_deleted',
             $request['requested_role'] ?? null,
             'Deleted registration request and user account during parish moderation.'
+            . $this->moderationPathSuffix($actorScope['via'] ?? null, $actorUserId, (int) ($parishId ?? 0))
         );
 
         model('ProfileModel')->where('user_id', $userId)->delete();
@@ -322,6 +323,7 @@ class RegistrationApprovalService
             'registration_approved',
             $role,
             'Approved registration request for parish onboarding.'
+            . $this->moderationPathSuffix($scope['via'] ?? null, $actorUserId, $parishId)
         );
 
         $this->db->transComplete();
@@ -376,15 +378,18 @@ class RegistrationApprovalService
             return lang('Diocesan.registrationRequestMissingOrReviewed');
         }
 
+        $pathSuffix = $this->moderationPathSuffix($actorScope['via'] ?? null, $actorUserId, (int) ($parishId ?? 0));
+
         $this->logModerationAudit(
             $parishId,
             $actorUserId,
             (int) $request['user_id'],
             $status === 'banned' ? 'registration_banned' : 'registration_dismissed',
             $request['requested_role'] ?? null,
-            $status === 'banned'
+            ($status === 'banned'
                 ? 'Banned registration request during parish moderation.'
-                : 'Dismissed registration request during parish moderation.'
+                : 'Dismissed registration request during parish moderation.')
+            . $pathSuffix
         );
 
         if ($deactivateUser) {
@@ -550,6 +555,7 @@ class RegistrationApprovalService
             // Freeform moderator notes stay on the request row, out of the
             // audit log (audit details must not carry freeform text).
             'Requested diocesan consultation for pending registration.'
+            . $this->moderationPathSuffix($actorScope['via'] ?? null, $actorUserId, (int) ($parishId ?? 0))
         );
 
         model('UserRegistrationRequestModel')->builder()
@@ -570,6 +576,50 @@ class RegistrationApprovalService
         $this->db->transComplete();
 
         return $this->db->transStatus() ? null : lang('Diocesan.registrationUpdateFailed');
+    }
+
+    /**
+     * Fixed-vocabulary audit suffix recording HOW the actor was authorized:
+     * the parishadmin path or a verified clergy office grant (with the backing
+     * position id for canonical accountability). No freeform content.
+     */
+    private function moderationPathSuffix(mixed $via, int $actorUserId, int $parishId): string
+    {
+        if ($via === 'admin') {
+            return ' actor_path=admin';
+        }
+
+        if ($via !== 'office' || $actorUserId <= 0 || $parishId <= 0) {
+            return '';
+        }
+
+        $suffix = ' actor_path=office';
+
+        try {
+            $now = date('Y-m-d H:i:s');
+            $grant = $this->db->table('clergy_access_grant')
+                ->select('source_position_id')
+                ->where('user_id', $actorUserId)
+                ->where('permission', 'registration.moderate')
+                ->where('grant_type', 'office')
+                ->where('scope_type', 'parish')
+                ->where('scope_id', $parishId)
+                ->where('revoked_at', null)
+                ->where('starts_at <=', $now)
+                ->groupStart()->where('ends_at', null)->orWhere('ends_at >=', $now)->groupEnd()
+                ->orderBy('id', 'DESC')
+                ->get(1)
+                ->getRowArray();
+
+            $positionId = (int) ($grant['source_position_id'] ?? 0);
+            if ($positionId > 0) {
+                $suffix .= ' source_position_id=' . $positionId;
+            }
+        } catch (\Throwable $e) {
+            // Provenance enrichment is best-effort; never break moderation.
+        }
+
+        return $suffix;
     }
 
     private function logModerationAudit(?int $parishId, int $actorUserId, int $targetUserId, string $action, ?string $role, string $details): void

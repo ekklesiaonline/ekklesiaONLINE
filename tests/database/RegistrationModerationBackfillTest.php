@@ -12,6 +12,7 @@ use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
 use Diocese\Controllers\RegistrationRequests;
 
@@ -36,6 +37,7 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         $databaseConfig->defaultGroup = 'tests';
         helper('auth');
         Services::reset(true);
+        Services::injectMock('cache', new MockCache());
         $this->ensureRegistrationRequestsTable();
         $this->ensureParishRoleAuditLogTable();
         \Tests\Support\Database\SystemSettingsTestHelper::createAuditLogTable($this->db);
@@ -678,6 +680,14 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         $deliveredController->bulkAction();
         self::assertSame(lang('Diocesan.bulkEscalatedSuccess', [1]), session()->getFlashdata('success'));
         self::assertNull(session()->getFlashdata('warning'));
+
+        // Bulk consultation with at least one delivered recipient must write
+        // per-request delivery audit rows (same granularity as the single endpoint).
+        $deliveryAudit = $this->db->table('parish_role_audit_log')
+            ->where('target_user_id', $req2['userId'])
+            ->where('action', 'registration_consultation_notification_sent')
+            ->get()->getRowArray();
+        self::assertNotNull($deliveryAudit, 'Bulk consultation must audit delivery per consulted request.');
     }
 
     public function testOverlongBanReasonAndConsultationNotesAreRejectedWithoutSilentTruncation(): void
