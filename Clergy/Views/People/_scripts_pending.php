@@ -5,8 +5,14 @@
         const modalTitle = document.getElementById('pendingActionModalLabel');
         const modalText = document.getElementById('pendingActionText');
         const modalConfirm = document.getElementById('pendingActionConfirm');
+        const bulkForm = document.getElementById('bulkActionForm');
         const bulkActionInput = document.getElementById('pendingBulkAction');
-        if (!modalEl || !modalTitle || !modalText || !modalConfirm || !bulkActionInput) {
+        const banReasonGroup = document.getElementById('pendingBanReasonGroup');
+        const banReasonInput = document.getElementById('pendingBanReason');
+        const consultNotesGroup = document.getElementById('pendingConsultNotesGroup');
+        const consultNotesInput = document.getElementById('pendingConsultNotes');
+        const banReasonRequiredMsg = '<?= esc(lang('Diocesan.banReasonRequired'), 'js') ?>';
+        if (!modalEl || !modalTitle || !modalText || !modalConfirm || !bulkForm || !bulkActionInput) {
             return;
         }
 
@@ -15,6 +21,45 @@
             : (typeof window.bootstrap !== 'undefined' && typeof window.bootstrap.Modal === 'function')
                 ? new window.bootstrap.Modal(modalEl)
                 : null;
+
+        function resetActionInputs() {
+            if (banReasonGroup) {
+                banReasonGroup.classList.add('d-none');
+            }
+            if (banReasonInput) {
+                banReasonInput.value = '';
+                banReasonInput.required = false;
+                banReasonInput.disabled = true;
+                banReasonInput.setCustomValidity('');
+            }
+            if (consultNotesGroup) {
+                consultNotesGroup.classList.add('d-none');
+            }
+            if (consultNotesInput) {
+                consultNotesInput.value = '';
+                consultNotesInput.required = false;
+                consultNotesInput.disabled = true;
+            }
+        }
+
+        if (banReasonInput) {
+            banReasonInput.addEventListener('input', function() {
+                banReasonInput.setCustomValidity('');
+            });
+        }
+
+        bulkForm.addEventListener('submit', function(event) {
+            if (bulkActionInput.value === 'ban' && banReasonInput) {
+                if (banReasonInput.value.trim() === '') {
+                    event.preventDefault();
+                    banReasonInput.setCustomValidity(banReasonRequiredMsg);
+                    banReasonInput.reportValidity();
+                    banReasonInput.focus();
+                } else {
+                    banReasonInput.setCustomValidity('');
+                }
+            }
+        });
 
         document.querySelectorAll('.pending-action-btn').forEach(function(btn) {
             btn.addEventListener('click', function() {
@@ -37,6 +82,18 @@
                 const colorMap = { approve: 'success', dismiss: 'secondary', ban: 'warning', delete: 'danger', escalate: 'info' };
                 const color = colorMap[action] || 'secondary';
 
+                resetActionInputs();
+
+                if (action === 'ban' && banReasonGroup && banReasonInput) {
+                    banReasonGroup.classList.remove('d-none');
+                    banReasonInput.disabled = false;
+                    banReasonInput.required = true;
+                } else if (action === 'escalate' && consultNotesGroup && consultNotesInput) {
+                    consultNotesGroup.classList.remove('d-none');
+                    consultNotesInput.disabled = false;
+                    consultNotesInput.required = false;
+                }
+
                 if (modalTitle) {
                     modalTitle.textContent = title;
                 }
@@ -52,7 +109,7 @@
                 if (modal) {
                     modal.show();
                 } else if (typeof Swal !== 'undefined') {
-                    Swal.fire({
+                    const swalOpts = {
                         title: title,
                         text: template.replace('{0}', String(count)),
                         icon: 'question',
@@ -60,13 +117,40 @@
                         confirmButtonText: title,
                         cancelButtonText: '<?= esc(lang('App.cancel'), 'js') ?>',
                         confirmButtonColor: getSwalColor(color)
-                    }).then(function(result) {
+                    };
+                    if (action === 'ban') {
+                        swalOpts.input = 'textarea';
+                        swalOpts.inputLabel = '<?= esc(lang('Dashboard.banReasonLabel'), 'js') ?>';
+                        swalOpts.inputValidator = function(value) {
+                            return (!value || value.trim() === '') ? banReasonRequiredMsg : null;
+                        };
+                    } else if (action === 'escalate') {
+                        swalOpts.input = 'textarea';
+                        swalOpts.inputLabel = '<?= esc(lang('Dashboard.consultNotesLabel'), 'js') ?>';
+                    }
+                    Swal.fire(swalOpts).then(function(result) {
                         if (result.isConfirmed) {
-                            document.getElementById('bulkActionForm').submit();
+                            if (action === 'ban' && banReasonInput) {
+                                banReasonInput.disabled = false;
+                                banReasonInput.value = (result.value || '').trim();
+                            } else if (action === 'escalate' && consultNotesInput) {
+                                consultNotesInput.disabled = false;
+                                consultNotesInput.value = (result.value || '').trim();
+                            }
+                            bulkForm.submit();
                         }
                     });
+                } else if (action === 'ban') {
+                    const reason = window.prompt(banReasonRequiredMsg);
+                    if (reason !== null && reason.trim() !== '') {
+                        if (banReasonInput) {
+                            banReasonInput.disabled = false;
+                            banReasonInput.value = reason.trim();
+                        }
+                        bulkForm.submit();
+                    }
                 } else if (confirm(template.replace('{0}', String(count)))) {
-                    document.getElementById('bulkActionForm').submit();
+                    bulkForm.submit();
                 }
             });
         });

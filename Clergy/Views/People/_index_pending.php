@@ -36,7 +36,7 @@
                             <?php if (auth()->user()?->can('member.delete')): ?>
                                 <button type="button" class="btn btn-sm btn-outline-danger pending-action-btn" data-action="delete" data-title="<?= esc(lang('App.delete'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkDelete'), 'attr') ?>"><?= lang('App.delete') ?></button>
                             <?php endif; ?>
-                            <button type="button" class="btn btn-sm btn-outline-info pending-action-btn" data-action="escalate" data-title="<?= esc(lang('Dashboard.escalateLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkEscalate'), 'attr') ?>"><?= lang('Dashboard.escalateLabel') ?></button>
+                            <button type="button" class="btn btn-sm btn-outline-info pending-action-btn" data-action="escalate" data-title="<?= esc(lang('Dashboard.consultLabel'), 'attr') ?>" data-template="<?= esc(lang('Dashboard.confirmBulkConsult'), 'attr') ?>"><?= lang('Dashboard.consultLabel') ?></button>
                         </div>
                         <div class="table-responsive">
                             <table class="table table-sm table-hover align-middle mb-0">
@@ -112,7 +112,7 @@
         </form>
 
         <div class="modal fade" id="pendingActionModal" tabindex="-1" aria-labelledby="pendingActionModalLabel" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title" id="pendingActionModalLabel"></h5>
@@ -120,6 +120,14 @@
                     </div>
                     <div class="modal-body">
                         <p id="pendingActionText" class="mb-0"></p>
+                        <div id="pendingBanReasonGroup" class="mt-3 d-none">
+                            <label for="pendingBanReason" class="form-label small fw-semibold"><?= lang('Dashboard.banReasonLabel') ?></label>
+                            <textarea id="pendingBanReason" name="ban_reason" form="bulkActionForm" class="form-control form-control-sm" rows="3" maxlength="1000" placeholder="<?= esc(lang('Dashboard.banReasonPlaceholder'), 'attr') ?>" disabled></textarea>
+                        </div>
+                        <div id="pendingConsultNotesGroup" class="mt-3 d-none">
+                            <label for="pendingConsultNotes" class="form-label small fw-semibold"><?= lang('Dashboard.consultNotesLabel') ?></label>
+                            <textarea id="pendingConsultNotes" name="escalate_notes" form="bulkActionForm" class="form-control form-control-sm" rows="3" maxlength="1000" placeholder="<?= esc(lang('Dashboard.consultNotesPlaceholder'), 'attr') ?>" disabled></textarea>
+                        </div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= lang('App.cancel') ?></button>
