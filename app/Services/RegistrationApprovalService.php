@@ -19,6 +19,8 @@ class RegistrationApprovalService
 {
     use AdminHierarchyGuard;
 
+    public const MAX_MODERATION_NOTE_LENGTH = 1000;
+
     private const TOP_TIER_GROUPS = [
         AuthGroups::SYSTEM_ADMIN,
         AuthGroups::PROVINCE_ADMIN,
@@ -133,6 +135,9 @@ class RegistrationApprovalService
         $reason = trim($reason);
         if ($reason === '') {
             return lang('Diocesan.banReasonRequired');
+        }
+        if (mb_strlen($reason, 'UTF-8') > self::MAX_MODERATION_NOTE_LENGTH) {
+            return lang('Diocesan.moderationNoteTooLong', [self::MAX_MODERATION_NOTE_LENGTH]);
         }
 
         return $this->markReviewed($actorUserId, $requestId, 'banned', true, $actorScope, $reason);
@@ -498,6 +503,11 @@ class RegistrationApprovalService
      */
     public function escalate(int $actorUserId, int $requestId, ?array $actorScope = null, ?string $notes = null): ?string
     {
+        $trimmedNotes = $notes !== null ? trim($notes) : '';
+        if ($trimmedNotes !== '' && mb_strlen($trimmedNotes, 'UTF-8') > self::MAX_MODERATION_NOTE_LENGTH) {
+            return lang('Diocesan.moderationNoteTooLong', [self::MAX_MODERATION_NOTE_LENGTH]);
+        }
+
         $request = $this->getRequest($requestId);
         if ($request === null || $request['status'] !== 'pending_review') {
             return lang('Diocesan.registrationRequestMissingOrReviewed');
@@ -541,8 +551,6 @@ class RegistrationApprovalService
             // audit log (audit details must not carry freeform text).
             'Requested diocesan consultation for pending registration.'
         );
-
-        $trimmedNotes = $notes !== null ? trim($notes) : '';
 
         model('UserRegistrationRequestModel')->builder()
             ->where('id', (int) $request['id'])

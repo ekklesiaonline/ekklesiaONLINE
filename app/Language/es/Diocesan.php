@@ -53,6 +53,7 @@ return [
     'registrationUpdateFailed' => 'No se pudo actualizar el estado del registro.',
     'registrationUpdated' => 'Solicitud de registro actualizada.',
     'banReasonRequired' => 'Se requiere un motivo para bloquear una solicitud de registro.',
+    'moderationNoteTooLong' => 'Las notas de moderacion y los motivos de bloqueo no deben superar los {0} caracteres.',
     'registrationConsultationSent' => 'Consulta diocesana solicitada. El registro permanece en la cola de tu parroquia.',
     'registrationConsultationNotDelivered' => 'La nota de consulta se guardo y el registro permanece en la cola de tu parroquia, pero no se pudo entregar ningun correo a administradores diocesanos. Contacta directamente a tu diocesis.',
     'registrationEscalated' => 'Solicitud de registro escalada a un administrador de nivel superior.',

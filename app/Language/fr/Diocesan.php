@@ -53,6 +53,7 @@ return [
     'registrationUpdateFailed' => 'Impossible de mettre a jour le statut de l\'inscription.',
     'registrationUpdated' => 'Demande d\'inscription mise a jour.',
     'banReasonRequired' => 'Un motif est requis pour bannir une demande d\'inscription.',
+    'moderationNoteTooLong' => 'Les notes de moderation et motifs de bannissement ne doivent pas depasser {0} caracteres.',
     'registrationConsultationSent' => 'Consultation diocesaine demandee. L\'inscription reste dans la file de votre paroisse.',
     'registrationConsultationNotDelivered' => 'La note de consultation a ete enregistree et l\'inscription reste dans la file de votre paroisse, mais aucun courriel n\'a pu etre remis a un administrateur diocesain. Veuillez contacter directement votre diocese.',
     'registrationEscalated' => 'Demande d\'inscription escaladee a un administrateur superieur.',

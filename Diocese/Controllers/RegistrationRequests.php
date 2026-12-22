@@ -78,8 +78,14 @@ class RegistrationRequests extends BaseController
         if ($action === 'ban' && $banReason === '') {
             return $this->redirectModeration('error', lang('Diocesan.banReasonRequired'));
         }
+        if ($action === 'ban' && mb_strlen($banReason, 'UTF-8') > RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH) {
+            return $this->redirectModeration('error', lang('Diocesan.moderationNoteTooLong', [RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH]));
+        }
 
         $consultNotes = trim((string) ($this->request->getPost('escalate_notes') ?? ''));
+        if ($action === 'escalate' && mb_strlen($consultNotes, 'UTF-8') > RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH) {
+            return $this->redirectModeration('error', lang('Diocesan.moderationNoteTooLong', [RegistrationApprovalService::MAX_MODERATION_NOTE_LENGTH]));
+        }
         $restrictToMemberRole = ($scope['via'] ?? '') === 'office';
 
         $actorUserId = (int) (auth()->id() ?? 0);

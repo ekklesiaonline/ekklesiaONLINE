@@ -11,7 +11,9 @@
         const banReasonInput = document.getElementById('pendingBanReason');
         const consultNotesGroup = document.getElementById('pendingConsultNotesGroup');
         const consultNotesInput = document.getElementById('pendingConsultNotes');
+        const maxNoteLength = 1000;
         const banReasonRequiredMsg = '<?= esc(lang('Diocesan.banReasonRequired'), 'js') ?>';
+        const noteTooLongMsg = '<?= esc(lang('Diocesan.moderationNoteTooLong', [1000]), 'js') ?>';
         if (!modalEl || !modalTitle || !modalText || !modalConfirm || !bulkForm || !bulkActionInput) {
             return;
         }
@@ -39,6 +41,7 @@
                 consultNotesInput.value = '';
                 consultNotesInput.required = false;
                 consultNotesInput.disabled = true;
+                consultNotesInput.setCustomValidity('');
             }
         }
 
@@ -47,16 +50,37 @@
                 banReasonInput.setCustomValidity('');
             });
         }
+        if (consultNotesInput) {
+            consultNotesInput.addEventListener('input', function() {
+                consultNotesInput.setCustomValidity('');
+            });
+        }
 
         bulkForm.addEventListener('submit', function(event) {
             if (bulkActionInput.value === 'ban' && banReasonInput) {
-                if (banReasonInput.value.trim() === '') {
+                const trimmedReason = banReasonInput.value.trim();
+                if (trimmedReason === '') {
                     event.preventDefault();
                     banReasonInput.setCustomValidity(banReasonRequiredMsg);
                     banReasonInput.reportValidity();
                     banReasonInput.focus();
+                } else if (trimmedReason.length > maxNoteLength) {
+                    event.preventDefault();
+                    banReasonInput.setCustomValidity(noteTooLongMsg);
+                    banReasonInput.reportValidity();
+                    banReasonInput.focus();
                 } else {
                     banReasonInput.setCustomValidity('');
+                }
+            } else if (bulkActionInput.value === 'escalate' && consultNotesInput) {
+                const trimmedNotes = consultNotesInput.value.trim();
+                if (trimmedNotes.length > maxNoteLength) {
+                    event.preventDefault();
+                    consultNotesInput.setCustomValidity(noteTooLongMsg);
+                    consultNotesInput.reportValidity();
+                    consultNotesInput.focus();
+                } else {
+                    consultNotesInput.setCustomValidity('');
                 }
             }
         });
@@ -121,12 +145,25 @@
                     if (action === 'ban') {
                         swalOpts.input = 'textarea';
                         swalOpts.inputLabel = '<?= esc(lang('Dashboard.banReasonLabel'), 'js') ?>';
+                        swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };
                         swalOpts.inputValidator = function(value) {
-                            return (!value || value.trim() === '') ? banReasonRequiredMsg : null;
+                            const trimmed = (value || '').trim();
+                            if (trimmed === '') {
+                                return banReasonRequiredMsg;
+                            }
+                            if (trimmed.length > maxNoteLength) {
+                                return noteTooLongMsg;
+                            }
+                            return null;
                         };
                     } else if (action === 'escalate') {
                         swalOpts.input = 'textarea';
                         swalOpts.inputLabel = '<?= esc(lang('Dashboard.consultNotesLabel'), 'js') ?>';
+                        swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };
+                        swalOpts.inputValidator = function(value) {
+                            const trimmed = (value || '').trim();
+                            return trimmed.length > maxNoteLength ? noteTooLongMsg : null;
+                        };
                     }
                     Swal.fire(swalOpts).then(function(result) {
                         if (result.isConfirmed) {
@@ -142,12 +179,17 @@
                     });
                 } else if (action === 'ban') {
                     const reason = window.prompt(banReasonRequiredMsg);
-                    if (reason !== null && reason.trim() !== '') {
-                        if (banReasonInput) {
-                            banReasonInput.disabled = false;
-                            banReasonInput.value = reason.trim();
+                    if (reason !== null) {
+                        const trimmed = reason.trim();
+                        if (trimmed.length > maxNoteLength) {
+                            alert(noteTooLongMsg);
+                        } else if (trimmed !== '') {
+                            if (banReasonInput) {
+                                banReasonInput.disabled = false;
+                                banReasonInput.value = trimmed;
+                            }
+                            bulkForm.submit();
                         }
-                        bulkForm.submit();
                     }
                 } else if (confirm(template.replace('{0}', String(count)))) {
                     bulkForm.submit();

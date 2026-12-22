@@ -680,6 +680,96 @@ final class RegistrationModerationBackfillTest extends CIUnitTestCase
         self::assertNull(session()->getFlashdata('warning'));
     }
 
+    public function testOverlongBanReasonAndConsultationNotesAreRejectedWithoutSilentTruncation(): void
+    {
+        [$dioceseId, $parishId, , , $reviewerId] = $this->seedHierarchyAndReviewer();
+        [$rectorUser, $rectorPos] = $this->createApprovedParishCleric($dioceseId, $parishId, 'rector', 1, 'resident', true, '2026-01-01', null, $reviewerId);
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $rectorUser,
+            'permission'         => 'pastoral.parish.view',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishId,
+            'source_position_id' => $rectorPos,
+            'grant_type'         => 'office',
+            'granted_by_user_id' => $reviewerId,
+            'starts_at'          => '2026-01-01 00:00:00',
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        (new ClergyReviewService($this->db))->backfillRegistrationModerate(true);
+
+        $req = $this->createApplicantRequest($parishId, $dioceseId, 'member');
+        $this->injectAuth($rectorUser, ['member.view', 'pastoral.parish.view', 'registration.moderate'], ['clergy']);
+        session()->set('operational_parish_id', $parishId);
+
+        $request = service('request');
+        $request->setMethod('post');
+        $controller = new RegistrationRequests();
+        $controller->initController($request, service('response'), service('logger'));
+
+        $overlong = str_repeat('a', 1001);
+        $expectedErr = lang('Diocesan.moderationNoteTooLong', [1000]);
+
+        // 1. Overlong ban reason rejected (single + bulk) without mutating status or truncating
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['ban_reason' => $overlong]);
+        $controller->ban($req['reqId']);
+        self::assertSame($expectedErr, session()->getFlashdata('error'));
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+        self::assertNull($row['review_notes']);
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action' => 'ban',
+            'request_ids' => [$req['reqId']],
+            'ban_reason'  => $overlong,
+        ]);
+        $controller->bulkAction();
+        self::assertSame($expectedErr, session()->getFlashdata('error'));
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+        self::assertNull($row['review_notes']);
+
+        // 2. Overlong consultation note rejected (single + bulk) without mutating or truncating
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['escalate_notes' => $overlong]);
+        $controller->escalate($req['reqId']);
+        self::assertSame($expectedErr, session()->getFlashdata('error'));
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+        self::assertNull($row['review_notes']);
+
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', [
+            'bulk_action'    => 'escalate',
+            'request_ids'    => [$req['reqId']],
+            'escalate_notes' => $overlong,
+        ]);
+        $controller->bulkAction();
+        self::assertSame($expectedErr, session()->getFlashdata('error'));
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('pending_review', (string) ($row['status'] ?? ''));
+        self::assertNull($row['review_notes']);
+
+        // 3. Exact 1000-char ban reason succeeds and stores all 1000 characters intact
+        $exactLimit = str_repeat('b', 1000);
+        session()->remove(['success', 'warning', 'error']);
+        $request->setGlobal('post', ['ban_reason' => $exactLimit]);
+        $controller->ban($req['reqId']);
+        self::assertNull(session()->getFlashdata('error'));
+        $row = $this->db->table('user_registration_requests')->where('id', $req['reqId'])->get()->getRowArray();
+        self::assertSame('banned', (string) ($row['status'] ?? ''));
+        self::assertSame($exactLimit, (string) ($row['review_notes'] ?? ''));
+
+        // 4. SweetAlert script enforces maxlength and inputValidator for both ban and escalate
+        $script = file_get_contents(ROOTPATH . 'Clergy/Views/People/_scripts_pending.php');
+        self::assertNotFalse($script);
+        self::assertStringContainsString('const maxNoteLength = 1000;', $script);
+        self::assertStringContainsString('swalOpts.inputAttributes = { maxlength: String(maxNoteLength) };', $script);
+        self::assertStringContainsString('noteTooLongMsg', $script);
+        self::assertGreaterThanOrEqual(2, substr_count($script, 'swalOpts.inputValidator = function(value)'));
+    }
+
     private function seedHierarchyAndReviewer(): array
     {
         $provinceId  = $this->insertRow('province', ['name' => 'Prov Backfill', 'province_number' => 'PB']);
