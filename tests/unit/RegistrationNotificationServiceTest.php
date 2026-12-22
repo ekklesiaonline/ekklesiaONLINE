@@ -23,7 +23,6 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
     {
         parent::setUp();
 
-        // Isolate the notification throttle cache per test.
         \Config\Services::reset(true);
         \Config\Services::injectMock('cache', new MockCache());
 
@@ -43,6 +42,7 @@ final class RegistrationNotificationServiceTest extends CIUnitTestCase
             'clergy_canonical_status',
             'clergy_access_grant',
             'parish_role_audit',
+            'registration_notification_throttle',
         ] as $table) {
             CanonicalTestSchema::reset($this->db, $table);
         }

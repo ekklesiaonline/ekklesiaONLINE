@@ -1154,6 +1154,12 @@ final class CanonicalTestSchema
             'created_at'   => 'TEXT',
             'updated_at'   => 'TEXT',
         ],
+        'registration_notification_throttle' => [
+            'throttle_key' => 'TEXT',
+            'bucket'       => 'INTEGER',
+            'slot_count'   => 'INTEGER',
+            'updated_at'   => 'TEXT',
+        ],
         'user_session' => [
             'user_id'    => 'INTEGER',
             'session_id' => 'TEXT',
@@ -1199,13 +1205,21 @@ final class CanonicalTestSchema
 
             if (! self::tableExists($db, $physical)) {
                 self::createTable($db, $physical, $columns);
-                continue;
+            } else {
+                self::repairColumns($db, $physical, $columns);
+
+                if ($table === 'parish_affiliation') {
+                    self::ensureGeneratedIsMember($db);
+                }
             }
 
-            self::repairColumns($db, $physical, $columns);
-
-            if ($table === 'parish_affiliation') {
-                self::ensureGeneratedIsMember($db);
+            if ($table === 'registration_notification_throttle') {
+                // SQLite's ON CONFLICT upsert requires a unique index on the
+                // conflict target; the migration-created table already has
+                // it via the throttle_key primary key.
+                $db->query('CREATE UNIQUE INDEX IF NOT EXISTS "uniq_regnotif_throttle_key" ON "'
+                    . $physical . '" ("throttle_key")');
+                $db->resetDataCache();
             }
         }
     }

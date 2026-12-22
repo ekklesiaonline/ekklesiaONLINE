@@ -266,14 +266,6 @@ class RegistrationNotificationService
             return 0;
         }
 
-        if ($this->oversightThrottleSeconds > 0 && $this->oversightThrottled($parishId)) {
-            log_message('debug', 'Diocesan oversight alert suppressed by per-parish throttle; parish_id={parishId}', [
-                'parishId' => $parishId,
-            ]);
-
-            return 0;
-        }
-
         $parish = $this->hierarchy->parishRow($parishId);
         $dioceseId = (int) ($parish['diocese_id'] ?? 0);
         if ($dioceseId <= 0) {
@@ -285,10 +277,20 @@ class RegistrationNotificationService
             return 0;
         }
 
-        // Claim the throttle slot only once a deliverable batch exists, so a
-        // parish with zero diocesan recipients never burns its window.
+        // Atomically claim the window slot only once a deliverable batch
+        // exists, so a parish with zero diocesan recipients never burns its
+        // window. Position 1 wins the window; anything higher means a
+        // concurrent or earlier batch already claimed it.
         if ($this->oversightThrottleSeconds > 0) {
-            $this->markOversightSent($parishId);
+            $bucket = (int) floor(time() / max(1, $this->oversightThrottleSeconds));
+            $slot = $this->throttle()->acquire("oversight:{$parishId}", $bucket);
+            if ($slot > 1) {
+                log_message('debug', 'Diocesan oversight alert suppressed by per-parish throttle; parish_id={parishId}', [
+                    'parishId' => $parishId,
+                ]);
+
+                return 0;
+            }
         }
 
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
@@ -357,14 +359,6 @@ class RegistrationNotificationService
             return 0;
         }
 
-        if ($this->consultationCapPerHour > 0 && $this->consultationCapped($parishId)) {
-            log_message('warning', 'Diocesan consultation email suppressed by per-parish hourly cap; parish_id={parishId}', [
-                'parishId' => $parishId,
-            ]);
-
-            return 0;
-        }
-
         $parish = $this->hierarchy->parishRow($parishId);
         $dioceseId = (int) ($parish['diocese_id'] ?? 0);
         if ($dioceseId <= 0) {
@@ -376,8 +370,18 @@ class RegistrationNotificationService
             return 0;
         }
 
+        // Atomically claim an hourly slot only once a deliverable batch
+        // exists; positions past the cap mean the window is exhausted.
         if ($this->consultationCapPerHour > 0) {
-            $this->markConsultationSent($parishId);
+            $bucket = (int) floor(time() / 3600);
+            $slot = $this->throttle()->acquire("consult:{$parishId}", $bucket);
+            if ($slot > $this->consultationCapPerHour) {
+                log_message('warning', 'Diocesan consultation email suppressed by per-parish hourly cap; parish_id={parishId}', [
+                    'parishId' => $parishId,
+                ]);
+
+                return 0;
+            }
         }
 
         $parishName = $this->sanitizePlainLine($this->hierarchy->nameFor('parish', $parishId));
@@ -595,60 +599,12 @@ class RegistrationNotificationService
     }
 
     /**
-     * Time-bucketed throttle keys: the bucket is embedded in the key itself,
-     * so windows roll over deterministically without TTL bookkeeping. Cache
-     * failures degrade to "unthrottled" — flood protection must never break
-     * legitimate notification delivery.
+     * Flood caps are enforced by atomic database counters — see
+     * RegistrationNotificationThrottle for why cache-layer read-modify-write
+     * cannot serialize concurrent signup waves.
      */
-    private function oversightThrottled(int $parishId): bool
+    private function throttle(): RegistrationNotificationThrottle
     {
-        try {
-            return cache()->get($this->oversightKey($parishId)) !== null;
-        } catch (\Throwable $e) {
-            return false;
-        }
-    }
-
-    private function markOversightSent(int $parishId): void
-    {
-        try {
-            cache()->save($this->oversightKey($parishId), 1, $this->oversightThrottleSeconds * 2);
-        } catch (\Throwable $e) {
-            // Best-effort throttle; never block delivery on cache failure.
-        }
-    }
-
-    private function oversightKey(int $parishId): string
-    {
-        $bucket = (int) floor(time() / max(1, $this->oversightThrottleSeconds));
-
-        return "regmod_oversight_{$parishId}_{$bucket}";
-    }
-
-    private function consultationCapped(int $parishId): bool
-    {
-        try {
-            return (int) (cache()->get($this->consultationKey($parishId)) ?? 0) >= $this->consultationCapPerHour;
-        } catch (\Throwable $e) {
-            return false;
-        }
-    }
-
-    private function markConsultationSent(int $parishId): void
-    {
-        try {
-            $key = $this->consultationKey($parishId);
-            $count = (int) (cache()->get($key) ?? 0);
-            cache()->save($key, $count + 1, 7200);
-        } catch (\Throwable $e) {
-            // Best-effort throttle; never block delivery on cache failure.
-        }
-    }
-
-    private function consultationKey(int $parishId): string
-    {
-        $bucket = (int) floor(time() / 3600);
-
-        return "regmod_consult_{$parishId}_{$bucket}";
+        return new RegistrationNotificationThrottle($this->db);
     }
 }
