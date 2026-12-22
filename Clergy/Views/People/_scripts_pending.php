@@ -18,11 +18,14 @@
             return;
         }
 
-        const modal = (typeof getModalInstance === 'function')
-            ? getModalInstance(modalEl)
-            : (typeof window.bootstrap !== 'undefined' && typeof window.bootstrap.Modal === 'function')
-                ? new window.bootstrap.Modal(modalEl)
+        function getPendingActionModal() {
+            if (typeof getModalInstance === 'function') {
+                return getModalInstance(modalEl);
+            }
+            return (typeof window.bootstrap !== 'undefined' && typeof window.bootstrap.Modal === 'function')
+                ? window.bootstrap.Modal.getOrCreateInstance(modalEl)
                 : null;
+        }
 
         function resetActionInputs() {
             if (banReasonGroup) {
@@ -130,8 +133,9 @@
 
                 // Match the confirm button color to the action
                 modalConfirm.className = 'btn btn-' + color;
-                if (modal) {
-                    modal.show();
+                const actionModal = getPendingActionModal();
+                if (actionModal) {
+                    actionModal.show();
                 } else if (typeof Swal !== 'undefined') {
                     const swalOpts = {
                         title: title,
