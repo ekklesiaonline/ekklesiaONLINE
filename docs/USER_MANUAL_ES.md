@@ -192,23 +192,30 @@ Flujo recomendado:
 3. Arme calendarios.
 4. Registre y haga check-in de asistentes.
 
-## 6. Flujo de Moderacion de Registros (Diocesis)
+## 6. Flujo de Moderación de Registros Parroquiales y Supervisión Diocesana
 
-Para administradores diocesanos:
+### Moderadores Parroquiales (Doble Vía)
 
-1. Abra Diocesan Dashboard.
-2. Revise New User Registrations Pending Review.
-3. Seleccione rol.
-4. Seleccione asignacion de iglesia cuando aplique.
-5. Elija accion:
-   - Approve
-   - Dismiss
-   - Ban
-   - Delete
+Las solicitudes de registro al portal parroquial se moderan localmente por:
 
-Buena practica:
+- **Administradores Parroquiales (`parishadmin`)** con permiso `registration.moderate` (excluyendo cuentas duales con `provinceadmin`), o
+- **Clero a Cargo Verificado** (`rector`, `priest_in_charge`, `interim_rector`, `vicar`, o `cathedral_dean` con `pastoral_in_charge = 1`) con una concesión de oficio activa y limitada a su parroquia para `registration.moderate`.
 
-- Aprobar solo despues de validar datos de perfil y alcance de iglesia.
+### Revisión de Solicitudes Pendientes
+
+1. Abra **Personas** (`/people#pendingRegistrationsCard`) desde la insignia del menú lateral o la alerta del Panel Parroquial o Panel del Clero.
+2. Revise los datos del perfil enviados por el solicitante.
+3. Elija una acción:
+   - **Aprobar:** Activa el acceso al portal (fijado a `requested_role`; estrictamente `member` en la vía clerical) y crea una fila `parish_affiliation` con `membership_status = 'visitor'`. La aprobación **no otorga membresía canónica**; la promoción `visitor → member` se realiza por separado una vez verificados los registros sacramentales.
+   - **Descartar:** Rechaza y desactiva una solicitud no incorporada.
+   - **Solicitar consulta diocesana:** Envía un correo de asesoría (con notas opcionales del moderador) a los administradores diocesanos manteniendo la solicitud en `pending_review` dentro de la cola parroquial.
+   - **Bloquear:** Desactiva la cuenta; requiere un motivo documentado (guardado en `review_notes`, fuera de los detalles públicos de auditoría).
+   - **Eliminar (`parishadmin` + `member.delete` únicamente):** Elimina permanentemente una solicitud no incorporada (no disponible en la vía clerical).
+
+### Supervisión Diocesana y Exclusión Provincial
+
+- **Administradores Diocesanos:** No moderan colas parroquiales. El Panel Diocesano muestra únicamente conteos pendientes por parroquia y la fecha más antigua en espera (sin datos personales de solicitantes). Reciben alertas de conteo si una parroquia carece de moderadores locales, además de consultas de asesoría explícitas.
+- **Administradores Provinciales:** Nunca moderan registros ni reciben notificaciones o datos personales de solicitantes (incluso en cuentas duales).
 
 ## 7. Flujo de Supervision Provincial
 

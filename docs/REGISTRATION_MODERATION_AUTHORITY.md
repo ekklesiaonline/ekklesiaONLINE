@@ -1,6 +1,6 @@
 # Registration Moderation Authority Policy
 
-**Status:** Canonical Policy & Implementation Target  
+**Status:** Canonical Policy (Implemented)  
 **Scope:** Parish portal registration intake (`user_registration_requests`), dual-path moderation (`parishadmin` + `registration.moderate`), diocesan oversight, provincial exclusion, PII minimization, and internal controls.
 
 ---
@@ -92,6 +92,15 @@ Parish registration moderation uses a **dual-path gate** (`BaseController::resol
   - `registration_banned`
   - `registration_consultation_requested` (historical `registration_escalated` rows remain valid)
   - `registration_deleted`
+
+### Rollout & Verification Commands
+
+Run in this order during deployment or environment setup:
+
+1. `php spark db:seed PermissionRoleSyncSeeder` — syncs `registration.moderate` to `parishadmin` (`auth_permissions_users` + `permission_role_sync_managed`).
+2. `php spark clergy:provision-registration-moderate` — dry-run inspection of eligible existing approved parish clergy offices.
+3. `php spark clergy:provision-registration-moderate --apply` — provisions missing `registration.moderate` office grants (retaining original office dates/provenance; never revives revoked grants).
+4. `php spark clergy:reconcile-grants` — dry-run parity check confirming `stale_sources = 0` for newly provisioned grants.
 
 ---
 
