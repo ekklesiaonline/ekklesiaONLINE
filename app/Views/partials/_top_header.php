@@ -196,15 +196,15 @@ if ($queryString !== '') {
         <h1 class="h4 top-header-title app-header-title text-truncate">
             <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i><?= esc($headerTitle) ?>
         </h1>
-        <div class="app-header-scope text-truncate" title="<?= esc($scopeName, 'attr') ?>">
-            <i class="bi <?= esc($scopeIcon, 'attr') ?>" aria-hidden="true"></i>
+        <div class="app-header-scope" title="<?= esc($scopeName, 'attr') ?>">
+            <i class="bi <?= esc($scopeIcon, 'attr') ?> flex-shrink-0" aria-hidden="true"></i>
             <?php if (count($operationalParishOptions) > 1): ?>
-                <div class="dropdown d-inline-block">
+                <div class="dropdown app-header-scope-dropdown">
                     <button type="button"
                         class="btn btn-link btn-sm p-0 text-decoration-none dropdown-toggle app-header-scope-toggle"
                         data-bs-toggle="dropdown" aria-expanded="false"
                         title="<?= esc(lang('App.switchOperationalParish'), 'attr') ?>">
-                        <span><?= esc($scopeName) ?></span>
+                        <span class="text-truncate app-header-scope-label"><?= esc($scopeName) ?></span>
                     </button>
                     <ul class="dropdown-menu shadow-sm">
                         <?php foreach ($operationalParishOptions as $optionParishId => $optionParishName): ?>
@@ -222,7 +222,7 @@ if ($queryString !== '') {
                     </ul>
                 </div>
             <?php else: ?>
-                <span><?= esc($scopeName) ?></span>
+                <span class="text-truncate app-header-scope-label"><?= esc($scopeName) ?></span>
             <?php endif; ?>
         </div>
     </div>
