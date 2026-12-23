@@ -805,6 +805,7 @@ class People extends BaseController
                 ? db_connect()->table('parish_affiliation pa')
                     ->select('pa.linked_user_id AS user_id, pe.id AS person_id, pe.first_name, pe.last_name')
                     ->join('person pe', 'pe.id = pa.person_id', 'inner')
+                    ->where('pe.deleted_at IS NULL', null, false)
                     ->where('pa.parish_id', $parishId)
                     ->where('pa.deleted_at IS NULL', null, false)
                     ->distinct()

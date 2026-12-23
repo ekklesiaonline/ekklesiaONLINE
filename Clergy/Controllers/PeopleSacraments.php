@@ -153,6 +153,15 @@ class PeopleSacraments extends BaseController
         $officiantPersonId = $this->request->getPost('officiant_person_id');
         $officiantPersonId = ($officiantPersonId !== '' && $officiantPersonId !== null) ? (int) $officiantPersonId : null;
 
+        if ($officiantPersonId !== null && ! $this->sacramentalRecordService->isPersonInParish($officiantPersonId, $parishId)) {
+            return $this->jsonResponse([
+                'success' => false,
+                'code'    => 'PERSON_OUT_OF_SCOPE',
+                'message' => lang('App.errorNotFound'),
+                'errors'  => ['officiant_person_id' => lang('App.errorNotFound')],
+            ], 422);
+        }
+
         $payload = [
             'parish_id'           => $parishId,
             'person_id'           => $personId,
@@ -243,6 +252,18 @@ class PeopleSacraments extends BaseController
 
         $officiantPersonId = $this->request->getPost('officiant_person_id');
         $officiantPersonId = ($officiantPersonId !== '' && $officiantPersonId !== null) ? (int) $officiantPersonId : null;
+
+        $existingOfficiantId = (int) ($record['officiant_person_id'] ?? 0);
+        if ($officiantPersonId !== null
+            && $officiantPersonId !== $existingOfficiantId
+            && ! $this->sacramentalRecordService->isPersonInParish($officiantPersonId, $parishId)) {
+            return $this->jsonResponse([
+                'success' => false,
+                'code'    => 'PERSON_OUT_OF_SCOPE',
+                'message' => lang('App.errorNotFound'),
+                'errors'  => ['officiant_person_id' => lang('App.errorNotFound')],
+            ], 422);
+        }
 
         $payload = [
             'sacrament_type'      => trim((string) $this->request->getPost('sacrament_type')),
@@ -394,6 +415,15 @@ class PeopleSacraments extends BaseController
 
         $personId = (int) ($this->request->getPost('person_id') ?? 0);
         $role = trim((string) $this->request->getPost('participant_role'));
+
+        if (! $this->sacramentalRecordService->isPersonInParish($personId, $parishId)) {
+            return $this->jsonResponse([
+                'success' => false,
+                'code'    => 'PERSON_OUT_OF_SCOPE',
+                'message' => lang('App.errorNotFound'),
+                'errors'  => ['person_id' => lang('App.errorNotFound')],
+            ], 422);
+        }
 
         if ($this->sacramentalRecordService->participantExists($recordId, $personId, $role)) {
             return $this->jsonResponse([

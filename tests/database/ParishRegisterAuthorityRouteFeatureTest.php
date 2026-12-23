@@ -994,6 +994,121 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertNull($deletedRow);
     }
 
+    public function testSacramentOfficiantAndParticipantRejectOutOfParishPersonsAndAllowInParishPersons(): void
+    {
+        $this->ensureSacramentalParticipantTable();
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark Other Parish',
+            'congregation_type' => 'parish',
+        ]);
+
+        // Cleric has office in Parish A (no parish_affiliation in Parish A).
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishA, ['parish.sacrament.edit']);
+        $clericPersonId = (int) ($this->db->table('user_person')
+            ->select('person_id')
+            ->where('user_id', $clericId)
+            ->orderBy('is_primary', 'DESC')
+            ->get()
+            ->getRowArray()['person_id'] ?? 0);
+
+        $subjectA = $this->createTargetPerson($parishA, 'member');
+        $inParishA = $this->createTargetPerson($parishA, 'member');
+        $outsiderB = $this->createTargetPerson($parishB, 'member');
+        $this->db->table('person')->where('id', $outsiderB['personId'])->update([
+            'first_name' => 'Secret',
+            'last_name' => 'Outsider',
+        ]);
+
+        $this->injectRealAuth($clericId);
+
+        // 1. Out-of-parish officiant on addSacrament is rejected with 422 PERSON_OUT_OF_SCOPE.
+        $badAdd = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $subjectA['profileId'], [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+                'officiant_person_id' => (string) $outsiderB['personId'],
+            ]);
+        self::assertSame(422, $badAdd->response()->getStatusCode());
+        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badAdd->response()->getBody());
+        self::assertSame(0, $this->db->table('sacramental_record')->where('person_id', $subjectA['personId'])->countAllResults());
+
+        // 2. In-parish officiant on addSacrament succeeds.
+        $goodAdd = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $subjectA['profileId'], [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+                'officiant_person_id' => (string) $inParishA['personId'],
+            ]);
+        self::assertSame(200, $goodAdd->response()->getStatusCode());
+
+        $record = $this->db->table('sacramental_record')
+            ->where('person_id', $subjectA['personId'])
+            ->where('parish_id', $parishA)
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($record);
+        $recordId = (int) $record['id'];
+
+        // 3. Out-of-parish officiant on updateSacrament is rejected and leaves officiant unchanged.
+        $badUpdate = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $recordId . '/update', [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+                'officiant_person_id' => (string) $outsiderB['personId'],
+            ]);
+        self::assertSame(422, $badUpdate->response()->getStatusCode());
+        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badUpdate->response()->getBody());
+        $unchanged = $this->db->table('sacramental_record')->where('id', $recordId)->get()->getRowArray();
+        self::assertSame($inParishA['personId'], (int) ($unchanged['officiant_person_id'] ?? 0));
+
+        // 4. Appointed parish cleric (leadership_position in Parish A without affiliation) is allowed as officiant.
+        $goodUpdate = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $recordId . '/update', [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+                'officiant_person_id' => (string) $clericPersonId,
+            ]);
+        self::assertSame(200, $goodUpdate->response()->getStatusCode());
+        $updated = $this->db->table('sacramental_record')->where('id', $recordId)->get()->getRowArray();
+        self::assertSame($clericPersonId, (int) ($updated['officiant_person_id'] ?? 0));
+
+        // 5. Out-of-parish participant and nonexistent participant both return 422 PERSON_OUT_OF_SCOPE (no oracle).
+        $badParticipant = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $recordId . '/participant', [
+                'person_id' => (string) $outsiderB['personId'],
+                'participant_role' => 'Sponsor',
+            ]);
+        self::assertSame(422, $badParticipant->response()->getStatusCode());
+        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badParticipant->response()->getBody());
+
+        $missingParticipant = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $recordId . '/participant', [
+                'person_id' => '999999',
+                'participant_role' => 'Sponsor',
+            ]);
+        self::assertSame(422, $missingParticipant->response()->getStatusCode());
+        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $missingParticipant->response()->getBody());
+        self::assertSame(0, $this->db->table('sacramental_participant')->where('sacramental_record_id', $recordId)->countAllResults());
+
+        // 6. In-parish participant succeeds.
+        $goodParticipant = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $recordId . '/participant', [
+                'person_id' => (string) $inParishA['personId'],
+                'participant_role' => 'Sponsor',
+            ]);
+        self::assertSame(200, $goodParticipant->response()->getStatusCode());
+        self::assertSame(1, $this->db->table('sacramental_participant')->where('sacramental_record_id', $recordId)->countAllResults());
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
