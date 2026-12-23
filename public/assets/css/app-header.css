@@ -15,10 +15,40 @@
 }
 
 .app-header-scope {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
     color: var(--bs-secondary-color);
     font-size: 0.78rem;
     line-height: 1.25;
     margin-top: 0.1rem;
+}
+
+.app-header-scope-dropdown {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.app-header-scope-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    font-size: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+}
+
+.app-header-scope-toggle::after {
+    flex-shrink: 0;
+    margin-left: 0.15rem;
+}
+
+.app-header-scope-label {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .app-header-actions {

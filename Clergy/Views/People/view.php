@@ -95,6 +95,8 @@ $this->setVar('portalAccess', $portalAccess);
 
 <?= $this->include('Clergy\Views\People/_modals_sacraments') ?>
 
+<?= $this->include('Clergy\Views\People/_modal_status_transition') ?>
+
 <?= $this->include('Clergy\Views\People/_modals_family') ?>
 
 <?= $this->include('Clergy\Views\People/_scripts_membership') ?>

@@ -269,6 +269,7 @@ return [
     'taskCompleteSuccess' => 'Task marked as completed.',
     'conversionLinkSuccess' => 'Visitor successfully linked to member.',
     'conversionRevertSuccess' => 'Visitor conversion reverted successfully.',
+    'conversionRevertFailed'  => 'Failed to revert visitor conversion.',
     'deleteConfirm'       => 'Are you sure you want to delete this visitor record?',
 
     // -------------------------------------------------------------------------

@@ -35,6 +35,9 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
 <?php
 $visitorStatus    = (string) ($visitor['membership_status'] ?? 'visitor');
 $visitorConverted = !empty($visitor['converted_to_member_at']);
+$canAssignSequence = isset($can_assign_sequence)
+    ? (bool) $can_assign_sequence
+    : (! $visitorConverted && in_array($visitorStatus, ['visitor', 'regular_attender'], true));
 $visitorVisits    = (int) ($visitor['visit_count'] ?? count($visits ?? []));
 $attenderThreshold = (int) ($attenderThreshold ?? 2);
 $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visitorVisits >= $attenderThreshold;
@@ -59,12 +62,12 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                 </button>
             </form>
         <?php endif; ?>
-        <?php if (! $visitorConverted && auth()->user()->can('visitor.edit')): ?>
+        <?php if (! $visitorConverted && ! empty($can_edit_register)): ?>
             <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#promoteMemberModal">
                 <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> <?= lang('Visitors.convertToMember') ?>
             </button>
         <?php endif; ?>
-        <?php if ($visitorConverted && auth()->user()->can('visitor.edit')): ?>
+        <?php if ($visitorConverted && ! empty($can_edit_register)): ?>
             <form method="post" action="<?= base_url('visitors/revert-conversion/' . $visitor['id']) ?>"
                 data-confirm="<?= esc(lang('Visitors.confirmRevertConversion'), 'attr') ?>" class="d-inline">
                 <?= csrf_field() ?>
@@ -241,7 +244,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                             <p class="text-muted small"><?= lang('Visitors.followupNoActionsScheduled') ?></p>
                         <?php endif; ?>
 
-                        <?php if (auth()->user()->can('followup.manage') && !empty($sequences)): ?>
+                        <?php if ($canAssignSequence && auth()->user()->can('followup.manage') && !empty($sequences)): ?>
                             <hr>
                             <h6 class="small fw-semibold mb-2"><?= lang('Visitors.viewAssignSequenceTitle') ?></h6>
                             <form id="assignSeqForm" class="d-flex gap-2 align-items-center">
@@ -255,13 +258,13 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                                     <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Visitors.viewAssignSequenceBtn') ?>
                                 </button>
                             </form>
-                        <?php elseif (auth()->user()->can('followup.manage')): ?>
+                        <?php elseif ($canAssignSequence && auth()->user()->can('followup.manage')): ?>
                             <p class="text-muted small mt-2"><?= lang('Visitors.viewAssignSequenceNone') ?></p>
                         <?php endif; ?>
                     </div>
 
                     <div class="tab-pane fade" id="notes">
-                        <?php if (auth()->user()->can('visitor.edit')): ?>
+                        <?php if ($canAssignSequence && auth()->user()->can('visitor.edit')): ?>
                             <form method="post" action="<?= base_url('visitors/notes/add/' . (int) $visitor['id']) ?>" class="mb-3">
                                 <?= csrf_field() ?>
                                 <label for="visitorNote" class="form-label small fw-semibold"><?= lang('Visitors.noteAddTitle') ?></label>
@@ -339,7 +342,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
     </div>
 </div>
 
-<?php if (! $visitorConverted && auth()->user()->can('visitor.edit')): ?>
+<?php if (! $visitorConverted && ! empty($can_edit_register)): ?>
 <!-- ── Promote to Member modal ─────────────────────────────────────────── -->
 <div class="modal fade" id="promoteMemberModal" tabindex="-1"
     aria-labelledby="promoteMemberModalLabel" aria-modal="true" role="dialog">

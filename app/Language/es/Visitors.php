@@ -249,6 +249,7 @@ return [
     'taskCompleteSuccess' => 'Tarea marcada como completada.',
     'conversionLinkSuccess' => 'Visitante vinculado exitosamente al miembro.',
     'conversionRevertSuccess' => 'Conversión del visitante revertida exitosamente.',
+    'conversionRevertFailed'  => 'No se pudo revertir la conversión del visitante.',
     'deleteConfirm'       => '¿Estás seguro de que deseas eliminar este registro de visitante?',
 
     'noVisitorsFound'       => 'Aún no se han registrado visitantes.',

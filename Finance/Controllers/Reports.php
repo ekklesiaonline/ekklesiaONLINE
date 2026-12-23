@@ -16,7 +16,7 @@ class Reports extends BaseController
 
     public function index()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -74,7 +74,7 @@ class Reports extends BaseController
 
     public function summaryApi()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorForbidden'), 403, 'FORBIDDEN'), 403);
         }
 
@@ -131,7 +131,7 @@ class Reports extends BaseController
      */
     public function trialBalance()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -167,7 +167,7 @@ class Reports extends BaseController
      */
     public function balanceSheet()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -200,7 +200,7 @@ class Reports extends BaseController
      */
     public function statementOfActivities()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -239,7 +239,7 @@ class Reports extends BaseController
      */
     public function parochialReport()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 

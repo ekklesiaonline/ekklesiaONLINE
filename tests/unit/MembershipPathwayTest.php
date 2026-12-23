@@ -216,6 +216,172 @@ final class MembershipPathwayTest extends CIUnitTestCase
         $this->assertSame('visitor', $row['membership_status']);
     }
 
+    public function testTransitionForPersonAndUserUseExplicitParishScopeWhenSessionDiffers(): void
+    {
+        $this->seedParish(302);
+        $personAffiliationId = $this->insertAffiliation(510, 9010, 'member', 302);
+        $userAffiliationId   = $this->insertAffiliation(511, 9011, 'visitor', 302);
+
+        // Session tenant remains 301, while callers pass verified parish 302.
+        $personResult = $this->service->transitionForPerson(9010, 302, 'inactive', 77, 'Switched parish deactivation');
+        $this->assertTrue($personResult['ok'], json_encode($personResult));
+
+        $personRow = $this->db->table('parish_affiliation')->where('id', $personAffiliationId)->get()->getRowArray();
+        $this->assertSame('inactive', $personRow['membership_status']);
+
+        $personHistory = $this->db->table('person_status_history')
+            ->where('person_id', 9010)
+            ->where('parish_id', 302)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $personHistory);
+        $this->assertSame('member', $personHistory[0]['from_status']);
+        $this->assertSame('inactive', $personHistory[0]['to_status']);
+
+        $userResult = $this->service->transitionForUser(511, 302, 'member', 77, 'Switched parish promotion');
+        $this->assertTrue($userResult['ok'], json_encode($userResult));
+
+        $userRow = $this->db->table('parish_affiliation')->where('id', $userAffiliationId)->get()->getRowArray();
+        $this->assertSame('member', $userRow['membership_status']);
+
+        $userHistory = $this->db->table('person_status_history')
+            ->where('person_id', 9011)
+            ->where('parish_id', 302)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $userHistory);
+        $this->assertSame('visitor', $userHistory[0]['from_status']);
+        $this->assertSame('member', $userHistory[0]['to_status']);
+
+        // Mismatched parish still returns affiliation_not_found.
+        $mismatch = $this->service->transitionForPerson(9010, 301, 'member', 77, null);
+        $this->assertFalse($mismatch['ok']);
+        $this->assertSame('affiliation_not_found', $mismatch['code']);
+
+        // Non-positive parish rejects with parish_scope_required.
+        $invalidPersonScope = $this->service->transitionForPerson(9010, 0, 'member', 77, null);
+        $this->assertFalse($invalidPersonScope['ok']);
+        $this->assertSame('parish_scope_required', $invalidPersonScope['code']);
+
+        $invalidUserScope = $this->service->transitionForUser(511, 0, 'inactive', 77, null);
+        $this->assertFalse($invalidUserScope['ok']);
+        $this->assertSame('parish_scope_required', $invalidUserScope['code']);
+    }
+
+    public function testVisitorAdmissionToMemberStopsPendingOutreachPreservesReasonAndMarksConverted(): void
+    {
+        $affiliationId = $this->insertAffiliation(512, 9012, 'regular_attender', 301);
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->table('followup_log')->insert([
+            'person_id'      => 9012,
+            'parish_id'      => 301,
+            'action_id'      => null,
+            'status'         => 'pending',
+            'scheduled_date' => date('Y-m-d', strtotime('+1 day')),
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $logId = (int) $this->db->insertID();
+
+        $this->db->table('followup_log')->insert([
+            'person_id'      => 9012,
+            'parish_id'      => 301,
+            'action_id'      => null,
+            'status'         => 'pending',
+            'notes'          => 'Family asked us to call after their move.',
+            'scheduled_date' => date('Y-m-d', strtotime('+2 days')),
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $notedLogId = (int) $this->db->insertID();
+
+        $this->db->table('call_task')->insert([
+            'parish_id'      => 301,
+            'person_id'      => 9012,
+            'log_id'         => $logId,
+            'task_type'      => 'call',
+            'status'         => 'pending',
+            'scheduled_date' => date('Y-m-d', strtotime('+1 day')),
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $taskId = (int) $this->db->insertID();
+
+        $result = $this->service->transitionForPerson(9012, 301, 'member', 77, 'Received by confirmation');
+        $this->assertTrue($result['ok'], json_encode($result));
+
+        $row = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('member', $row['membership_status']);
+        $this->assertSame(1, (int) $row['followed_up']);
+        $this->assertNotNull($row['converted_to_member_at']);
+        $this->assertSame(77, (int) $row['converted_by_user_id']);
+
+        $history = $this->db->table('person_status_history')
+            ->where('person_id', 9012)
+            ->where('parish_id', 301)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $history);
+        $this->assertSame('regular_attender', $history[0]['from_status']);
+        $this->assertSame('member', $history[0]['to_status']);
+        $this->assertSame('Received by confirmation', $history[0]['reason']);
+
+        $log = $this->db->table('followup_log')->where('id', $logId)->get()->getRowArray();
+        $this->assertSame('skipped', $log['status']);
+        $this->assertSame('Converted to member', $log['notes']);
+
+        $notedLog = $this->db->table('followup_log')->where('id', $notedLogId)->get()->getRowArray();
+        $this->assertSame('skipped', $notedLog['status']);
+        $this->assertSame('Family asked us to call after their move.', $notedLog['notes']);
+
+        $task = $this->db->table('call_task')->where('id', $taskId)->get()->getRowArray();
+        $this->assertSame('cancelled', $task['status']);
+
+        // Reactivating an inactive member must NOT stamp visitor conversion markers.
+        $inactiveAffiliationId = $this->insertAffiliation(513, 9013, 'inactive', 301);
+        $reactivate = $this->service->transitionForPerson(9013, 301, 'member', 77, 'Returned to active membership');
+        $this->assertTrue($reactivate['ok'], json_encode($reactivate));
+
+        $inactiveRow = $this->db->table('parish_affiliation')->where('id', $inactiveAffiliationId)->get()->getRowArray();
+        $this->assertSame('member', $inactiveRow['membership_status']);
+        $this->assertNull($inactiveRow['converted_to_member_at']);
+    }
+
+    public function testCorrectionBackToPreMemberClearsConversionMarkersAndRetainsHistory(): void
+    {
+        $affiliationId = $this->insertAffiliation(514, 9014, 'regular_attender', 301);
+
+        $admit = $this->service->transitionForPerson(9014, 301, 'member', 77, 'Admitted in error');
+        $this->assertTrue($admit['ok'], json_encode($admit));
+
+        $admittedRow = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertNotNull($admittedRow['converted_to_member_at']);
+        $this->assertSame(77, (int) $admittedRow['converted_by_user_id']);
+
+        $correct = $this->service->transitionForPerson(9014, 301, 'regular_attender', 88, 'Corrected back to regular attender');
+        $this->assertTrue($correct['ok'], json_encode($correct));
+
+        $correctedRow = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('regular_attender', $correctedRow['membership_status']);
+        $this->assertNull($correctedRow['converted_to_member_at']);
+        $this->assertNull($correctedRow['converted_by_user_id']);
+
+        $history = $this->db->table('person_status_history')
+            ->where('person_id', 9014)
+            ->where('parish_id', 301)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+        $this->assertCount(2, $history);
+        $this->assertSame('regular_attender', $history[0]['from_status']);
+        $this->assertSame('member', $history[0]['to_status']);
+        $this->assertSame('Admitted in error', $history[0]['reason']);
+        $this->assertSame('member', $history[1]['from_status']);
+        $this->assertSame('regular_attender', $history[1]['to_status']);
+        $this->assertSame('Corrected back to regular attender', $history[1]['reason']);
+    }
+
     private function seedParish(int $parishId): void
     {
         $exists = $this->db->table('parish')->where('id', $parishId)->countAllResults();

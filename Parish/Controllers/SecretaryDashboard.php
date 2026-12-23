@@ -50,7 +50,11 @@ class SecretaryDashboard extends BaseController
                 ->getResultArray();
         }
 
-        $canExport = auth()->user()->can('report.export');
+        $user = auth()->user();
+        $canExport = $user !== null
+            && $user->can('report.export')
+            && ($user->can('finance.report.view') || $user->can('finance.view'))
+            && $this->resolveFinanceOversightPath('finance.report.view', $parishId) !== null;
 
         $data = array_merge($this->getCommonViewData(lang('Dashboard.parishSecretaryDashboard')), [
             'parish_id' => $parishId,

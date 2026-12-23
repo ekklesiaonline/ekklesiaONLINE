@@ -810,6 +810,53 @@ class MemberParishAffiliationModel extends BaseTenantModel
         return true;
     }
 
+    /**
+     * Reopen an ended visitor-pipeline affiliation (e.g. a detached member
+     * returning via visitor intake) without granting membership.
+     *
+     * Only visits strictly after the recorded end_date ($visitDate > $endDate)
+     * reopen the affiliation; historical imports and same-day visits leave
+     * end_date intact so prior detachments are never undone.
+     */
+    public function reopenEndedVisitorAffiliation(int $personId, int $parishId, ?string $visitDate = null): bool
+    {
+        if ($personId <= 0 || $parishId <= 0) {
+            return false;
+        }
+
+        $effectiveVisitDate = ($visitDate !== null && trim($visitDate) !== '')
+            ? substr(trim($visitDate), 0, 10)
+            : date('Y-m-d');
+
+        $existing = $this->forParish($parishId)
+            ->where('person_id', $personId)
+            ->whereIn('membership_status', ['visitor', 'regular_attender'])
+            ->where('end_date IS NOT NULL', null, false)
+            ->orderBy('id', 'DESC')
+            ->first();
+
+        if (! is_array($existing)) {
+            return false;
+        }
+
+        $endDate = substr(trim((string) ($existing['end_date'] ?? '')), 0, 10);
+        if ($endDate === '' || $effectiveVisitDate <= $endDate) {
+            return false;
+        }
+
+        $status = MembershipStatusService::normalizeAffiliationStatus(
+            (string) ($existing['membership_status'] ?? 'visitor')
+        );
+        if (! in_array($status, ['visitor', 'regular_attender'], true)) {
+            $status = 'visitor';
+        }
+
+        return $this->forParish($parishId)->update(
+            (int) $existing['id'],
+            MembershipStatusService::fieldsForStatus($status) + ['end_date' => null]
+        ) !== false;
+    }
+
     public function setHomeParish(int $userId, int $parishId): bool
     {
         $db = $this->db;

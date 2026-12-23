@@ -4,7 +4,7 @@
  * Optional data: page_title, header_profile, scope_icon, scope_name, role_label,
  * profile_nav_url, dashboard_url, dashboard_landing_path, profile_pending,
  * can_access_my_dashboard, show_parish_life_nav, can_edit_profile, is_clergy,
- * show_followup_tasks_badge.
+ * show_followup_tasks_badge, operational_parish_options, operational_parish_id.
  */
 $headerTitle = $page_title ?? null;
 if (empty($headerTitle)) {
@@ -180,8 +180,15 @@ if ($profilePending) {
     $profileActionLabel = lang('Profile.editProfile');
 }
 
+$operationalParishOptions = is_array($operational_parish_options ?? null) ? $operational_parish_options : [];
+$operationalParishId = (int) ($operational_parish_id ?? 0);
+
 $queryString = (string) service('request')->getServer('QUERY_STRING');
 $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
+$returnPath = '/' . trim((string) uri_string(), '/');
+if ($queryString !== '') {
+    $returnPath .= '?' . $queryString;
+}
 ?>
 <!-- Top Navbar -->
 <div class="top-header-bar app-header-bar d-flex align-items-center py-2 mb-3 border-bottom px-3 sticky-top">
@@ -189,9 +196,34 @@ $returnUrl = current_url() . ($queryString !== '' ? '?' . $queryString : '');
         <h1 class="h4 top-header-title app-header-title text-truncate">
             <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i><?= esc($headerTitle) ?>
         </h1>
-        <div class="app-header-scope text-truncate" title="<?= esc($scopeName, 'attr') ?>">
-            <i class="bi <?= esc($scopeIcon, 'attr') ?>" aria-hidden="true"></i>
-            <span><?= esc($scopeName) ?></span>
+        <div class="app-header-scope" title="<?= esc($scopeName, 'attr') ?>">
+            <i class="bi <?= esc($scopeIcon, 'attr') ?> flex-shrink-0" aria-hidden="true"></i>
+            <?php if (count($operationalParishOptions) > 1): ?>
+                <div class="dropdown app-header-scope-dropdown">
+                    <button type="button"
+                        class="btn btn-link btn-sm p-0 text-decoration-none dropdown-toggle app-header-scope-toggle"
+                        data-bs-toggle="dropdown" aria-expanded="false"
+                        title="<?= esc(lang('App.switchOperationalParish'), 'attr') ?>">
+                        <span class="text-truncate app-header-scope-label"><?= esc($scopeName) ?></span>
+                    </button>
+                    <ul class="dropdown-menu shadow-sm">
+                        <?php foreach ($operationalParishOptions as $optionParishId => $optionParishName): ?>
+                            <li>
+                                <form method="post" action="<?= base_url('context/set-operational-parish') ?>" class="m-0">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="parish_id" value="<?= (int) $optionParishId ?>">
+                                    <input type="hidden" name="return_to" value="<?= esc($returnPath, 'attr') ?>">
+                                    <button type="submit" class="dropdown-item <?= (int) $optionParishId === $operationalParishId ? 'active' : '' ?>">
+                                        <?= esc($optionParishName) ?>
+                                    </button>
+                                </form>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php else: ?>
+                <span class="text-truncate app-header-scope-label"><?= esc($scopeName) ?></span>
+            <?php endif; ?>
         </div>
     </div>
 

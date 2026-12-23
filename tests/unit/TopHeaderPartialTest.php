@@ -197,6 +197,67 @@ final class TopHeaderPartialTest extends CIUnitTestCase
         $this->assertStringContainsString("setVar('show_followup_tasks_badge', true)", $clergyContents);
     }
 
+    public function testOperationalParishSwitcherMenuIsOutsideTruncationContainer(): void
+    {
+        $this->injectAuthUser($this->newHeaderUser());
+
+        $multiHtml = $this->renderHeader([
+            'scope_name' => "St. Anne's",
+            'operational_parish_id' => 10,
+            'operational_parish_options' => [
+                10 => "St. Anne's",
+                20 => "St. Mark's",
+            ],
+        ]);
+
+        $dom = new \DOMDocument();
+        libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $multiHtml);
+        libxml_clear_errors();
+        $xpath = new \DOMXPath($dom);
+
+        $menuNodes = $xpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope-dropdown ')]//ul[contains(concat(' ', normalize-space(@class), ' '), ' dropdown-menu ')]");
+        $this->assertSame(1, $menuNodes->length, 'Switcher dropdown-menu must render inside .app-header-scope-dropdown.');
+
+        $menuNode = $menuNodes->item(0);
+        $ancestor = $menuNode?->parentNode;
+        while ($ancestor instanceof \DOMElement) {
+            $classes = ' ' . trim((string) $ancestor->getAttribute('class')) . ' ';
+            $this->assertStringNotContainsString(' text-truncate ', $classes, 'No ancestor of the switcher dropdown-menu may carry text-truncate.');
+            $this->assertStringNotContainsString(' overflow-hidden ', $classes, 'No ancestor of the switcher dropdown-menu may carry overflow-hidden.');
+            $ancestor = $ancestor->parentNode;
+        }
+
+        $labelNodes = $xpath->query("//button[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope-toggle ')]//span[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope-label ')]");
+        $this->assertSame(1, $labelNodes->length);
+        $this->assertStringContainsString(' text-truncate ', ' ' . trim((string) $labelNodes->item(0)->getAttribute('class')) . ' ');
+
+        $optionButtons = $xpath->query(".//button[contains(concat(' ', normalize-space(@class), ' '), ' dropdown-item ')]", $menuNode);
+        $this->assertSame(2, $optionButtons->length);
+        $this->assertSame("St. Anne's", trim((string) $optionButtons->item(0)->textContent));
+        $this->assertStringContainsString(' active ', ' ' . trim((string) $optionButtons->item(0)->getAttribute('class')) . ' ');
+        $this->assertSame("St. Mark's", trim((string) $optionButtons->item(1)->textContent));
+        $this->assertStringNotContainsString(' active ', ' ' . trim((string) $optionButtons->item(1)->getAttribute('class')) . ' ');
+
+        $singleHtml = $this->renderHeader([
+            'scope_name' => 'All Saints',
+            'operational_parish_options' => [],
+        ]);
+        $singleDom = new \DOMDocument();
+        libxml_use_internal_errors(true);
+        $singleDom->loadHTML('<?xml encoding="utf-8" ?>' . $singleHtml);
+        libxml_clear_errors();
+        $singleXpath = new \DOMXPath($singleDom);
+
+        $scopeNodes = $singleXpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope ')]");
+        $this->assertSame(1, $scopeNodes->length);
+        $this->assertStringNotContainsString(' text-truncate ', ' ' . trim((string) $scopeNodes->item(0)->getAttribute('class')) . ' ');
+
+        $singleLabelNodes = $singleXpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope ')]/span[contains(concat(' ', normalize-space(@class), ' '), ' app-header-scope-label ')]");
+        $this->assertSame(1, $singleLabelNodes->length);
+        $this->assertStringContainsString(' text-truncate ', ' ' . trim((string) $singleLabelNodes->item(0)->getAttribute('class')) . ' ');
+    }
+
     private function renderHeader(array $overrides = []): string
     {
         return (string) view('partials/_top_header', array_merge([

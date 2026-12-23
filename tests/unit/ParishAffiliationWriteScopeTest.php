@@ -33,6 +33,11 @@ final class ParishAffiliationWriteScopeTest extends CIUnitTestCase
         'app/Services/MemberAffiliationService.php',
         // fieldsForStatus() lives here; it is the payload builder.
         'app/Services/MembershipStatusService.php',
+        // Canonical POST /people/transition-status surface: all mutations
+        // delegate to MembershipPathwayService; the membership_status keys
+        // in this file are validation rules and audit payloads, and its only
+        // direct affiliation write is a deleted_at soft-delete (no status columns).
+        'Clergy/Controllers/People.php',
     ];
 
     /**

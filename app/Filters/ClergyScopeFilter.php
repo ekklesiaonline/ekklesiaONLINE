@@ -105,15 +105,16 @@ class ClergyScopeFilter implements FilterInterface
 
     /**
      * Same server-side parish resolution as
-     * BaseController::getOperationalParishId: only province/diocesan
-     * admins use the session selection; everyone else resolves to
-     * their home parish. Diocesan admins fall back to the first
-     * parish of their assigned diocese.
+     * BaseController::getOperationalParishId: province/diocesan admins use
+     * selected_parish_id (with diocesan default fallback); non-elevated users
+     * honor a validated operational_parish_id (multi-parish clergy switcher)
+     * before falling back to their home or appointed parish.
      */
     private function resolveParishId(int $userId): int
     {
         $user = auth()->user();
         $isDioceseAdmin = $user !== null && $user->inGroup('dioceseadmin');
+        $isSystemAdmin = $user !== null && $user->inGroup('systemadmin');
         $isElevated = $isDioceseAdmin || ($user !== null && $user->inGroup('provinceadmin'));
 
         if ($isElevated) {
@@ -125,6 +126,15 @@ class ClergyScopeFilter implements FilterInterface
 
         $homeParishId = $this->resolveHomeParishId($userId);
         if (! $isElevated) {
+            $selectedOperationalParishId = (int) (session()->get('operational_parish_id') ?? 0);
+            if (! $isSystemAdmin && $selectedOperationalParishId > 0) {
+                if ($this->isAuthorizedOperationalParish($userId, $selectedOperationalParishId, $homeParishId, $user)) {
+                    return $selectedOperationalParishId;
+                }
+
+                session()->remove('operational_parish_id');
+            }
+
             if ($homeParishId <= 0 && $user !== null && $user->inGroup('clergy')) {
                 $appointedParishId = (new ClergyAuthorizationService())->resolveAppointedParishId($userId);
                 if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
@@ -181,6 +191,31 @@ class ClergyScopeFilter implements FilterInterface
         } catch (\Throwable $e) {
             return 0;
         }
+    }
+
+    private function isAuthorizedOperationalParish(int $userId, int $parishId, int $homeParishId, $user): bool
+    {
+        if ($parishId <= 0 || ! model('ParishModel')->find($parishId)) {
+            return false;
+        }
+
+        if ($homeParishId > 0 && $parishId === $homeParishId) {
+            return true;
+        }
+
+        if ($user !== null && $user->inGroup('clergy')) {
+            try {
+                return in_array(
+                    $parishId,
+                    (new ClergyAuthorizationService())->authorizedParishIds($userId),
+                    true
+                );
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     /**

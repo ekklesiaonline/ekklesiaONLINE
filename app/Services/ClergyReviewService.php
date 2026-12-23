@@ -24,11 +24,11 @@ final class ClergyReviewService
         'diocesan_bishop' => [
             'governance.diocese.approve', 'clergy.appointment.manage', 'clergy.ordination.verify', 'clergy.transfer.sign', 'clergy.transfer.process',
         ],
-        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
-        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
-        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
-        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
-        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy'],
+        'rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy', 'parish.register.edit', 'parish.sacrament.edit', 'finance.report.view', 'budget.view', 'fund.view'],
+        'priest_in_charge' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy', 'parish.register.edit', 'parish.sacrament.edit', 'finance.report.view', 'budget.view', 'fund.view'],
+        'interim_rector' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy', 'parish.register.edit', 'parish.sacrament.edit', 'finance.report.view', 'budget.view', 'fund.view'],
+        'vicar' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy', 'parish.register.edit', 'parish.sacrament.edit', 'finance.report.view', 'budget.view', 'fund.view'],
+        'cathedral_dean' => ['pastoral.parish.view', 'pastoral.parish.manage', 'registration.moderate', 'governance.report.finalize_clergy', 'parish.register.edit', 'parish.sacrament.edit', 'finance.report.view', 'budget.view', 'fund.view'],
         'regional_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'deanery_dean' => ['deanery.view', 'deanery.coordinate', 'pastoral.parish.view'],
         'coadjutor_bishop' => [],
@@ -1119,7 +1119,7 @@ final class ClergyReviewService
                 && (int) ($position['pastoral_in_charge'] ?? 0) !== 1;
             foreach (self::OFFICE_PERMISSIONS[(string) $position['role_code']] as $permission) {
                 if ($isNonInChargeCathedralDean
-                    && in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)) {
+                    && in_array($permission, ClergyAuthorizationService::CHARGE_ONLY_OFFICE_PERMISSIONS, true)) {
                     continue;
                 }
                 $this->provisionOfficePermission(
@@ -1937,6 +1937,34 @@ final class ClergyReviewService
         ?int $actorUserId = null,
         string $source = 'backfill'
     ): array {
+        return $this->backfillOfficePermission('registration.moderate', $apply, $actorUserId, $source);
+    }
+
+    /**
+     * Generalized dry-run/apply backfill of provenance-tracked office grants
+     * for one parish-charge permission. Mirrors the registration.moderate
+     * backfill contract exactly: preserves original office approval provenance,
+     * never revives a revoked grant, emits audit records strictly after commit.
+     *
+     * @return array{inspected:int, eligible:int, would_provision:int, provisioned:int, skipped_existing:int, skipped_revoked:int, skipped_ineligible:int}
+     */
+    public function backfillOfficePermission(
+        string $permission,
+        bool $apply = false,
+        ?int $actorUserId = null,
+        string $source = 'backfill'
+    ): array {
+        if (! in_array($permission, [
+            'registration.moderate',
+            'parish.register.edit',
+            'parish.sacrament.edit',
+            'finance.report.view',
+            'budget.view',
+            'fund.view',
+        ], true)) {
+            throw new \InvalidArgumentException('Unsupported office-permission backfill: ' . $permission);
+        }
+
         if ($actorUserId !== null && (
             $actorUserId <= 0
             || ! $this->db->tableExists('users')
@@ -1987,7 +2015,7 @@ final class ClergyReviewService
             $parishId = (int) ($position['parish_id'] ?? 0);
 
             if ($positionId <= 0 || $userId <= 0 || $parishId <= 0
-                || ! $offlineAuth->officeEligible($userId, $positionId, 'registration.moderate')) {
+                || ! $offlineAuth->officeEligible($userId, $positionId, $permission)) {
                 $summary['skipped_ineligible']++;
                 continue;
             }
@@ -1999,7 +2027,7 @@ final class ClergyReviewService
             $existingGrants = $this->db->table('clergy_access_grant')
                 ->select('id, revoked_at')
                 ->where('source_position_id', $positionId)
-                ->where('permission', 'registration.moderate')
+                ->where('permission', $permission)
                 ->where('grant_type', 'office')
                 ->get()
                 ->getResultArray();
@@ -2054,7 +2082,7 @@ final class ClergyReviewService
         );
 
         if ($this->db->transBegin() === false) {
-            throw new \RuntimeException('Failed to begin registration.moderate backfill transaction.');
+            throw new \RuntimeException('Failed to begin ' . $permission . ' backfill transaction.');
         }
 
         /** @var list<array{grant_id:int, user_id:int, position_id:int, parish_id:int, role_code:string, granted_by:int, starts_at:string, ends_at:?string}> $provisionedItems */
@@ -2065,7 +2093,7 @@ final class ClergyReviewService
                 $grantId = $this->provisionOfficePermission(
                     $item['user_id'],
                     $item['position_id'],
-                    'registration.moderate',
+                    $permission,
                     'parish',
                     $item['parish_id'],
                     $item['granted_by'],
@@ -2074,13 +2102,13 @@ final class ClergyReviewService
                     $now
                 );
                 if ($this->db->transStatus() === false) {
-                    throw new \RuntimeException('Failed while provisioning registration.moderate grant.');
+                    throw new \RuntimeException('Failed while provisioning ' . $permission . ' grant.');
                 }
                 $provisionedItems[] = ['grant_id' => $grantId] + $item;
             }
 
             if ($this->db->transCommit() === false) {
-                throw new \RuntimeException('Failed to commit registration.moderate backfill transaction.');
+                throw new \RuntimeException('Failed to commit ' . $permission . ' backfill transaction.');
             }
 
             $summary['provisioned'] = count($toProvision);
@@ -2094,6 +2122,12 @@ final class ClergyReviewService
         }
 
         // Emit audit events strictly after commit so rolled-back batches produce zero audit records.
+        // The audit action is derived per-permission so registration.moderate keeps
+        // its original clergy.registration_moderate.backfill contract.
+        $auditAction = 'clergy.' . str_replace('.', '_', $permission) . '.backfill';
+        $operation = $permission === 'registration.moderate'
+            ? 'clergy:provision-registration-moderate'
+            : 'clergy:provision-parish-clergy-grants';
         foreach ($provisionedItems as $item) {
             $this->recordAuditEvent('clergy.access_grant.backfill', [
                 'user_id'     => $actorUserId,
@@ -2105,7 +2139,7 @@ final class ClergyReviewService
                     'target_user_id'       => $item['user_id'],
                     'source_position_id'   => $item['position_id'],
                     'role_code'            => $item['role_code'],
-                    'permission'           => 'registration.moderate',
+                    'permission'           => $permission,
                     'scope_type'           => 'parish',
                     'scope_id'             => $item['parish_id'],
                     'grant_type'           => 'office',
@@ -2115,17 +2149,17 @@ final class ClergyReviewService
                     'provisioning_source'  => $source,
                 ],
                 'meta' => [
-                    'operation' => 'clergy:provision-registration-moderate',
+                    'operation' => $operation,
                     'source'    => $source,
                 ],
             ]);
         }
 
-        $this->recordAuditEvent('clergy.registration_moderate.backfill', [
+        $this->recordAuditEvent($auditAction, [
             'user_id'     => $actorUserId,
             'entity_type' => 'clergy_access_grant',
             'new_values'  => [
-                'permission'          => 'registration.moderate',
+                'permission'          => $permission,
                 'provisioning_source' => $source,
                 'inspected'           => $summary['inspected'],
                 'eligible'            => $summary['eligible'],
@@ -2135,7 +2169,7 @@ final class ClergyReviewService
                 'skipped_ineligible'  => $summary['skipped_ineligible'],
             ],
             'meta' => [
-                'operation' => 'clergy:provision-registration-moderate',
+                'operation' => $operation,
                 'source'    => $source,
             ],
         ]);

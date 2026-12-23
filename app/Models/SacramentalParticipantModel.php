@@ -50,7 +50,7 @@ class SacramentalParticipantModel extends Model
     public function getParticipantWithRecord(int $participantId): ?array
     {
         $row = $this->db->table('sacramental_participant sp')
-            ->select('sp.*, sr.parish_id')
+            ->select('sp.*, sr.parish_id, sr.person_id AS record_person_id')
             ->join('sacramental_record sr', 'sr.id = sp.sacramental_record_id', 'inner')
             ->where('sp.id', $participantId)
             ->get()

@@ -14,7 +14,7 @@ class ReportExports extends Reports
 
     public function export()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -217,7 +217,7 @@ class ReportExports extends Reports
 
     public function exportPdf()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -589,7 +589,7 @@ class ReportExports extends Reports
      */
     public function trialBalanceCsv()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -662,7 +662,7 @@ class ReportExports extends Reports
      */
     public function trialBalancePdf()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -761,7 +761,7 @@ class ReportExports extends Reports
      */
     public function balanceSheetCsv()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -845,7 +845,7 @@ class ReportExports extends Reports
      */
     public function balanceSheetPdf()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -969,7 +969,7 @@ class ReportExports extends Reports
      */
     public function statementOfActivitiesCsv()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -1054,7 +1054,7 @@ class ReportExports extends Reports
      */
     public function statementOfActivitiesPdf()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -1181,7 +1181,7 @@ class ReportExports extends Reports
      */
     public function parochialReportCsv()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 
@@ -1292,7 +1292,7 @@ class ReportExports extends Reports
      */
     public function parochialReportPdf()
     {
-        if ($redirect = $this->requirePermission('report.view')) {
+        if ($redirect = $this->requireFinanceOversight('finance.report.view')) {
             return $redirect;
         }
 

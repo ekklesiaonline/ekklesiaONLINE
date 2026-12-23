@@ -40,7 +40,7 @@ class SacramentalRecordService
             'sacrament_date'      => 'permit_empty|valid_date',
             'register_ref'        => 'permit_empty|max_length[100]',
             'certificate_number'  => 'permit_empty|max_length[100]',
-            'officiant_person_id' => 'permit_empty|is_not_unique[person.id]',
+            'officiant_person_id' => 'permit_empty|is_natural_no_zero',
             'location_notes'      => 'permit_empty|max_length[255]',
             'notes'               => 'permit_empty|max_length[1000]',
         ];
@@ -52,7 +52,7 @@ class SacramentalRecordService
     public function participantCreateRules(): array
     {
         return [
-            'person_id'        => 'required|is_not_unique[person.id]',
+            'person_id'        => 'required|is_natural_no_zero',
             'participant_role' => 'required|max_length[50]',
         ];
     }
@@ -93,6 +93,55 @@ class SacramentalRecordService
         }
 
         return $participant;
+    }
+
+    /**
+     * Verify a person belongs to the given parish (via a live parish
+     * affiliation or an active, unrevoked parish leadership appointment) and
+     * is not soft-deleted.
+     */
+    public function isPersonInParish(int $personId, int $parishId): bool
+    {
+        if ($personId <= 0 || $parishId <= 0) {
+            return false;
+        }
+
+        $db = $this->records->db;
+
+        $personExists = $db->table('person')
+            ->where('id', $personId)
+            ->where('deleted_at IS NULL', null, false)
+            ->countAllResults() > 0;
+
+        if (! $personExists) {
+            return false;
+        }
+
+        $affiliated = $db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', $parishId)
+            ->where('deleted_at IS NULL', null, false)
+            ->countAllResults() > 0;
+
+        if ($affiliated) {
+            return true;
+        }
+
+        if ($db->tableExists('leadership_position')) {
+            $appointed = $db->table('leadership_position')
+                ->where('person_id', $personId)
+                ->where('scope_type', 'parish')
+                ->where('parish_id', $parishId)
+                ->where('active', 1)
+                ->where('revoked_at IS NULL', null, false)
+                ->countAllResults() > 0;
+
+            if ($appointed) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

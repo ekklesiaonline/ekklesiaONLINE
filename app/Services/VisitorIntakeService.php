@@ -28,6 +28,10 @@ class VisitorIntakeService
 
         $personId   = self::findExistingPerson($parishId, $emailHash, $phoneHash);
         $isNew      = $personId === null;
+        $visitDate  = trim((string) ($data['visit_date'] ?? ''));
+        if ($visitDate === '') {
+            $visitDate = date('Y-m-d');
+        }
 
         $db = db_connect();
         $db->transBegin();
@@ -48,6 +52,9 @@ class VisitorIntakeService
                 ]);
 
                 $personId = $provisioned['person_id'];
+            } else {
+                model(\App\Models\MemberParishAffiliationModel::class)
+                    ->reopenEndedVisitorAffiliation($personId, $parishId, $visitDate);
             }
 
             $visitType = self::resolveVisitType($personId, $parishId);
@@ -55,7 +62,7 @@ class VisitorIntakeService
             $personVisitId = model(PersonVisitModel::class)->insert([
                 'person_id'      => $personId,
                 'parish_id'      => $parishId,
-                'visit_date'     => $data['visit_date'] ?? date('Y-m-d'),
+                'visit_date'     => $visitDate,
                 'visit_type'     => $visitType,
                 'service_id'     => $data['service_id'] ?? null,
                 'attended_event' => $data['service_attended'] ?? ($data['attended_event'] ?? null),

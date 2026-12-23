@@ -519,8 +519,8 @@ class Members extends BaseController
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId > 0) {
             $affiliation = $this->getMemberParishAffiliationModel()
+                ->forParish($parishId)
                 ->where('linked_user_id', (int) ($profile['user_id'] ?? 0))
-                ->where('parish_id', $parishId)
                 ->orderBy('id', 'DESC')
                 ->first();
             if (is_array($affiliation) && isset($affiliation['membership_status'])) {
@@ -645,8 +645,8 @@ class Members extends BaseController
         // views stay consistent with the status chosen in this edit form.
         if ($parishId > 0) {
             $previousAffiliation = $this->getMemberParishAffiliationModel()
+                ->forParish($parishId)
                 ->where('linked_user_id', (int) ($profile['user_id'] ?? 0))
-                ->where('parish_id', $parishId)
                 ->orderBy('id', 'DESC')
                 ->first();
             $previousAffiliationStatus = (string) ($previousAffiliation['membership_status'] ?? '');

@@ -165,15 +165,15 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
             ],
             'parish admin' => [
                 ['parishadmin'],
-                ['member.view', 'family.view', 'service.view', 'attendance.view', 'visitor.view', 'visitor.edit', 'member.edit', 'leadership_position.manage', 'followup.manage', 'finance.view', 'volunteer.manage', 'volunteer.schedule', 'event.view', 'worship.view', 'report.view', 'dashboard.view'],
+                ['member.view', 'family.view', 'service.view', 'attendance.view', 'visitor.view', 'visitor.edit', 'member.edit', 'leadership_position.manage', 'followup.manage', 'finance.view', 'finance.manage', 'donation.view', 'expense.view', 'volunteer.manage', 'volunteer.schedule', 'event.view', 'worship.view', 'report.view', 'dashboard.view'],
                 ['parish/dashboard', 'me', 'members', 'families', 'services', 'attendance/reports', 'visitors/dashboard', 'leadership', 'standing', 'finance/chart-of-accounts', 'donations', 'expenses', 'budgets', 'volunteers', 'volunteers/schedules', 'events', 'worship-planning', 'reports', 'admin/audit-logs'],
                 ['province/dashboard', 'diocese/finance', 'dioceses', 'liturgical-source', 'parish_list', 'dashboard'],
             ],
             'clergy' => [
                 ['clergy'],
                 ['member.view', 'family.view', 'service.view', 'attendance.view', 'visitor.view', 'followup.manage', 'event.view', 'worship.view', 'report.view'],
-                ['clergy/dashboard', 'me', 'members', 'families', 'services', 'attendance/reports', 'visitors/dashboard', 'events', 'worship-planning', 'reports'],
-                ['donations', 'volunteers/schedules', 'admin/audit-logs', 'diocese/finance', 'dioceses', 'province/dashboard', 'dashboard'],
+                ['clergy/dashboard', 'me', 'members', 'families', 'services', 'attendance/reports', 'visitors/dashboard', 'events', 'worship-planning'],
+                ['donations', 'reports', 'budgets', 'funds', 'volunteers/schedules', 'admin/audit-logs', 'diocese/finance', 'dioceses', 'province/dashboard', 'dashboard'],
             ],
             'finance officer' => [
                 ['finance'],
@@ -184,8 +184,8 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
             'vestry secretary' => [
                 ['vestry_secretary'],
                 ['governance.vestry.view', 'governance.vestry.manage', 'governance.report.certify_clerk', 'report.view', 'report.export'],
-                ['parish/secretary', 'me', 'reports'],
-                ['donations', 'volunteers/schedules', 'diocese/finance', 'dioceses', 'province/dashboard', 'dashboard'],
+                ['parish/secretary', 'me', 'parochial-report'],
+                ['donations', 'reports', 'volunteers/schedules', 'diocese/finance', 'dioceses', 'province/dashboard', 'dashboard'],
             ],
             'volunteer coordinator' => [
                 ['volunteer_coordinator'],

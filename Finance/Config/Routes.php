@@ -28,7 +28,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('delete/(:num)', '\\Finance\\Controllers\\Donation::delete/$1', ['filter' => 'permission:donation.delete']);
     });
 
-    $routes->group('budgets', ['filter' => 'permission:finance.view'], function ($routes) {
+    $routes->group('budgets', ['filter' => 'permission:finance.view,budget.view'], function ($routes) {
         $routes->get('/', '\\Finance\\Controllers\\Budgets::index');
         $routes->get('export-csv', '\\Finance\\Controllers\\Budgets::exportCsv');
         $routes->get('export-pdf', '\\Finance\\Controllers\\Budgets::exportPdf');
@@ -66,7 +66,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('toggle-active/(:num)', '\\Finance\\Controllers\\Banking::toggleActive/$1', ['filter' => 'permission:finance.manage']);
     });
 
-    $routes->group('funds', ['filter' => 'permission:finance.view'], function ($routes) {
+    $routes->group('funds', ['filter' => 'permission:finance.view,fund.view'], function ($routes) {
         $routes->get('/', '\\Finance\\Controllers\\Funds::index');
         $routes->get('export', '\\Finance\\Controllers\\FundExports::export');
         $routes->get('create', '\\Finance\\Controllers\\Funds::create', ['filter' => 'permission:finance.manage']);
@@ -78,10 +78,12 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('unlock/(:num)', '\\Finance\\Controllers\\FundFlags::unlock/$1', ['filter' => 'permission:finance.manage']);
         $routes->post('activate/(:num)', '\\Finance\\Controllers\\FundFlags::activate/$1', ['filter' => 'permission:finance.manage']);
         $routes->post('deactivate/(:num)', '\\Finance\\Controllers\\FundFlags::deactivate/$1', ['filter' => 'permission:finance.manage']);
-        $routes->get('(:num)', '\\Finance\\Controllers\\Funds::view/$1');
+        // Donor-level drilldown stays strictly finance.view: it exposes
+        // individual donor names and decrypted gift amounts, never fund.view.
+        $routes->get('(:num)', '\\Finance\\Controllers\\Funds::view/$1', ['filter' => 'permission:finance.view']);
     });
 
-    $routes->group('reports', ['filter' => 'permission:report.view'], function ($routes) {
+    $routes->group('reports', ['filter' => 'permission:finance.report.view,finance.view'], function ($routes) {
         $routes->get('/', '\\Finance\\Controllers\\Reports::index');
         $routes->get('trial-balance', '\\Finance\\Controllers\\Reports::trialBalance');
         $routes->get('trial-balance/export-csv', '\\Finance\\Controllers\\ReportExports::trialBalanceCsv');

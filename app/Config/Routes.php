@@ -113,6 +113,10 @@ if (is_file(ROOTPATH . 'MemberPortal/Config/Routes.php')) {
 }
 
 $routes->group('', ['filter' => 'session'], function ($routes) {
+    // Deliberate operational-parish selection for multi-parish clergy
+    // (validated server-side against live office grants + home parish).
+    $routes->post('context/set-operational-parish', '\\App\\Controllers\\ParishContext::setOperationalParish');
+
     $routes->group('parish_list', function ($routes) {
         $routes->get('/', '\\Diocese\\Controllers\\Parishes::index');
         $routes->get('create', '\\Diocese\\Controllers\\Parishes::create');

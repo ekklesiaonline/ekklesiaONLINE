@@ -144,9 +144,22 @@ class VisitorFollowup extends BaseController
             return $redirect;
         }
 
-        $visitor = $this->visitorDirectory->findByPerson((int) $visitorId, (int) $this->getOperationalParishId());
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $visitor  = $this->visitorDirectory->findByPerson((int) $visitorId, $parishId);
         if (!$visitor) {
             return $this->jsonResponse(['success' => false, 'message' => lang('Visitors.visitorNotFound')], 404);
+        }
+
+        $personId = (int) ($visitor['person_id'] ?? $visitorId);
+        if (! $this->visitorDirectory->visitorAffiliationExists($personId, $parishId)) {
+            $message = ! empty($visitor['converted_to_member_at'])
+                ? lang('Visitors.visitorAlreadyConverted')
+                : lang('Visitors.visitorNotFound');
+
+            return $this->jsonResponse(
+                $this->apiErrorPayload($message, 422, 'VISITOR_FOLLOWUP_INELIGIBLE'),
+                422
+            );
         }
 
         $sequenceId = (int) $this->request->getPost('sequence_id');
@@ -154,7 +167,6 @@ class VisitorFollowup extends BaseController
             return $this->jsonResponse(['success' => false, 'message' => lang('Visitors.sequenceRequired')], 422);
         }
 
-        $parishId = (int) $this->getOperationalParishId();
         $sequence = $this->followupSequenceModel->find($sequenceId);
 
         if (!$sequence || (int) ($sequence['is_active'] ?? 0) !== 1) {
@@ -198,17 +210,17 @@ class VisitorFollowup extends BaseController
 
         $visitDate = $visitor['visit_date'] ?: date('Y-m-d');
         $count     = $this->followupLogModel->scheduleSequenceForPerson(
-            (int) $visitorId,
-            (int) $this->getOperationalParishId(),
+            $personId,
+            $parishId,
             $sequenceId,
             $visitDate
         );
 
         if ($count > 0) {
             $this->audit()->log('visitor.sequence.assign', [
-                'parish_id'   => (int) ($this->getOperationalParishId() ?? 0),
+                'parish_id'   => $parishId,
                 'entity_type' => 'visitor',
-                'entity_id'   => $visitorId,
+                'entity_id'   => $personId,
                 'new_values'  => ['sequence_id' => $sequenceId, 'actions_scheduled' => $count],
             ]);
 
