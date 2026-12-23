@@ -384,6 +384,30 @@ final class VisitorConversionPrefillTest extends CIUnitTestCase
         $this->assertNull($repairedRow['converted_by_user_id']);
     }
 
+    public function testRevertConversionClearsStaleMarkersOnRegularAttenderInSingleCall(): void
+    {
+        $personId = $this->insertVisitorPerson(301, 'regular_attender');
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', 301)
+            ->update([
+                'converted_to_member_at' => date('Y-m-d H:i:s'),
+                'converted_by_user_id'   => 7,
+            ]);
+
+        $directory = new VisitorDirectoryService();
+        $this->assertTrue($directory->revertConversion($personId, 301, 9));
+
+        $row = $this->db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', 301)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('visitor', $row['membership_status']);
+        $this->assertNull($row['converted_to_member_at']);
+        $this->assertNull($row['converted_by_user_id']);
+    }
+
     private function insertVisitorPerson(int $parishId, string $status = 'visitor'): int
     {
         $this->db->table('person')->insert([
