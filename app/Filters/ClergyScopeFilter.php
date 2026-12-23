@@ -125,9 +125,9 @@ class ClergyScopeFilter implements FilterInterface
         }
 
         $homeParishId = $this->resolveHomeParishId($userId);
-        if (! $isElevated && ! $isSystemAdmin) {
+        if (! $isElevated) {
             $selectedOperationalParishId = (int) (session()->get('operational_parish_id') ?? 0);
-            if ($selectedOperationalParishId > 0) {
+            if (! $isSystemAdmin && $selectedOperationalParishId > 0) {
                 if ($this->isAuthorizedOperationalParish($userId, $selectedOperationalParishId, $homeParishId, $user)) {
                     return $selectedOperationalParishId;
                 }
