@@ -61,10 +61,14 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         helper(['auth', 'form', 'security']);
         Services::reset(true);
         Services::injectMock('cache', new MockCache());
+        session()->remove('operational_parish_id');
+        session()->remove('selected_parish_id');
     }
 
     protected function tearDown(): void
     {
+        session()->remove('operational_parish_id');
+        session()->remove('selected_parish_id');
         $databaseConfig = config('Database');
         $databaseConfig->defaultGroup = $this->previousDefaultGroup;
 
@@ -375,6 +379,173 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertSame('regular_attender', (string) ($affiliation['membership_status'] ?? ''), 'Pastoral visitor care must remain available to clergy: ' . $response->response()->getStatusCode());
     }
 
+    public function testMultiParishClericCanSwitchParishesAndUpdateRegister(): void
+    {
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark Secondary',
+            'congregation_type' => 'parish',
+        ]);
+
+        // Cleric has home parish A (so BaseTenantModel::currentParishId() resolves to A)
+        // and holds live parish.register.edit offices in both A and B.
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishA, ['parish.register.edit'], [], true);
+        $positionB = $this->grantAdditionalParishOffice($clericId, $parishB, ['parish.register.edit']);
+
+        $targetA = $this->createTargetPerson($parishA, 'member');
+        $targetB = $this->createTargetPerson($parishB, 'member');
+        $this->injectRealAuth($clericId);
+
+        // Switch operational context to Parish B via the context controller.
+        $switchResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('context/set-operational-parish', [
+                'parish_id' => (string) $parishB,
+                'return_to' => '/people',
+            ]);
+        $switchResponse->assertRedirectTo('/people');
+        self::assertSame($parishB, (int) session()->get('operational_parish_id'));
+
+        // Transition Parish B member to inactive while home/BaseTenantModel parish is still A.
+        $responseB = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $targetB['profileId'], [
+                'membership_status' => 'inactive',
+                'status_reason' => 'Inactive in secondary parish',
+            ]);
+
+        self::assertSame(200, $responseB->response()->getStatusCode(), 'Switched-parish register update must succeed: ' . $responseB->response()->getBody());
+
+        $affiliationB = $this->db->table('parish_affiliation')
+            ->where('person_id', $targetB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertSame('inactive', (string) ($affiliationB['membership_status'] ?? ''));
+
+        $historyB = $this->db->table('person_status_history')
+            ->where('person_id', $targetB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertNotNull($historyB);
+        self::assertSame('member', (string) ($historyB['from_status'] ?? ''));
+        self::assertSame('inactive', (string) ($historyB['to_status'] ?? ''));
+
+        $auditB = $this->db->table('audit_log')
+            ->where('action', 'people.membership_status.transition')
+            ->where('entity_id', $targetB['personId'])
+            ->get()->getRowArray();
+        self::assertNotNull($auditB);
+        self::assertSame($parishB, (int) ($auditB['parish_id'] ?? 0));
+        $newValues = (string) ($auditB['new_values'] ?? '');
+        self::assertStringContainsString('office', $newValues);
+        self::assertStringContainsString((string) $positionB, $newValues);
+
+        // Parish A target must be unreachable (404) while operational context is Parish B.
+        $responseA = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $targetA['profileId'], [
+                'membership_status' => 'inactive',
+            ]);
+
+        self::assertSame(404, $responseA->response()->getStatusCode());
+
+        $affiliationA = $this->db->table('parish_affiliation')
+            ->where('person_id', $targetA['personId'])
+            ->where('parish_id', $parishA)
+            ->get()->getRowArray();
+        self::assertSame('member', (string) ($affiliationA['membership_status'] ?? ''));
+    }
+
+    public function testMultiParishClericVisitorPromoteRevertAndAttenderTransitionsInSecondaryParish(): void
+    {
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark Visitor Parish',
+            'congregation_type' => 'parish',
+        ]);
+
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishA, ['parish.register.edit'], [], true);
+        $this->grantAdditionalParishOffice($clericId, $parishB, ['parish.register.edit']);
+
+        $visitorB = $this->createTargetPerson($parishB, 'visitor');
+        $this->injectRealAuth($clericId);
+
+        // 1. Promote to regular_attender in secondary parish.
+        $attenderResponse = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote-attender/' . $visitorB['personId']);
+        self::assertTrue($attenderResponse->isRedirect());
+
+        $row = $this->db->table('parish_affiliation')
+            ->where('person_id', $visitorB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertSame('regular_attender', (string) ($row['membership_status'] ?? ''));
+
+        // 2. Demote back to visitor in secondary parish.
+        $demoteResponse = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/demote/' . $visitorB['personId']);
+        self::assertTrue($demoteResponse->isRedirect());
+
+        $row = $this->db->table('parish_affiliation')
+            ->where('person_id', $visitorB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($row['membership_status'] ?? ''));
+
+        // 3. Promote visitor to member in secondary parish.
+        $promoteResponse = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote/' . $visitorB['personId'], [
+                'mode' => 'mark_member',
+            ]);
+        self::assertTrue($promoteResponse->isRedirect());
+
+        $row = $this->db->table('parish_affiliation')
+            ->where('person_id', $visitorB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertSame('member', (string) ($row['membership_status'] ?? ''));
+        self::assertNotNull($row['converted_to_member_at'] ?? null);
+
+        $promoteAudit = $this->db->table('audit_log')
+            ->where('action', 'visitor.promote_member')
+            ->where('entity_id', $visitorB['personId'])
+            ->get()->getRowArray();
+        self::assertNotNull($promoteAudit);
+        self::assertSame($parishB, (int) ($promoteAudit['parish_id'] ?? 0));
+
+        // 4. Revert visitor conversion in secondary parish.
+        $revertResponse = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/revert-conversion/' . $visitorB['personId']);
+        $revertResponse->assertRedirectTo('/visitors/view/' . $visitorB['personId']);
+        self::assertSame(lang('Visitors.conversionRevertSuccess'), session()->getFlashdata('success'));
+
+        $row = $this->db->table('parish_affiliation')
+            ->where('person_id', $visitorB['personId'])
+            ->where('parish_id', $parishB)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($row['membership_status'] ?? ''));
+        self::assertNull($row['converted_to_member_at'] ?? null);
+
+        $revertAudit = $this->db->table('audit_log')
+            ->where('action', 'visitor.revert_conversion')
+            ->where('entity_id', $visitorB['personId'])
+            ->get()->getRowArray();
+        self::assertNotNull($revertAudit);
+        self::assertSame($parishB, (int) ($revertAudit['parish_id'] ?? 0));
+    }
+
     // ------------------------------------------------------------------
     // Finance oversight boundary
     // ------------------------------------------------------------------
@@ -515,13 +686,31 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
      * @param array<string, mixed> $positionOverrides
      * @return array{0:int,1:int} [userId, positionId]
      */
-    private function createOfficeCleric(int $dioceseId, int $parishId, array $permissions, array $positionOverrides = []): array
+    private function createOfficeCleric(int $dioceseId, int $parishId, array $permissions, array $positionOverrides = [], bool $seedHomeAffiliation = false): array
     {
         $personId = $this->insertRow('person', ['first_name' => 'Cleric', 'last_name' => 'Reg']);
         $userId   = $this->insertRow('users', ['username' => 'cleric.' . uniqid(), 'active' => 1]);
         $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'cleric.' . uniqid() . '@example.org']);
         $this->insertRow('user_person', ['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
-        $this->insertRow('profile', ['user_id' => $userId, 'person_id' => $personId, 'diocese_id' => $dioceseId, 'portal_access' => 'enabled']);
+        $this->insertRow('profile', [
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'parish_id' => $seedHomeAffiliation ? $parishId : null,
+            'diocese_id' => $dioceseId,
+            'portal_access' => 'enabled',
+        ]);
+        if ($seedHomeAffiliation) {
+            $this->db->table('parish_affiliation')->insert([
+                'person_id'         => $personId,
+                'parish_id'         => $parishId,
+                'linked_user_id'    => $userId,
+                'membership_status' => 'member',
+                'is_primary'        => 1,
+                'start_date'        => date('Y-m-d', strtotime('-1 year')),
+                'created_at'        => date('Y-m-d H:i:s'),
+                'updated_at'        => date('Y-m-d H:i:s'),
+            ]);
+        }
         $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'clergy', 'created_at' => date('Y-m-d H:i:s')]);
         $this->insertRow('clergy_ordination', [
             'person_id'           => $personId,
@@ -596,6 +785,69 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         }
 
         return [$userId, $positionId];
+    }
+
+    /**
+     * Grant an additional in-charge parish office + live grants to an existing cleric.
+     *
+     * @param list<string> $permissions
+     */
+    private function grantAdditionalParishOffice(int $clericId, int $parishId, array $permissions): int
+    {
+        $userPerson = $this->db->table('user_person')
+            ->select('person_id')
+            ->where('user_id', $clericId)
+            ->orderBy('is_primary', 'DESC')
+            ->get()
+            ->getRowArray();
+        $personId = (int) ($userPerson['person_id'] ?? 0);
+
+        $positionId = $this->insertRow('leadership_position', [
+            'user_id'                     => $clericId,
+            'person_id'                   => $personId,
+            'scope_type'                  => 'parish',
+            'parish_id'                   => $parishId,
+            'role_code'                   => 'rector',
+            'title'                       => 'Rector',
+            'role_category'               => 'clergy',
+            'pastoral_in_charge'          => 1,
+            'active'                      => 1,
+            'started_at'                  => date('Y-m-d', strtotime('-2 months')),
+            'ended_at'                    => null,
+            'approved_by_user_id'         => 999,
+            'approved_at'                 => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'ev-' . uniqid(),
+        ]);
+
+        foreach (array_unique(array_merge(['pastoral.parish.view'], $permissions)) as $permission) {
+            $this->insertRow('clergy_access_grant', [
+                'user_id'            => $clericId,
+                'permission'         => $permission,
+                'grant_type'         => 'office',
+                'scope_type'         => 'parish',
+                'scope_id'           => $parishId,
+                'source_position_id' => $positionId,
+                'granted_by_user_id' => 999,
+                'starts_at'          => date('Y-m-d H:i:s', strtotime('-1 month')),
+                'ends_at'            => null,
+                'revoked_at'         => null,
+                'created_at'         => date('Y-m-d H:i:s'),
+            ]);
+
+            $exists = $this->db->table('auth_permissions_users')
+                ->where('user_id', $clericId)
+                ->where('permission', $permission)
+                ->countAllResults() > 0;
+            if (! $exists) {
+                $this->insertRow('auth_permissions_users', [
+                    'user_id'    => $clericId,
+                    'permission' => $permission,
+                    'created_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+        }
+
+        return $positionId;
     }
 
     /**

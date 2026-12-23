@@ -250,6 +250,7 @@ return [
     'taskCompleteSuccess' => 'Tâche marquée comme terminée.',
     'conversionLinkSuccess' => 'Visiteur lié au membre avec succès.',
     'conversionRevertSuccess' => 'Conversion du visiteur annulée avec succès.',
+    'conversionRevertFailed'  => 'Impossible d\'annuler la conversion du visiteur.',
     'deleteConfirm'       => 'Êtes-vous sûr de vouloir supprimer cet enregistrement ?',
 
     'noVisitorsFound'       => "Aucun visiteur n'a encore été enregistré.",

@@ -166,9 +166,13 @@ class MembershipPathwayService
      */
     public function transitionForUser(int $userId, int $parishId, string $toStatus, ?int $changedBy = null, ?string $reason = null): array
     {
+        if ($parishId <= 0) {
+            return $this->result(false, 'parish_scope_required', self::MOVE_NONE, '', $toStatus, 0);
+        }
+
         $affiliation = $this->affiliations
+            ->forParish($parishId)
             ->where('linked_user_id', $userId)
-            ->where('parish_id', $parishId)
             ->orderBy('id', 'DESC')
             ->first();
 
@@ -176,7 +180,7 @@ class MembershipPathwayService
             return $this->result(false, 'affiliation_not_found', self::MOVE_NONE, '', $toStatus, 0);
         }
 
-        return $this->applyTransition($affiliation, $toStatus, $changedBy, $reason);
+        return $this->applyTransition($affiliation, $toStatus, $changedBy, $reason, $parishId);
     }
 
     /**
@@ -186,9 +190,13 @@ class MembershipPathwayService
      */
     public function transitionForPerson(int $personId, int $parishId, string $toStatus, ?int $changedBy = null, ?string $reason = null): array
     {
+        if ($parishId <= 0) {
+            return $this->result(false, 'parish_scope_required', self::MOVE_NONE, '', $toStatus, 0);
+        }
+
         $affiliation = $this->affiliations
+            ->forParish($parishId)
             ->where('person_id', $personId)
-            ->where('parish_id', $parishId)
             ->orderBy('id', 'DESC')
             ->first();
 
@@ -196,7 +204,7 @@ class MembershipPathwayService
             return $this->result(false, 'affiliation_not_found', self::MOVE_NONE, '', $toStatus, 0);
         }
 
-        return $this->applyTransition($affiliation, $toStatus, $changedBy, $reason);
+        return $this->applyTransition($affiliation, $toStatus, $changedBy, $reason, $parishId);
     }
 
     /**

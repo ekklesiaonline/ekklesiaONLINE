@@ -191,7 +191,10 @@ class VisitorLifecycle extends BaseController
 
         $personId = (int) ($visitor['person_id'] ?? $visitor['id']);
 
-        $this->visitorDirectory->revertConversion($personId, $parishId, (int) auth()->id());
+        if (! $this->visitorDirectory->revertConversion($personId, $parishId, (int) auth()->id())) {
+            return redirect()->to('/visitors/view/' . $personId)
+                ->with('error', lang('Visitors.conversionRevertFailed'));
+        }
 
         $this->audit()->log('visitor.revert_conversion', [
             'parish_id'   => $parishId,

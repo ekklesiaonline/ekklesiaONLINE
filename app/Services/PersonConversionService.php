@@ -39,6 +39,7 @@ class PersonConversionService
             $affiliation = $db->table('parish_affiliation')
                 ->where('person_id', $personId)
                 ->where('parish_id', $parishId)
+                ->where('deleted_at', null)
                 ->get()
                 ->getRowArray();
 
@@ -55,8 +56,9 @@ class PersonConversionService
             // and keeps pathway_stage in step. It runs before the remaining
             // writes so its internal transaction handling cannot mask a
             // failure elsewhere in this transaction.
-            $transition = (new MembershipPathwayService())->transition(
+            $transition = (new MembershipPathwayService())->transitionAffiliationInParish(
                 $affiliationId,
+                $parishId,
                 'member',
                 $convertedByUserId,
                 'Converted to member'

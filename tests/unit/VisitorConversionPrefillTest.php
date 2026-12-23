@@ -306,6 +306,38 @@ final class VisitorConversionPrefillTest extends CIUnitTestCase
         $this->assertStringNotContainsString('name="visitor_id"', $view);
     }
 
+    public function testConvertAndRevertSucceedForSecondaryParishWhenSessionDiffers(): void
+    {
+        $this->seedParish(302);
+        $personId = $this->insertVisitorPerson(302);
+
+        // Session selected_parish_id remains 301 from setUp(), while target is in 302.
+        $this->assertTrue(PersonConversionService::convertToMember($personId, 302, null, null, null, 7));
+
+        $convertedRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', 302)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('member', $convertedRow['membership_status']);
+        $this->assertNotNull($convertedRow['converted_to_member_at']);
+
+        $directory = new VisitorDirectoryService();
+        $this->assertTrue($directory->revertConversion($personId, 302, 7));
+
+        $revertedRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', 302)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('visitor', $revertedRow['membership_status']);
+        $this->assertNull($revertedRow['converted_to_member_at']);
+        $this->assertNull($revertedRow['converted_by_user_id']);
+
+        // Missing affiliation in parish 301 returns false rather than silently succeeding.
+        $this->assertFalse($directory->revertConversion($personId, 301, 7));
+    }
+
     private function insertVisitorPerson(int $parishId, string $status = 'visitor'): int
     {
         $this->db->table('person')->insert([

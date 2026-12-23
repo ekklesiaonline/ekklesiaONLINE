@@ -574,43 +574,52 @@ class VisitorDirectoryService
      * Revert a visitor→member conversion: clears the conversion markers and
      * restores the affiliation to visitor/visitor.
      */
-    public function revertConversion(int $personId, int $parishId, ?int $revertedByUserId): void
+    public function revertConversion(int $personId, int $parishId, ?int $revertedByUserId): bool
     {
+        if ($personId <= 0 || $parishId <= 0) {
+            return false;
+        }
+
         $db  = $this->db();
         $now = date('Y-m-d H:i:s');
 
         $affiliation = $db->table('parish_affiliation')
             ->where('person_id', $personId)
             ->where('parish_id', $parishId)
+            ->where('deleted_at', null)
             ->get()
             ->getRowArray();
 
         if (! is_array($affiliation)) {
-            return;
+            return false;
         }
 
         // The lifecycle change goes through the pathway choke point: it
         // derives the register columns and records person_status_history.
-        $transition = (new MembershipPathwayService())->transition(
+        $transition = (new MembershipPathwayService())->transitionAffiliationInParish(
             (int) $affiliation['id'],
+            $parishId,
             'visitor',
             $revertedByUserId,
             'Conversion reverted'
         );
 
         if (! ($transition['ok'] ?? false)) {
-            return;
+            return false;
         }
 
         // Non-status columns only — membership_status was already written
         // by the pathway transition above.
-        $db->table('parish_affiliation')
+        $updated = $db->table('parish_affiliation')
             ->where('id', (int) $affiliation['id'])
+            ->where('parish_id', $parishId)
             ->update([
                 'converted_to_member_at' => null,
                 'converted_by_user_id'   => null,
                 'updated_at'             => $now,
             ]);
+
+        return $updated !== false;
     }
 
     /**

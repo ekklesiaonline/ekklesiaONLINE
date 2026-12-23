@@ -216,6 +216,58 @@ final class MembershipPathwayTest extends CIUnitTestCase
         $this->assertSame('visitor', $row['membership_status']);
     }
 
+    public function testTransitionForPersonAndUserUseExplicitParishScopeWhenSessionDiffers(): void
+    {
+        $this->seedParish(302);
+        $personAffiliationId = $this->insertAffiliation(510, 9010, 'member', 302);
+        $userAffiliationId   = $this->insertAffiliation(511, 9011, 'visitor', 302);
+
+        // Session tenant remains 301, while callers pass verified parish 302.
+        $personResult = $this->service->transitionForPerson(9010, 302, 'inactive', 77, 'Switched parish deactivation');
+        $this->assertTrue($personResult['ok'], json_encode($personResult));
+
+        $personRow = $this->db->table('parish_affiliation')->where('id', $personAffiliationId)->get()->getRowArray();
+        $this->assertSame('inactive', $personRow['membership_status']);
+
+        $personHistory = $this->db->table('person_status_history')
+            ->where('person_id', 9010)
+            ->where('parish_id', 302)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $personHistory);
+        $this->assertSame('member', $personHistory[0]['from_status']);
+        $this->assertSame('inactive', $personHistory[0]['to_status']);
+
+        $userResult = $this->service->transitionForUser(511, 302, 'member', 77, 'Switched parish promotion');
+        $this->assertTrue($userResult['ok'], json_encode($userResult));
+
+        $userRow = $this->db->table('parish_affiliation')->where('id', $userAffiliationId)->get()->getRowArray();
+        $this->assertSame('member', $userRow['membership_status']);
+
+        $userHistory = $this->db->table('person_status_history')
+            ->where('person_id', 9011)
+            ->where('parish_id', 302)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $userHistory);
+        $this->assertSame('visitor', $userHistory[0]['from_status']);
+        $this->assertSame('member', $userHistory[0]['to_status']);
+
+        // Mismatched parish still returns affiliation_not_found.
+        $mismatch = $this->service->transitionForPerson(9010, 301, 'member', 77, null);
+        $this->assertFalse($mismatch['ok']);
+        $this->assertSame('affiliation_not_found', $mismatch['code']);
+
+        // Non-positive parish rejects with parish_scope_required.
+        $invalidPersonScope = $this->service->transitionForPerson(9010, 0, 'member', 77, null);
+        $this->assertFalse($invalidPersonScope['ok']);
+        $this->assertSame('parish_scope_required', $invalidPersonScope['code']);
+
+        $invalidUserScope = $this->service->transitionForUser(511, 0, 'inactive', 77, null);
+        $this->assertFalse($invalidUserScope['ok']);
+        $this->assertSame('parish_scope_required', $invalidUserScope['code']);
+    }
+
     private function seedParish(int $parishId): void
     {
         $exists = $this->db->table('parish')->where('id', $parishId)->countAllResults();
