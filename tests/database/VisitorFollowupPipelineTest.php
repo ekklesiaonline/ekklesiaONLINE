@@ -183,6 +183,13 @@ final class VisitorFollowupPipelineTest extends CIUnitTestCase
         $this->assertFalse($directory->visitorAffiliationExists($inactiveId, 301));
         $this->assertFalse($directory->visitorAffiliationExists($visitorId, 999));
         $this->assertFalse($directory->visitorAffiliationExists(0, 301));
+
+        $endedVisitorId = $this->seedPerson('visitor');
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $endedVisitorId)
+            ->where('parish_id', 301)
+            ->update(['end_date' => date('Y-m-d', strtotime('-1 day'))]);
+        $this->assertFalse($directory->visitorAffiliationExists($endedVisitorId, 301));
     }
 
     private function insertLog(int $personId, int $parishId, string $status = 'pending'): int

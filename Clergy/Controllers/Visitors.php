@@ -153,6 +153,8 @@ class Visitors extends BaseController
             : [];
 
         $canEditRegister = $this->canEditParishRegister((int) $visitor['parish_id']);
+        $canAssignSequence = $personId > 0
+            && $this->visitorDirectory->visitorAffiliationExists($personId, (int) $visitor['parish_id']);
 
         $data = [
             'visitor'            => $visitor,
@@ -165,6 +167,7 @@ class Visitors extends BaseController
             'linkableMembers'  => $canEditRegister ? $linkableMembers : [],
             'attenderThreshold' => $this->visitorDirectory->attenderSuggestionThreshold((int) $visitor['parish_id']),
             'can_edit_register' => $canEditRegister,
+            'can_assign_sequence' => $canAssignSequence,
         ];
 
         return view('Clergy\Views\Visitors/view', array_merge($this->getCommonViewData(lang('Visitors.pageTitleView')), $data));

@@ -91,6 +91,8 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             'leadership_position',
             'sacramental_participant',
             'sacramental_record',
+            'followup_action',
+            'followup_sequence',
             'user_person',
             'profile',
             'auth_identities',
@@ -1207,6 +1209,102 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $throttled);
         self::assertSame(429, $throttled->getStatusCode());
         self::assertStringContainsString('RATE_LIMITED', (string) $throttled->getBody());
+    }
+
+    public function testAssignSequenceRejectsConvertedMemberAndCreatesNoLogsOrTasks(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $clericId = $this->createPlainCleric($dioceseId, $parishId);
+
+        $now = date('Y-m-d H:i:s');
+        $globalSequenceId = $this->insertRow('followup_sequence', [
+            'parish_id'  => null,
+            'diocese_id' => null,
+            'name'       => 'Global Welcome Sequence',
+            'is_active'  => 1,
+            'is_default' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->insertRow('followup_action', [
+            'sequence_id'  => $globalSequenceId,
+            'week_number'  => 1,
+            'day_offset'   => 0,
+            'channel'      => 'email',
+            'instructions' => 'Send welcome email',
+            'created_at'   => $now,
+            'updated_at'   => $now,
+        ]);
+        $this->insertRow('followup_action', [
+            'sequence_id'  => $globalSequenceId,
+            'week_number'  => 1,
+            'day_offset'   => 1,
+            'channel'      => 'call',
+            'instructions' => 'Call visitor',
+            'created_at'   => $now,
+            'updated_at'   => $now,
+        ]);
+
+        // Converted member visible in VisitorDirectoryService via converted_to_member_at.
+        $convertedTarget = $this->createTargetPerson($parishId, 'member');
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $convertedTarget['personId'])
+            ->where('parish_id', $parishId)
+            ->update([
+                'followed_up'            => 1,
+                'converted_to_member_at' => $now,
+                'converted_by_user_id'   => $clericId,
+            ]);
+
+        $eligibleVisitor = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($clericId);
+
+        // Converted profile view hides the sequence assignment form.
+        $convertedView = $this->get('visitors/view/' . $convertedTarget['personId']);
+        self::assertSame(200, $convertedView->response()->getStatusCode());
+        self::assertStringNotContainsString('id="assignSeqForm"', (string) $convertedView->response()->getBody());
+
+        // Direct POST to assign-sequence on converted member is rejected before cloning or scheduling.
+        $rejectedAssign = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/assign-sequence/' . $convertedTarget['personId'], [
+                'sequence_id' => (string) $globalSequenceId,
+            ]);
+        self::assertSame(422, $rejectedAssign->response()->getStatusCode());
+        $rejectedJson = json_decode((string) $rejectedAssign->response()->getBody(), true);
+        self::assertSame('VISITOR_FOLLOWUP_INELIGIBLE', $rejectedJson['error']['code'] ?? null);
+
+        self::assertSame(
+            0,
+            $this->db->table('followup_log')->where('person_id', $convertedTarget['personId'])->countAllResults(),
+            'Rejected assignment must not create followup_log rows.'
+        );
+        self::assertSame(
+            0,
+            $this->db->table('call_task')->where('person_id', $convertedTarget['personId'])->countAllResults(),
+            'Rejected assignment must not create call_task rows.'
+        );
+        self::assertSame(
+            0,
+            $this->db->table('followup_sequence')->where('parish_id', $parishId)->countAllResults(),
+            'Rejected assignment must not clone upstream sequence into the parish.'
+        );
+
+        // Eligible visitor view shows the form and direct assignment succeeds.
+        $visitorView = $this->get('visitors/view/' . $eligibleVisitor['personId']);
+        self::assertSame(200, $visitorView->response()->getStatusCode());
+        self::assertStringContainsString('id="assignSeqForm"', (string) $visitorView->response()->getBody());
+
+        $acceptedAssign = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/assign-sequence/' . $eligibleVisitor['personId'], [
+                'sequence_id' => (string) $globalSequenceId,
+            ]);
+        self::assertSame(200, $acceptedAssign->response()->getStatusCode());
+        self::assertSame(
+            2,
+            $this->db->table('followup_log')->where('person_id', $eligibleVisitor['personId'])->countAllResults()
+        );
     }
 
     // ------------------------------------------------------------------

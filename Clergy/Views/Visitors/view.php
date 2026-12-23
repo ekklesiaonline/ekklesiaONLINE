@@ -35,6 +35,9 @@ $formatLocalizedDate = static function (?string $value, string $pattern, string 
 <?php
 $visitorStatus    = (string) ($visitor['membership_status'] ?? 'visitor');
 $visitorConverted = !empty($visitor['converted_to_member_at']);
+$canAssignSequence = isset($can_assign_sequence)
+    ? (bool) $can_assign_sequence
+    : (! $visitorConverted && in_array($visitorStatus, ['visitor', 'regular_attender'], true));
 $visitorVisits    = (int) ($visitor['visit_count'] ?? count($visits ?? []));
 $attenderThreshold = (int) ($attenderThreshold ?? 2);
 $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visitorVisits >= $attenderThreshold;
@@ -241,7 +244,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                             <p class="text-muted small"><?= lang('Visitors.followupNoActionsScheduled') ?></p>
                         <?php endif; ?>
 
-                        <?php if (auth()->user()->can('followup.manage') && !empty($sequences)): ?>
+                        <?php if ($canAssignSequence && auth()->user()->can('followup.manage') && !empty($sequences)): ?>
                             <hr>
                             <h6 class="small fw-semibold mb-2"><?= lang('Visitors.viewAssignSequenceTitle') ?></h6>
                             <form id="assignSeqForm" class="d-flex gap-2 align-items-center">
@@ -255,7 +258,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                                     <i class="bi bi-plus-circle" aria-hidden="true"></i> <?= lang('Visitors.viewAssignSequenceBtn') ?>
                                 </button>
                             </form>
-                        <?php elseif (auth()->user()->can('followup.manage')): ?>
+                        <?php elseif ($canAssignSequence && auth()->user()->can('followup.manage')): ?>
                             <p class="text-muted small mt-2"><?= lang('Visitors.viewAssignSequenceNone') ?></p>
                         <?php endif; ?>
                     </div>

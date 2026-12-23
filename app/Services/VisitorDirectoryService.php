@@ -320,11 +320,17 @@ class VisitorDirectoryService
             return false;
         }
 
+        $today = date('Y-m-d');
+
         return $this->db()->table('parish_affiliation')
             ->where('person_id', $personId)
             ->where('parish_id', $parishId)
             ->whereIn('membership_status', ['visitor', 'regular_attender'])
             ->where('deleted_at IS NULL', null, false)
+            ->groupStart()
+                ->where('end_date IS NULL', null, false)
+                ->orWhere('end_date >=', $today)
+            ->groupEnd()
             ->countAllResults() > 0;
     }
 
