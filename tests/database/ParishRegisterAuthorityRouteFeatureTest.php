@@ -78,7 +78,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
         }
         if (! empty($this->created['person'])) {
-            foreach (['sacramental_participant', 'sacramental_record', 'person_status_history', 'followup_log', 'call_task', 'parish_affiliation'] as $table) {
+            foreach (['sacramental_participant', 'sacramental_record', 'person_status_history', 'followup_log', 'call_task', 'person_note', 'person_visit', 'parish_affiliation'] as $table) {
                 if ($this->db->tableExists($table)) {
                     $this->db->table($table)->whereIn('person_id', $this->created['person'])->delete();
                 }
@@ -1383,6 +1383,118 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             ->getRowArray();
         self::assertSame('member', (string) ($repromoted['membership_status'] ?? ''));
         self::assertNotNull($repromoted['converted_to_member_at'] ?? null);
+    }
+
+    public function testDetachedMemberReturningViaVisitorIntakeReopensAffiliationForSequenceAndNote(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $clericId = $this->createPlainCleric($dioceseId, $parishId);
+
+        $now = date('Y-m-d H:i:s');
+        $sequenceId = $this->insertRow('followup_sequence', [
+            'parish_id'  => $parishId,
+            'name'       => 'Welcome Back Sequence',
+            'is_active'  => 1,
+            'is_default' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->insertRow('followup_action', [
+            'sequence_id'  => $sequenceId,
+            'week_number'  => 1,
+            'day_offset'   => 0,
+            'channel'      => 'email',
+            'instructions' => 'Welcome back email',
+            'created_at'   => $now,
+            'updated_at'   => $now,
+        ]);
+
+        // Detached member: parish_affiliation has membership_status='visitor' and past end_date.
+        $email = 'alex.returning@example.org';
+        $alex = $this->createTargetPerson($parishId, 'visitor');
+        $this->db->table('person')->where('id', $alex['personId'])->update([
+            'first_name' => 'Alex',
+            'last_name'  => 'Returning',
+            'email'      => \App\Services\PersonContactService::encrypt($email),
+            'email_hash' => \App\Services\PersonContactService::emailIndex($email),
+        ]);
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $alex['personId'])
+            ->where('parish_id', $parishId)
+            ->update([
+                'end_date' => date('Y-m-d', strtotime('-1 day')),
+            ]);
+
+        $this->injectRealAuth($clericId);
+        $directory = new \App\Services\VisitorDirectoryService();
+
+        // Before returning: affiliation is ended, so controls are hidden and mutations are rejected.
+        self::assertFalse($directory->visitorAffiliationExists($alex['personId'], $parishId));
+
+        $preView = $this->get('visitors/view/' . $alex['personId']);
+        self::assertSame(200, $preView->response()->getStatusCode());
+        self::assertStringNotContainsString('id="assignSeqForm"', (string) $preView->response()->getBody());
+        self::assertStringNotContainsString('visitors/notes/add/' . $alex['personId'], (string) $preView->response()->getBody());
+
+        $preAssign = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/assign-sequence/' . $alex['personId'], [
+                'sequence_id' => (string) $sequenceId,
+            ]);
+        self::assertSame(422, $preAssign->response()->getStatusCode());
+        $preAssignJson = json_decode((string) $preAssign->response()->getBody(), true);
+        self::assertSame('VISITOR_FOLLOWUP_INELIGIBLE', $preAssignJson['error']['code'] ?? null);
+
+        $preNote = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/notes/add/' . $alex['personId'], [
+                'note' => 'Should be rejected while ended',
+            ]);
+        self::assertTrue($preNote->isRedirect());
+        self::assertSame(0, $this->db->table('person_note')->where('person_id', $alex['personId'])->countAllResults());
+
+        // Record Alex's returning visit through visitor intake.
+        $intakeResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/store', [
+                'first_name' => 'Alex',
+                'last_name'  => 'Returning',
+                'email'      => $email,
+                'visit_date' => date('Y-m-d'),
+            ]);
+        $intakeResponse->assertRedirectTo('/visitors/view/' . $alex['personId']);
+
+        // Affiliation is reopened as visitor (end_date cleared), without granting membership.
+        $reopened = $this->db->table('parish_affiliation')
+            ->where('person_id', $alex['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertSame('visitor', (string) ($reopened['membership_status'] ?? ''));
+        self::assertSame(0, (int) ($reopened['is_member'] ?? 0));
+        self::assertNull($reopened['end_date'] ?? null);
+
+        // View now exposes both sequence assignment and staff note form, and both succeed.
+        $postView = $this->get('visitors/view/' . $alex['personId']);
+        self::assertSame(200, $postView->response()->getStatusCode());
+        self::assertStringContainsString('id="assignSeqForm"', (string) $postView->response()->getBody());
+        self::assertStringContainsString('visitors/notes/add/' . $alex['personId'], (string) $postView->response()->getBody());
+
+        $postAssign = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/assign-sequence/' . $alex['personId'], [
+                'sequence_id' => (string) $sequenceId,
+            ]);
+        self::assertSame(200, $postAssign->response()->getStatusCode());
+        self::assertSame(1, $this->db->table('followup_log')->where('person_id', $alex['personId'])->countAllResults());
+
+        $postNote = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/notes/add/' . $alex['personId'], [
+                'note' => 'Returned on Sunday, glad to reconnect.',
+            ]);
+        $postNote->assertRedirectTo('visitors/view/' . $alex['personId']);
+        self::assertSame(1, $this->db->table('person_note')->where('person_id', $alex['personId'])->countAllResults());
     }
 
     // ------------------------------------------------------------------

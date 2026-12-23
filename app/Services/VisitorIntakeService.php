@@ -48,6 +48,9 @@ class VisitorIntakeService
                 ]);
 
                 $personId = $provisioned['person_id'];
+            } else {
+                model(\App\Models\MemberParishAffiliationModel::class)
+                    ->reopenEndedVisitorAffiliation($personId, $parishId);
             }
 
             $visitType = self::resolveVisitType($personId, $parishId);

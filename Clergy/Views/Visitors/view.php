@@ -264,7 +264,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                     </div>
 
                     <div class="tab-pane fade" id="notes">
-                        <?php if (auth()->user()->can('visitor.edit')): ?>
+                        <?php if ($canAssignSequence && auth()->user()->can('visitor.edit')): ?>
                             <form method="post" action="<?= base_url('visitors/notes/add/' . (int) $visitor['id']) ?>" class="mb-3">
                                 <?= csrf_field() ?>
                                 <label for="visitorNote" class="form-label small fw-semibold"><?= lang('Visitors.noteAddTitle') ?></label>
