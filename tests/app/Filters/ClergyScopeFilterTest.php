@@ -32,6 +32,7 @@ final class ClergyScopeFilterTest extends CIUnitTestCase
         parent::setUp();
         helper('auth');
         Services::reset(true);
+        session()->remove('operational_parish_id');
         $this->db->query('CREATE TABLE IF NOT EXISTS db_auth_remember_tokens (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -68,6 +69,7 @@ final class ClergyScopeFilterTest extends CIUnitTestCase
             }
         }
         $this->created = [];
+        session()->remove('operational_parish_id');
         Services::reset(true);
         parent::tearDown();
     }
@@ -241,6 +243,59 @@ final class ClergyScopeFilterTest extends CIUnitTestCase
         $this->db->table('clergy_access_grant')->where('user_id', $priest)
             ->update(['revoked_at' => date('Y-m-d H:i:s')]);
         self::assertInstanceOf(RedirectResponse::class, $this->runFilter('governance.report.finalize_clergy'));
+    }
+
+    public function testSwitchedOperationalParishEvaluatesFilterAgainstSelectedParish(): void
+    {
+        [$diocese, , $parishA, $parishB] = $this->places();
+        [$user, $person] = $this->personUser($parishA);
+        $this->row('auth_groups_users', ['user_id' => $user, 'group' => 'clergy', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->order($person, 'priest');
+        $this->standing($person, $diocese);
+
+        $positionA = $this->position($user, $person, 'parish', $parishA, 'rector');
+        $this->grant($user, $positionA, 'pastoral.parish.manage', 'parish', $parishA);
+        $this->grant($user, $positionA, 'pastoral.parish.view', 'parish', $parishA);
+
+        // Parish B is a cathedral with view-only authority (non-in-charge cathedral dean).
+        $this->db->table('parish')->where('id', $parishB)->update(['congregation_type' => 'cathedral']);
+        $positionB = $this->row('leadership_position', [
+            'user_id' => $user, 'person_id' => $person, 'scope_type' => 'parish',
+            'parish_id' => $parishB, 'role_code' => 'cathedral_dean', 'title' => 'Cathedral Dean',
+            'pastoral_in_charge' => 0, 'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 month')),
+            'approved_by_user_id' => $this->reviewerUserId(), 'approved_at' => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'diocesan-appointment-register',
+        ]);
+        $this->grant($user, $positionB, 'pastoral.parish.view', 'parish', $parishB);
+
+        $this->row('auth_permissions_users', [
+            'user_id' => $user, 'permission' => 'pastoral.parish.view',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->loginWithPermission($user, 'pastoral.parish.manage');
+
+        session()->set('operational_parish_id', $parishB);
+
+        self::assertInstanceOf(
+            RedirectResponse::class,
+            $this->runFilter('pastoral.parish.manage'),
+            'Manage filter must deny in Parish B when the cleric only has view authority there.'
+        );
+        self::assertNull(
+            $this->runFilter('pastoral.parish.view'),
+            'View filter must allow in Parish B.'
+        );
+
+        // Granting in-charge manage authority in Parish B unlocks manage there.
+        $rectorB = $this->position($user, $person, 'parish', $parishB, 'rector');
+        $this->grant($user, $rectorB, 'pastoral.parish.manage', 'parish', $parishB);
+        self::assertNull($this->runFilter('pastoral.parish.manage'));
+
+        // An unauthorized operational_parish_id is stripped and falls back to home Parish A.
+        session()->set('operational_parish_id', 999999);
+        self::assertNull($this->runFilter('pastoral.parish.manage'));
+        self::assertNull(session('operational_parish_id'));
     }
 
     private function runFilter(string $permission, string $targetType = 'parish')

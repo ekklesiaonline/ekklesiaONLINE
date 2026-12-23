@@ -123,6 +123,28 @@ final class ClergyAuthorizationService
         return $permissions;
     }
 
+    /**
+     * Distinct parish IDs where $userId holds any live, four-axis-verified
+     * grant for a parish-targeted capability.
+     *
+     * @return list<int>
+     */
+    public function authorizedParishIds(int $userId): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+
+        $parishIds = [];
+        foreach (self::parishTargetPermissions() as $permission) {
+            foreach ($this->authorizedParishIdsForPermission($userId, $permission) as $parishId) {
+                $parishIds[(int) $parishId] = true;
+            }
+        }
+
+        return array_keys($parishIds);
+    }
+
     /** @var callable(int,string):bool|null */
     private $permissionCheck;
     private BaseConnection $db;

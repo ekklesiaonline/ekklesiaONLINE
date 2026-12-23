@@ -788,6 +788,106 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         );
     }
 
+    public function testSwitchedParishClericWithViewOnlyAuthorityIsBlockedFromPeopleExport(): void
+    {
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark View-Only Cathedral',
+            'congregation_type' => 'cathedral',
+        ]);
+
+        // Cleric has full manage authority in home Parish A, and view-only
+        // authority (non-in-charge cathedral_dean) in Parish B.
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishA, ['pastoral.parish.manage'], [], true);
+
+        $userPerson = $this->db->table('user_person')
+            ->select('person_id')
+            ->where('user_id', $clericId)
+            ->orderBy('is_primary', 'DESC')
+            ->get()
+            ->getRowArray();
+        $clericPersonId = (int) ($userPerson['person_id'] ?? 0);
+
+        $viewPositionB = $this->insertRow('leadership_position', [
+            'user_id'                     => $clericId,
+            'person_id'                   => $clericPersonId,
+            'scope_type'                  => 'parish',
+            'parish_id'                   => $parishB,
+            'role_code'                   => 'cathedral_dean',
+            'title'                       => 'Cathedral Dean',
+            'role_category'               => 'clergy',
+            'pastoral_in_charge'          => 0,
+            'active'                      => 1,
+            'started_at'                  => date('Y-m-d', strtotime('-1 month')),
+            'ended_at'                    => null,
+            'approved_by_user_id'         => 999,
+            'approved_at'                 => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'ev-' . uniqid(),
+        ]);
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $clericId,
+            'permission'         => 'pastoral.parish.view',
+            'grant_type'         => 'office',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishB,
+            'source_position_id' => $viewPositionB,
+            'granted_by_user_id' => 999,
+            'starts_at'          => date('Y-m-d H:i:s', strtotime('-1 month')),
+            'ends_at'            => null,
+            'revoked_at'         => null,
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+
+        $targetB = $this->createTargetPerson($parishB, 'member');
+        $this->injectRealAuth($clericId);
+
+        // Switch operational parish to Parish B.
+        $switchResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('context/set-operational-parish', [
+                'parish_id' => (string) $parishB,
+                'return_to' => '/people',
+            ]);
+        $switchResponse->assertRedirectTo('/people');
+        self::assertSame($parishB, (int) session()->get('operational_parish_id'));
+
+        // Export in Parish B must be blocked (view-only authority there).
+        $blockedExport = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/export', [
+                'user_ids' => [(string) $targetB['userId']],
+            ]);
+        self::assertTrue($blockedExport->isRedirect() || $blockedExport->response()->getStatusCode() >= 400);
+        $blockedBody = (string) $blockedExport->response()->getBody();
+        self::assertStringNotContainsString('First Name', $blockedBody);
+        self::assertStringNotContainsString('Target', $blockedBody);
+
+        $deniedAudit = $this->db->table('audit_log')
+            ->where('action', 'clergy.scope.denied')
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($deniedAudit);
+        self::assertSame($parishB, (int) ($deniedAudit['parish_id'] ?? 0));
+
+        // Granting in-charge manage authority in Parish B allows export there.
+        $this->grantAdditionalParishOffice($clericId, $parishB, ['pastoral.parish.manage']);
+        $this->injectRealAuth($clericId);
+
+        $allowedExport = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/export', [
+                'user_ids' => [(string) $targetB['userId']],
+            ]);
+        self::assertSame(200, $allowedExport->response()->getStatusCode(), 'Export must succeed once Parish B has manage authority.');
+        $csv = (string) $allowedExport->response()->getBody();
+        self::assertStringContainsString('First Name', $csv);
+        self::assertStringContainsString('Target,Person', $csv);
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------

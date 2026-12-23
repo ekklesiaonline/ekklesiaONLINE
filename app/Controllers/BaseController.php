@@ -853,11 +853,8 @@ abstract class BaseController extends Controller
             $userId = (int) $user->id;
             if ($userId > 0) {
                 try {
-                    $authz = new \App\Services\ClergyAuthorizationService();
-                    foreach (\App\Services\ClergyAuthorizationService::parishTargetPermissions() as $permission) {
-                        foreach ($authz->authorizedParishIdsForPermission($userId, $permission) as $grantedParishId) {
-                            $parishIds[(int) $grantedParishId] = true;
-                        }
+                    foreach ((new \App\Services\ClergyAuthorizationService())->authorizedParishIds($userId) as $grantedParishId) {
+                        $parishIds[(int) $grantedParishId] = true;
                     }
                 } catch (\Throwable $e) {
                     // Grant lookup failure must never break operational resolution.

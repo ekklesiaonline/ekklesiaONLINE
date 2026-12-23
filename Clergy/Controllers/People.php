@@ -570,6 +570,23 @@ class People extends BaseController
             return redirect()->to('/people');
         }
 
+        if (! (new \App\Services\ClergyAuthorizationService())->allows(
+            (int) (auth()->id() ?? 0),
+            'pastoral.parish.manage',
+            'parish',
+            $parishId
+        )) {
+            $this->audit()->logAuthorizationDenial('clergy.scope.denied', 'CLERGY_SCOPE_DENIED', [
+                'permission' => 'pastoral.parish.manage',
+                'scope'      => 'parish',
+                'target_id'  => $parishId,
+                'parish_id'  => $parishId,
+            ]);
+
+            return redirect()->to('/dashboard')
+                ->with('error', 'This action requires a current ecclesial office or delegation for the parish.');
+        }
+
         $userIds = $this->request->getPost('user_ids');
         if (!is_array($userIds) || $userIds === []) {
             return redirect()->to('/people')->with('error', lang('People.noSelectionForExport'));
@@ -580,7 +597,7 @@ class People extends BaseController
         $rows = (new PeopleDirectoryService())->peopleForExport($parishId, $userIds);
 
         $handle = fopen('php://temp', 'w+');
-        fputcsv($handle, ['First Name', 'Last Name', 'Email', 'Phone', 'Membership Status', 'Is Member', 'Good Standing', 'Portal Access']);
+        fputcsv($handle, ['First Name', 'Last Name', 'Email', 'Phone', 'Membership Status', 'Is Member', 'Good Standing', 'Portal Access'], ',', '"', '');
 
         foreach ($rows as $row) {
             fputcsv_safe($handle, [
