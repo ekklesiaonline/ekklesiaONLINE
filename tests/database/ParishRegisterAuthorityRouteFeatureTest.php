@@ -1032,7 +1032,9 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 'officiant_person_id' => (string) $outsiderB['personId'],
             ]);
         self::assertSame(422, $badAdd->response()->getStatusCode());
-        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badAdd->response()->getBody());
+        $badAddJson = json_decode((string) $badAdd->response()->getBody(), true);
+        self::assertSame('PERSON_OUT_OF_SCOPE', $badAddJson['error']['code'] ?? null);
+        self::assertArrayHasKey('officiant_person_id', $badAddJson['errors'] ?? []);
         self::assertSame(0, $this->db->table('sacramental_record')->where('person_id', $subjectA['personId'])->countAllResults());
 
         // 2. In-parish officiant on addSacrament succeeds.
@@ -1062,7 +1064,9 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 'officiant_person_id' => (string) $outsiderB['personId'],
             ]);
         self::assertSame(422, $badUpdate->response()->getStatusCode());
-        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badUpdate->response()->getBody());
+        $badUpdateJson = json_decode((string) $badUpdate->response()->getBody(), true);
+        self::assertSame('PERSON_OUT_OF_SCOPE', $badUpdateJson['error']['code'] ?? null);
+        self::assertArrayHasKey('officiant_person_id', $badUpdateJson['errors'] ?? []);
         $unchanged = $this->db->table('sacramental_record')->where('id', $recordId)->get()->getRowArray();
         self::assertSame($inParishA['personId'], (int) ($unchanged['officiant_person_id'] ?? 0));
 
@@ -1086,7 +1090,9 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 'participant_role' => 'Sponsor',
             ]);
         self::assertSame(422, $badParticipant->response()->getStatusCode());
-        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $badParticipant->response()->getBody());
+        $badParticipantJson = json_decode((string) $badParticipant->response()->getBody(), true);
+        self::assertSame('PERSON_OUT_OF_SCOPE', $badParticipantJson['error']['code'] ?? null);
+        self::assertArrayHasKey('person_id', $badParticipantJson['errors'] ?? []);
 
         $missingParticipant = $this->withHeaders([csrf_header() => csrf_hash()])
             ->withBodyFormat('form')
@@ -1095,7 +1101,9 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 'participant_role' => 'Sponsor',
             ]);
         self::assertSame(422, $missingParticipant->response()->getStatusCode());
-        self::assertStringContainsString('PERSON_OUT_OF_SCOPE', (string) $missingParticipant->response()->getBody());
+        $missingParticipantJson = json_decode((string) $missingParticipant->response()->getBody(), true);
+        self::assertSame('PERSON_OUT_OF_SCOPE', $missingParticipantJson['error']['code'] ?? null);
+        self::assertArrayHasKey('person_id', $missingParticipantJson['errors'] ?? []);
         self::assertSame(0, $this->db->table('sacramental_participant')->where('sacramental_record_id', $recordId)->countAllResults());
 
         // 6. In-parish participant succeeds.
