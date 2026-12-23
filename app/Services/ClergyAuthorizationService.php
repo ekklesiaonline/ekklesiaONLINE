@@ -12,6 +12,27 @@ final class ClergyAuthorizationService
     private const SYSTEM_WIDE_DISQUALIFYING = ['suspended', 'inhibited'];
     private const DIOCESAN_DISQUALIFYING = ['transferred', 'retired'];
 
+    /**
+     * Parish-charge-only capabilities: a cathedral_dean office must carry
+     * pastoral_in_charge = 1 for these to be provisioned or honored. All other
+     * parish-charge offices (rector, priest_in_charge, interim_rector, vicar)
+     * are inherently in-charge. This is the single source of truth shared by
+     * provisioning-time exclusion (ClergyReviewService) and authorization-time
+     * verification (verifiedOffice below) — never duplicate this list inline.
+     *
+     * @var list<string>
+     */
+    public const CHARGE_ONLY_OFFICE_PERMISSIONS = [
+        'governance.report.finalize_clergy',
+        'pastoral.parish.manage',
+        'registration.moderate',
+        'parish.register.edit',
+        'parish.sacrament.edit',
+        'finance.report.view',
+        'budget.view',
+        'fund.view',
+    ];
+
     /** @var array<string, array{target: string, scopes: list<string>, offices: list<string>, order: string}> */
     private const POLICY = [
         'governance.report.finalize_clergy' => [
@@ -57,7 +78,50 @@ final class ClergyAuthorizationService
             'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
             'order' => 'priest',
         ],
+        'parish.register.edit' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
+        'parish.sacrament.edit' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
+        'finance.report.view' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
+        'budget.view' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
+        'fund.view' => [
+            'target' => 'parish', 'scopes' => ['parish'],
+            'offices' => ['rector', 'priest_in_charge', 'interim_rector', 'vicar', 'cathedral_dean'],
+            'order' => 'priest',
+        ],
     ];
+
+    /**
+     * Parish-target permission keys defined in POLICY, for iterating scoped
+     * capabilities without exposing the mutable policy table itself.
+     *
+     * @return list<string>
+     */
+    public static function parishTargetPermissions(): array
+    {
+        $permissions = [];
+        foreach (self::POLICY as $permission => $policy) {
+            if ($policy['target'] === 'parish') {
+                $permissions[] = (string) $permission;
+            }
+        }
+
+        return $permissions;
+    }
 
     /** @var callable(int,string):bool|null */
     private $permissionCheck;
@@ -365,7 +429,7 @@ final class ClergyAuthorizationService
             if (($parish['congregation_type'] ?? '') !== 'cathedral') {
                 return false;
             }
-            if (in_array($permission, ['governance.report.finalize_clergy', 'pastoral.parish.manage', 'registration.moderate'], true)
+            if (in_array($permission, self::CHARGE_ONLY_OFFICE_PERMISSIONS, true)
                 && (int) ($office['pastoral_in_charge'] ?? 0) !== 1) {
                 return false;
             }

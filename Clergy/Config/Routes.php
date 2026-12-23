@@ -57,6 +57,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('/', '\\Clergy\\Controllers\\People::index');
         $routes->get('view/(:num)', '\\Clergy\\Controllers\\People::view/$1');
         $routes->post('enable-portal/(:num)', '\\Clergy\\Controllers\\People::enablePortalAccess/$1');
+        $routes->post('transition-status/(:num)', '\\Clergy\\Controllers\\People::transitionStatus/$1', ['filter' => 'permission:parish.register.edit']);
         $routes->post('toggle-member-tag/(:num)', '\\Clergy\\Controllers\\People::toggleMemberTag/$1', ['filter' => 'permission:member.edit']);
         $routes->post('bulk-toggle-member-tag', '\\Clergy\\Controllers\\People::bulkToggleMemberTag', ['filter' => 'permission:member.edit']);
         $routes->post('store-non-portal', '\\Clergy\\Controllers\\People::storeNonPortal', ['filter' => 'permission:member.create']);
@@ -71,12 +72,12 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->post('pledge/(:num)', '\\Clergy\\Controllers\\PeopleFinance::addPledge/$1', ['filter' => 'permission:annual_pledge.manage']);
         $routes->post('pledge/(:num)/update', '\\Clergy\\Controllers\\PeopleFinance::updatePledge/$1', ['filter' => 'permission:annual_pledge.manage']);
         $routes->post('pledge/(:num)/delete', '\\Clergy\\Controllers\\PeopleFinance::deletePledge/$1', ['filter' => 'permission:annual_pledge.manage']);
-        $routes->post('sacrament/(:num)', '\\Clergy\\Controllers\\PeopleSacraments::addSacrament/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('sacrament/(:num)/update', '\\Clergy\\Controllers\\PeopleSacraments::updateSacrament/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('sacrament/(:num)/delete', '\\Clergy\\Controllers\\PeopleSacraments::deleteSacrament/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('sacrament/(:num)/participant', '\\Clergy\\Controllers\\PeopleSacraments::addSacramentParticipant/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('sacrament/participant/(:num)/update', '\\Clergy\\Controllers\\PeopleSacraments::updateSacramentParticipant/$1', ['filter' => 'permission:member.edit']);
-        $routes->post('sacrament/participant/(:num)/delete', '\\Clergy\\Controllers\\PeopleSacraments::deleteSacramentParticipant/$1', ['filter' => 'permission:member.edit']);
+        $routes->post('sacrament/(:num)', '\\Clergy\\Controllers\\PeopleSacraments::addSacrament/$1', ['filter' => 'permission:parish.sacrament.edit']);
+        $routes->post('sacrament/(:num)/update', '\\Clergy\\Controllers\\PeopleSacraments::updateSacrament/$1', ['filter' => 'permission:parish.sacrament.edit']);
+        $routes->post('sacrament/(:num)/delete', '\\Clergy\\Controllers\\PeopleSacraments::deleteSacrament/$1', ['filter' => 'permission:parish.sacrament.edit']);
+        $routes->post('sacrament/(:num)/participant', '\\Clergy\\Controllers\\PeopleSacraments::addSacramentParticipant/$1', ['filter' => 'permission:parish.sacrament.edit']);
+        $routes->post('sacrament/participant/(:num)/update', '\\Clergy\\Controllers\\PeopleSacraments::updateSacramentParticipant/$1', ['filter' => 'permission:parish.sacrament.edit']);
+        $routes->post('sacrament/participant/(:num)/delete', '\\Clergy\\Controllers\\PeopleSacraments::deleteSacramentParticipant/$1', ['filter' => 'permission:parish.sacrament.edit']);
         $routes->post('family/(:num)/create', '\\Clergy\\Controllers\\PeopleFamilies::createFamilyForPerson/$1', ['filter' => 'permission:family.manage']);
         $routes->post('family/(:num)/join', '\\Clergy\\Controllers\\PeopleFamilies::addPersonToFamily/$1', ['filter' => 'permission:family.manage']);
         $routes->post('family/(:num)/leave', '\\Clergy\\Controllers\\PeopleFamilies::removePersonFromFamily/$1', ['filter' => 'permission:family.manage']);
@@ -129,8 +130,8 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('edit/(:num)', '\\Clergy\\Controllers\\Visitors::edit/$1', ['filter' => 'permission:visitor.edit']);
         $routes->post('update/(:num)', '\\Clergy\\Controllers\\Visitors::update/$1', ['filter' => 'permission:visitor.edit']);
         $routes->post('delete/(:num)', '\\Clergy\\Controllers\\Visitors::delete/$1', ['filter' => 'permission:visitor.delete']);
-        $routes->post('promote/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::promote/$1', ['filter' => 'permission:visitor.edit']);
-        $routes->post('revert-conversion/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::revertConversion/$1', ['filter' => 'permission:visitor.edit']);
+        $routes->post('promote/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::promote/$1', ['filter' => 'permission:parish.register.edit']);
+        $routes->post('revert-conversion/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::revertConversion/$1', ['filter' => 'permission:parish.register.edit']);
         $routes->post('promote-attender/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::promoteAttender/$1', ['filter' => 'permission:visitor.edit']);
         $routes->post('demote/(:num)', '\\Clergy\\Controllers\\VisitorLifecycle::demoteToVisitor/$1', ['filter' => 'permission:visitor.edit']);
         // AJAX endpoints

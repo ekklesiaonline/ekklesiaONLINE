@@ -27,11 +27,18 @@
                     $statusLabel = \App\Services\MembershipStatusService::label($statusValue);
                     $statusColor = \App\Services\MembershipStatusService::badgeColor($statusValue);
                     ?>
-                    <span class="badge bg-<?= esc($statusColor) ?> mb-2">
+                    <span class="badge border border-<?= esc($statusColor) ?> text-<?= esc($statusColor) ?> fw-normal mb-2">
                         <?= esc($statusLabel) ?>
                     </span>
                     <?php if ((int) ($person['is_member'] ?? 0) === 0): ?>
-                        <span class="badge bg-light text-dark border"><?= lang('People.notAMember') ?></span>
+                        <span class="badge border border-secondary text-secondary fw-normal"><?= lang('People.notAMember') ?></span>
+                    <?php endif; ?>
+                    <?php if (!empty($can_edit_register) && $profileId > 0): ?>
+                        <div class="mt-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#statusTransitionModal">
+                                <i class="bi bi-arrow-left-right" aria-hidden="true"></i> <?= lang('People.changeMembershipStatus') ?>
+                            </button>
+                        </div>
                     <?php endif; ?>
                 </div>
             </div>

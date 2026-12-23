@@ -758,4 +758,5 @@ return [
     'parishOutsideDiocese' => 'The selected parish is outside your diocese.',
 
     'parishSwitchedSuccess' => 'Parish switched successfully.',
+    'switchOperationalParish' => 'Switch working parish',
 ];

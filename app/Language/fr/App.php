@@ -747,4 +747,5 @@ return [
     'accessDenied' => 'Access denied.',
 
     'noResults' => 'No records found.',
+    'switchOperationalParish' => 'Changer de paroisse de travail',
 ];

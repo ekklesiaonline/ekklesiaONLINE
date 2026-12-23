@@ -59,12 +59,12 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
                 </button>
             </form>
         <?php endif; ?>
-        <?php if (! $visitorConverted && auth()->user()->can('visitor.edit')): ?>
+        <?php if (! $visitorConverted && ! empty($can_edit_register)): ?>
             <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#promoteMemberModal">
                 <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> <?= lang('Visitors.convertToMember') ?>
             </button>
         <?php endif; ?>
-        <?php if ($visitorConverted && auth()->user()->can('visitor.edit')): ?>
+        <?php if ($visitorConverted && ! empty($can_edit_register)): ?>
             <form method="post" action="<?= base_url('visitors/revert-conversion/' . $visitor['id']) ?>"
                 data-confirm="<?= esc(lang('Visitors.confirmRevertConversion'), 'attr') ?>" class="d-inline">
                 <?= csrf_field() ?>
@@ -339,7 +339,7 @@ $suggestAttender  = ! $visitorConverted && $visitorStatus === 'visitor' && $visi
     </div>
 </div>
 
-<?php if (! $visitorConverted && auth()->user()->can('visitor.edit')): ?>
+<?php if (! $visitorConverted && ! empty($can_edit_register)): ?>
 <!-- ── Promote to Member modal ─────────────────────────────────────────── -->
 <div class="modal fade" id="promoteMemberModal" tabindex="-1"
     aria-labelledby="promoteMemberModalLabel" aria-modal="true" role="dialog">

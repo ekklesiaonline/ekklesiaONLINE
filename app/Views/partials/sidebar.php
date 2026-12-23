@@ -455,22 +455,43 @@
                 </li>
             <?php endif; ?>
 
-            <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar && (auth()->user()->can('donation.view') || auth()->user()->can('expense.view') || auth()->user()->can('finance.view') || auth()->user()->can('finance.manage'))): ?>
+            <?php
+            $canDonationsSidebar = auth()->user()->can('donation.view');
+            $canExpensesSidebar = auth()->user()->can('expense.view');
+            $canBudgetsSidebar = auth()->user()->can('finance.view') || auth()->user()->can('budget.view');
+            $canBankingSidebar = auth()->user()->can('finance.view');
+            $canFundsSidebar = auth()->user()->can('finance.view') || auth()->user()->can('fund.view');
+            $canChartSidebar = auth()->user()->can('finance.view');
+            $canPledgesSidebar = auth()->user()->can('finance.manage');
+            $canFinanceMenuSidebar = $canDonationsSidebar || $canExpensesSidebar || $canBudgetsSidebar
+                || $canBankingSidebar || $canFundsSidebar || $canPledgesSidebar;
+            ?>
+            <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar && $canFinanceMenuSidebar): ?>
                 <?php $isFinanceSectionActive = (str_starts_with(uri_string(), 'donations') || str_starts_with(uri_string(), 'expenses') || str_starts_with(uri_string(), 'budgets') || str_starts_with(uri_string(), 'pledges') || str_starts_with(uri_string(), 'banking') || str_starts_with(uri_string(), 'funds') || str_starts_with(uri_string(), 'finance/chart-of-accounts')); ?>
                 <li class="nav-item">
                     <a class="nav-link <?= $isFinanceSectionActive ? 'active' : '' ?>" href="#" data-bs-toggle="collapse" data-bs-target="#financeMenu">
                         <i class="bi bi-cash-coin" aria-hidden="true"></i> <?= lang('App.navFinance') ?>
                     </a>
                     <ul class="collapse nav flex-column ms-3 <?= $isFinanceSectionActive ? 'show' : '' ?>" id="financeMenu">
-                        <li><a class="nav-link <?= str_starts_with(uri_string(), 'donations') ? 'active' : '' ?>" href="<?= base_url('donations') ?>"><?= lang('App.navDonations') ?></a></li>
-                        <li><a class="nav-link <?= str_starts_with(uri_string(), 'expenses') ? 'active' : '' ?>" href="<?= base_url('expenses') ?>"><?= lang('App.navExpenses') ?></a></li>
-                        <li><a class="nav-link <?= str_starts_with(uri_string(), 'budgets') ? 'active' : '' ?>" href="<?= base_url('budgets') ?>"><?= lang('App.navBudgets') ?></a></li>
-                        <li><a class="nav-link <?= str_starts_with(uri_string(), 'banking') ? 'active' : '' ?>" href="<?= base_url('banking') ?>"><?= lang('App.navBanking') ?></a></li>
-                        <?php if (auth()->user()->can('finance.view')): ?>
+                        <?php if ($canDonationsSidebar): ?>
+                            <li><a class="nav-link <?= str_starts_with(uri_string(), 'donations') ? 'active' : '' ?>" href="<?= base_url('donations') ?>"><?= lang('App.navDonations') ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($canExpensesSidebar): ?>
+                            <li><a class="nav-link <?= str_starts_with(uri_string(), 'expenses') ? 'active' : '' ?>" href="<?= base_url('expenses') ?>"><?= lang('App.navExpenses') ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($canBudgetsSidebar): ?>
+                            <li><a class="nav-link <?= str_starts_with(uri_string(), 'budgets') ? 'active' : '' ?>" href="<?= base_url('budgets') ?>"><?= lang('App.navBudgets') ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($canBankingSidebar): ?>
+                            <li><a class="nav-link <?= str_starts_with(uri_string(), 'banking') ? 'active' : '' ?>" href="<?= base_url('banking') ?>"><?= lang('App.navBanking') ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($canFundsSidebar): ?>
                             <li><a class="nav-link <?= str_starts_with(uri_string(), 'funds') ? 'active' : '' ?>" href="<?= base_url('funds') ?>"><?= lang('App.navFunds') ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($canChartSidebar): ?>
                             <li><a class="nav-link <?= str_starts_with(uri_string(), 'finance/chart-of-accounts') ? 'active' : '' ?>" href="<?= base_url('finance/chart-of-accounts') ?>"><?= lang('App.navChartOfAccounts') ?></a></li>
                         <?php endif; ?>
-                        <?php if (auth()->user()->can('finance.manage')): ?>
+                        <?php if ($canPledgesSidebar): ?>
                             <li><a class="nav-link <?= (str_starts_with(uri_string(), 'pledges')) ? 'active' : '' ?>" href="<?= base_url('pledges') ?>"><?= lang('App.navPledges') ?></a></li>
                         <?php endif; ?>
 
@@ -510,7 +531,7 @@
                 </li>
             <?php endif; ?>
 
-            <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar && auth()->user()->can('report.view')): ?>
+            <?php if (!$isSystemAdminSidebar && !$isProvinceAdminSidebar && !$isDioceseAdminSidebar && (auth()->user()->can('finance.report.view') || auth()->user()->can('finance.view'))): ?>
                 <li class="nav-item">
                     <a class="nav-link <?= (str_starts_with(uri_string(), 'reports')) ? 'active' : '' ?>" href="<?= base_url('reports') ?>">
                         <i class="bi bi-bar-chart" aria-hidden="true"></i> <?= lang('App.navReports') ?>

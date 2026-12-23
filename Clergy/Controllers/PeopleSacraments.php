@@ -2,20 +2,25 @@
 
 namespace Clergy\Controllers;
 
+use App\Controllers\AdminHierarchyGuard;
 use App\Controllers\BaseController;
 use App\Services\PeopleViewDataService;
 use App\Services\SacramentalRecordService;
 
 /**
  * Sacramental-record endpoints extracted from People (fat-controller split).
- * Route handlers under /people/sacrament* are repointed here; URLs and
- * permission filters are unchanged. sacramental_record stays the canonical
- * source of truth for baptism/confirmation — every mutation re-runs
+ * Route handlers under /people/sacrament* are repointed here; URLs are
+ * unchanged. Authorization is the parish.sacrament.edit dual path
+ * (parishadmin or four-axis-verified clergy-in-charge) — never bare
+ * member.edit. sacramental_record stays the canonical source of truth for
+ * baptism/confirmation — every mutation re-runs
  * SacramentalRecordService::syncFlags() to keep person_membership_details
  * flags and profile dates in sync.
  */
 class PeopleSacraments extends BaseController
 {
+    use AdminHierarchyGuard;
+
     private PeopleViewDataService $peopleViewDataService;
     private SacramentalRecordService $sacramentalRecordService;
 
@@ -26,25 +31,83 @@ class PeopleSacraments extends BaseController
     }
 
     /**
+     * Merge parish-context metadata with dual-path actor provenance so every
+     * sacramental-register audit row records whether the actor used the
+     * parishadmin path or a verified clergy office (and which office).
+     *
+     * @param array{path: string, source_position_id: int|null} $authority
+     * @return array<string, mixed>
+     */
+    private function buildSacramentAuditMeta(int $parishId, array $authority): array
+    {
+        return array_merge(
+            $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            [
+                'actor_path' => (string) $authority['path'],
+                'source_position_id' => $authority['source_position_id'],
+            ]
+        );
+    }
+
+    /**
+     * Apply AdminHierarchyGuard when the sacrament subject is linked to a
+     * portal user account. Returns a 403 response when the mutation must be
+     * blocked, null when it may proceed.
+     */
+    private function guardSacramentSubjectMutation(int $personId): ?\CodeIgniter\HTTP\ResponseInterface
+    {
+        $linkedUserId = $this->linkedUserIdForPerson($personId);
+        if ($linkedUserId > 0 && ($code = $this->guardTargetUserMutation($linkedUserId))) {
+            return $this->jsonResponse($this->apiErrorPayload($this->hierarchyGuardMessage($code), 403, 'TARGET_OUTRANKS_ACTOR'), 403);
+        }
+
+        return null;
+    }
+
+    private function linkedUserIdForPerson(int $personId): int
+    {
+        if ($personId <= 0) {
+            return 0;
+        }
+
+        try {
+            $row = db_connect()->table('user_person')
+                ->select('user_id')
+                ->where('person_id', $personId)
+                ->orderBy('is_primary', 'DESC')
+                ->orderBy('user_id', 'ASC')
+                ->get()
+                ->getRowArray();
+
+            return (int) ($row['user_id'] ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
      * Add a sacramental record for a person.
      */
     public function addSacrament(int $profileId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
+        }
+
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
         }
 
         $profile = $this->peopleViewDataService->profileForPersonManagement($profileId, $parishId);
@@ -55,6 +118,10 @@ class PeopleSacraments extends BaseController
         $personId = (int) ($profile['person_id'] ?? 0);
         if ($personId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PERSON_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation($personId)) {
+            return $guardResponse;
         }
 
         if (!$this->validate($this->sacramentalRecordService->recordValidationRules())) {
@@ -104,7 +171,7 @@ class PeopleSacraments extends BaseController
             'entity_type' => 'sacramental_record',
             'entity_id' => $recordId,
             'new_values' => $payload,
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([
@@ -119,26 +186,33 @@ class PeopleSacraments extends BaseController
      */
     public function updateSacrament(int $recordId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
         }
 
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
         $record = $this->sacramentalRecordService->findRecordInParish($recordId, $parishId);
         if ($record === null) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'SACRAMENT_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($record['person_id'] ?? 0))) {
+            return $guardResponse;
         }
 
         if (!$this->validate($this->sacramentalRecordService->recordValidationRules())) {
@@ -185,7 +259,7 @@ class PeopleSacraments extends BaseController
             'entity_id' => $recordId,
             'old_values' => $record,
             'new_values' => $payload,
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([
@@ -199,26 +273,33 @@ class PeopleSacraments extends BaseController
      */
     public function deleteSacrament(int $recordId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
         }
 
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
         $record = $this->sacramentalRecordService->findRecordInParish($recordId, $parishId);
         if ($record === null) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'SACRAMENT_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($record['person_id'] ?? 0))) {
+            return $guardResponse;
         }
 
         if (!$this->sacramentalRecordService->deleteRecord($recordId)) {
@@ -242,7 +323,7 @@ class PeopleSacraments extends BaseController
             'entity_type' => 'sacramental_record',
             'entity_id' => $recordId,
             'old_values' => $record,
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([
@@ -256,26 +337,33 @@ class PeopleSacraments extends BaseController
      */
     public function addSacramentParticipant(int $recordId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
         }
 
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
         $record = $this->sacramentalRecordService->findRecordInParish($recordId, $parishId);
         if ($record === null) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'SACRAMENT_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($record['person_id'] ?? 0))) {
+            return $guardResponse;
         }
 
         if (!$this->validate($this->sacramentalRecordService->participantCreateRules())) {
@@ -316,7 +404,7 @@ class PeopleSacraments extends BaseController
             'entity_type' => 'sacramental_participant',
             'entity_id' => $participantId,
             'new_values' => $payload,
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([
@@ -331,26 +419,33 @@ class PeopleSacraments extends BaseController
      */
     public function updateSacramentParticipant(int $participantId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
         }
 
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
         $participant = $this->sacramentalRecordService->findParticipantInParish($participantId, $parishId);
         if ($participant === null) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PARTICIPANT_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($participant['person_id'] ?? 0))) {
+            return $guardResponse;
         }
 
         if (!$this->validate($this->sacramentalRecordService->participantUpdateRules())) {
@@ -386,7 +481,7 @@ class PeopleSacraments extends BaseController
             'entity_id' => $participantId,
             'old_values' => $participant,
             'new_values' => ['participant_role' => $role],
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([
@@ -400,26 +495,33 @@ class PeopleSacraments extends BaseController
      */
     public function deleteSacramentParticipant(int $participantId): \CodeIgniter\HTTP\ResponseInterface
     {
-        if ($redirect = $this->requirePermission('member.edit')) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
-        }
-
-        if ($redirect = $this->requireParish()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
-        }
-
-        if ($this->isProvinceAdmin()) {
-            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'PROVINCE_WRITE_DISABLED'), 403);
-        }
-
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
         if ($parishId <= 0) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
         }
 
+        // Sacramental register mutations require the exact dual path:
+        // parishadmin with parish.sacrament.edit in their operational parish,
+        // or a four-axis-verified clergy-in-charge with a live scoped office
+        // grant. Province admins are hard-blocked inside the resolver, and
+        // bare member.edit never unlocks sacramental register writes.
+        $authority = $this->resolveParishSacramentEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.sacrament.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
         $participant = $this->sacramentalRecordService->findParticipantInParish($participantId, $parishId);
         if ($participant === null) {
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PARTICIPANT_NOT_FOUND'), 404);
+        }
+
+        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($participant['person_id'] ?? 0))) {
+            return $guardResponse;
         }
 
         if (!$this->sacramentalRecordService->deleteParticipant($participantId)) {
@@ -434,7 +536,7 @@ class PeopleSacraments extends BaseController
             'entity_type' => 'sacramental_participant',
             'entity_id' => $participantId,
             'old_values' => $participant,
-            'meta' => $this->buildParishContextMeta($parishId, self::ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT),
+            'meta' => $this->buildSacramentAuditMeta($parishId, $authority),
         ]);
 
         return $this->jsonResponse([

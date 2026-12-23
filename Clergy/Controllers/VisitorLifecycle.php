@@ -35,15 +35,26 @@ class VisitorLifecycle extends BaseController
      */
     public function promote($id)
     {
-        if ($redirect = $this->requirePermission('visitor.edit')) {
-            return $redirect;
-        }
-
         if ($redirect = $this->requireParish()) {
             return $redirect;
         }
 
+        // Register admission is a canonical parish-register act: it requires
+        // the parish.register.edit dual path (parishadmin or verified
+        // clergy-in-charge), never generic visitor.edit — curates, deacons,
+        // and non-incumbent clergy keep pastoral visitor care but cannot
+        // place a person on the parish register.
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $authority = $this->resolveParishRegisterEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.register.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return redirect()->to('/visitors')->with('error', lang('App.errorForbidden'));
+        }
+
         $visitor  = $this->visitorDirectory->findByPerson((int) $id, $parishId);
 
         if (!$visitor) {
@@ -119,7 +130,11 @@ class VisitorLifecycle extends BaseController
             'entity_type' => 'visitor',
             'entity_id'   => $personId,
             'new_values'  => ['membership_status' => 'member'],
-            'meta'        => ['mode' => $mode],
+            'meta'        => [
+                'mode' => $mode,
+                'actor_path' => (string) $authority['path'],
+                'source_position_id' => $authority['source_position_id'],
+            ],
         ]);
 
         // People::view() keys on profile.id, not person.id — resolve the
@@ -146,15 +161,23 @@ class VisitorLifecycle extends BaseController
      */
     public function revertConversion($id)
     {
-        if ($redirect = $this->requirePermission('visitor.edit')) {
-            return $redirect;
-        }
-
         if ($redirect = $this->requireParish()) {
             return $redirect;
         }
 
+        // Reverting a conversion removes a person from the parish register —
+        // the same canonical register authority as promotion is required.
         $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        $authority = $this->resolveParishRegisterEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.register.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return redirect()->to('/visitors')->with('error', lang('App.errorForbidden'));
+        }
+
         $visitor  = $this->visitorDirectory->findByPerson((int) $id, $parishId);
 
         if (!$visitor) {
@@ -176,6 +199,10 @@ class VisitorLifecycle extends BaseController
             'entity_id'   => $personId,
             'old_values'  => ['membership_status' => 'member'],
             'new_values'  => ['membership_status' => 'visitor'],
+            'meta'        => [
+                'actor_path' => (string) $authority['path'],
+                'source_position_id' => $authority['source_position_id'],
+            ],
         ]);
 
         return redirect()->to('/visitors/view/' . $personId)

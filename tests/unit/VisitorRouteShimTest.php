@@ -40,8 +40,19 @@ final class VisitorRouteShimTest extends CIUnitTestCase
 
     public function testVisitorRoutesArePermissionFiltered(): void
     {
+        // Canonical register admission (visitor -> member) is register
+        // authority, not pastoral visitor care: gated on parish.register.edit.
         $this->assertMatchesRegularExpression(
-            "/post\('promote\/\(:num\)'[^;]*visitor\.edit/",
+            "/post\('promote\/\(:num\)'[^;]*parish\.register\.edit/",
+            $this->clergyRoutes
+        );
+        $this->assertMatchesRegularExpression(
+            "/post\('revert-conversion\/\(:num\)'[^;]*parish\.register\.edit/",
+            $this->clergyRoutes
+        );
+        // Pastoral care transitions (no canonical register effect) stay on visitor.edit.
+        $this->assertMatchesRegularExpression(
+            "/post\('promote-attender\/\(:num\)'[^;]*visitor\.edit/",
             $this->clergyRoutes
         );
         $this->assertMatchesRegularExpression(

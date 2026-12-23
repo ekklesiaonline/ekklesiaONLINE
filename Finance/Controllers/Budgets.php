@@ -15,7 +15,7 @@ class Budgets extends BaseController
 
     public function index()
     {
-        if ($redirect = $this->requirePermission('finance.view')) {
+        if ($redirect = $this->requireFinanceOversight('budget.view')) {
             return $redirect;
         }
 
@@ -82,7 +82,7 @@ class Budgets extends BaseController
      */
     public function exportCsv()
     {
-        if ($redirect = $this->requirePermission('finance.view')) {
+        if ($redirect = $this->requireFinanceOversight('budget.view')) {
             return $redirect;
         }
 
@@ -153,7 +153,7 @@ class Budgets extends BaseController
      */
     public function exportPdf()
     {
-        if ($redirect = $this->requirePermission('finance.view')) {
+        if ($redirect = $this->requireFinanceOversight('budget.view')) {
             return $redirect;
         }
 

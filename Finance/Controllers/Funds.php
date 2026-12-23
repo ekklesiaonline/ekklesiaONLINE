@@ -27,7 +27,7 @@ class Funds extends BaseController
      */
     public function index()
     {
-        if ($redirect = $this->requirePermission('finance.view')) {
+        if ($redirect = $this->requireFinanceOversight('fund.view')) {
             return $redirect;
         }
 

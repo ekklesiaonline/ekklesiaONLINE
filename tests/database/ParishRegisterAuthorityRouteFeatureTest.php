@@ -1,0 +1,811 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Database;
+
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Authentication\AuthenticatorInterface;
+use CodeIgniter\Shield\Entities\User;
+use CodeIgniter\Shield\Result;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\FeatureTestTrait;
+use CodeIgniter\Test\Mock\MockCache;
+use Config\Services;
+
+/**
+ * HTTP-layer regression tests for the parish-register authority boundary:
+ *
+ *   POST /people/transition-status/{profileId}
+ *   POST /people/sacrament/{profileId}
+ *   POST /visitors/promote/{personId}
+ *   GET  /reports, GET /funds, GET /funds/{id}  (finance oversight)
+ *
+ * Pins in particular:
+ *  - a verified clergy-in-charge with a live office grant reaches the
+ *    canonical transition endpoint and the audit row records
+ *    actor_path=office plus the backing source_position_id;
+ *  - a parishadmin reaches the same endpoint through the admin path;
+ *  - a curate/deacon (clergy group, no in-charge office) is rejected at the
+ *    route filter — the generic clergy group never carries these grants;
+ *  - a diocesan admin holding bare member.edit is rejected — there is no
+ *    member.edit fallback into register authority;
+ *  - a non-in-charge cathedral dean is denied even if stray grant/permission
+ *    rows exist (charge-only exclusion at authorization time);
+ *  - terminal transitions without a recorded reason fail validation;
+ *  - non-incumbent clergy are rejected from finance /reports even though the
+ *    clergy matrix still carries legacy report.view;
+ *  - /funds/{id} donor drilldown stays closed to fund.view-only holders.
+ *
+ * @internal
+ */
+final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+    use FeatureTestTrait;
+
+    protected $migrate = true;
+    protected $refresh = true;
+    private string $previousDefaultGroup = 'default';
+
+    /** @var array<string, list<int>> */
+    private array $created = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $databaseConfig = config('Database');
+        $this->previousDefaultGroup = (string) ($databaseConfig->defaultGroup ?? 'default');
+        $databaseConfig->defaultGroup = 'tests';
+        helper(['auth', 'form', 'security']);
+        Services::reset(true);
+        Services::injectMock('cache', new MockCache());
+    }
+
+    protected function tearDown(): void
+    {
+        $databaseConfig = config('Database');
+        $databaseConfig->defaultGroup = $this->previousDefaultGroup;
+
+        if (! empty($this->created['users'])) {
+            $this->db->table('parish_affiliation')->whereIn('linked_user_id', $this->created['users'])->delete();
+            $this->db->table('auth_permissions_users')->whereIn('user_id', $this->created['users'])->delete();
+            $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
+        }
+        if (! empty($this->created['person'])) {
+            foreach (['sacramental_record', 'person_status_history', 'parish_affiliation'] as $table) {
+                if ($this->db->tableExists($table)) {
+                    $this->db->table($table)->whereIn('person_id', $this->created['person'])->delete();
+                }
+            }
+        }
+        foreach ([
+            'clergy_access_grant',
+            'clergy_ordination',
+            'clergy_canonical_status',
+            'leadership_position',
+            'user_person',
+            'profile',
+            'auth_identities',
+            'users',
+            'person',
+            'parish',
+            'diocese',
+            'province',
+        ] as $table) {
+            if (! empty($this->created[$table])) {
+                $this->db->table($table)->whereIn('id', $this->created[$table])->delete();
+            }
+        }
+        if ($this->db->tableExists('audit_log')) {
+            $this->db->table('audit_log')->truncate();
+        }
+        $this->created = [];
+
+        \CodeIgniter\Config\Factories::reset('models');
+        Services::reset(true);
+        parent::tearDown();
+    }
+
+    // ------------------------------------------------------------------
+    // Canonical register transition endpoint
+    // ------------------------------------------------------------------
+
+    public function testOfficePathTransitionStatusSucceedsAndAuditsProvenance(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId, $positionId] = $this->createOfficeCleric($dioceseId, $parishId, [
+            'parish.register.edit',
+            'parish.sacrament.edit',
+        ]);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($clericId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+                'status_reason' => 'Baptized adult received into membership',
+            ]);
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Office-path transition must succeed: ' . $response->response()->getBody());
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('member', (string) ($affiliation['membership_status'] ?? ''));
+
+        $audit = $this->db->table('audit_log')
+            ->where('action', 'people.membership_status.transition')
+            ->where('entity_id', $target['personId'])
+            ->get()->getRowArray();
+        self::assertNotNull($audit, 'Transition must write an audit_log row.');
+        $newValues = (string) ($audit['new_values'] ?? '');
+        self::assertStringContainsString('office', $newValues);
+        self::assertStringContainsString((string) $positionId, $newValues);
+        self::assertStringNotContainsString('Baptized adult received', $newValues, 'Freeform reason must never enter the audit payload.');
+    }
+
+    public function testAdminPathTransitionStatusSucceeds(): void
+    {
+        [, $parishId] = $this->seedHierarchy();
+        $adminId = $this->createParishAdmin($parishId);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($adminId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+            ]);
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Admin-path transition must succeed: ' . $response->response()->getBody());
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('member', (string) ($affiliation['membership_status'] ?? ''));
+
+        $audit = $this->db->table('audit_log')
+            ->where('action', 'people.membership_status.transition')
+            ->get()->getRowArray();
+        self::assertNotNull($audit);
+        self::assertStringContainsString('admin', (string) ($audit['new_values'] ?? ''));
+    }
+
+    public function testCurateRejectedAtRouteFilterOnTransitionStatus(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($curateId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+            ]);
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($affiliation['membership_status'] ?? ''), 'A curate must never cross the canonical register boundary.');
+        self::assertTrue($response->isRedirect() || $response->response()->getStatusCode() >= 400);
+    }
+
+    public function testDioceseAdminWithMemberEditRejectedOnTransitionStatus(): void
+    {
+        [, $parishId] = $this->seedHierarchy();
+        $dioceseAdminId = $this->createDioceseAdmin();
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($dioceseAdminId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+            ]);
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($affiliation['membership_status'] ?? ''), 'Bare member.edit must never unlock the canonical register endpoint.');
+        self::assertTrue($response->isRedirect() || $response->response()->getStatusCode() >= 400);
+    }
+
+    public function testTerminalTransitionWithoutReasonReturns422(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.register.edit']);
+        $target = $this->createTargetPerson($parishId, 'member');
+        $this->injectRealAuth($clericId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'deceased',
+                'status_reason' => '',
+            ]);
+
+        self::assertSame(422, $response->response()->getStatusCode(), 'Terminal transitions require a recorded reason.');
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('member', (string) ($affiliation['membership_status'] ?? ''));
+    }
+
+    // ------------------------------------------------------------------
+    // Sacramental register
+    // ------------------------------------------------------------------
+
+    public function testOfficePathSacramentCreateSucceeds(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, [
+            'parish.register.edit',
+            'parish.sacrament.edit',
+        ]);
+        $target = $this->createTargetPerson($parishId, 'member');
+        $this->injectRealAuth($clericId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $target['profileId'], [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+                'notes' => 'Private pastoral note that must be redacted',
+            ]);
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Office-path sacrament create must succeed: ' . $response->response()->getBody());
+
+        $record = $this->db->table('sacramental_record')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertNotNull($record, 'Sacramental record must be created.');
+
+        $audit = $this->db->table('audit_log')
+            ->where('action', 'sacramental_record.create')
+            ->get()->getRowArray();
+        self::assertNotNull($audit);
+        self::assertStringNotContainsString(
+            'Private pastoral note',
+            (string) ($audit['new_values'] ?? ''),
+            'Sacrament notes must be redacted from the audit payload.'
+        );
+    }
+
+    public function testCurateRejectedOnSacramentCreate(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $target = $this->createTargetPerson($parishId, 'member');
+        $this->injectRealAuth($curateId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/' . $target['profileId'], [
+                'sacrament_type' => 'baptism',
+                'sacrament_date' => '2026-01-11',
+            ]);
+
+        $count = $this->db->table('sacramental_record')
+            ->where('person_id', $target['personId'])
+            ->countAllResults();
+        self::assertSame(0, $count, 'A curate must never write the sacramental register.');
+        self::assertTrue($response->isRedirect() || $response->response()->getStatusCode() >= 400);
+    }
+
+    public function testCathedralDeanNotInChargeDeniedEvenWithStrayGrantRows(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        // A cathedral dean WITHOUT pastoral_in_charge must be excluded at
+        // authorization time even if stray grant + Shield rows exist (the
+        // charge-only invariant is defense in depth against provisioning bugs).
+        [$deanId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.register.edit'], [
+            'role_code' => 'cathedral_dean',
+            'pastoral_in_charge' => 0,
+        ]);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($deanId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+            ]);
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($affiliation['membership_status'] ?? ''), 'A non-in-charge cathedral dean must never exercise parish-charge authority.');
+    }
+
+    // ------------------------------------------------------------------
+    // Visitor conversion boundary
+    // ------------------------------------------------------------------
+
+    public function testCurateRejectedOnVisitorPromote(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($curateId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote/' . $target['personId'], [
+                'mode' => 'existing',
+            ]);
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('visitor', (string) ($affiliation['membership_status'] ?? ''), 'Visitor promotion is a canonical register act — curates must be rejected.');
+        self::assertTrue($response->isRedirect() || $response->response()->getStatusCode() >= 400);
+    }
+
+    public function testCurateRetainsPastoralVisitorCareRoutes(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $this->injectRealAuth($curateId);
+
+        // promote-attender is pastoral visitor care (visitor ⇄ attender),
+        // NOT a canonical register transition — it stays under visitor.edit,
+        // which the clergy matrix legitimately carries.
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote-attender/' . $target['personId']);
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()->getRowArray();
+        self::assertSame('regular_attender', (string) ($affiliation['membership_status'] ?? ''), 'Pastoral visitor care must remain available to clergy: ' . $response->response()->getStatusCode());
+    }
+
+    // ------------------------------------------------------------------
+    // Finance oversight boundary
+    // ------------------------------------------------------------------
+
+    public function testCurateRejectedFromFinanceReportsDespiteLegacyReportView(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $this->injectRealAuth($curateId);
+
+        $response = $this->get('reports');
+
+        self::assertTrue(
+            $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+            'Non-incumbent clergy must be rejected from finance /reports even though the clergy matrix carries legacy report.view.'
+        );
+    }
+
+    public function testOfficeClericReachesFundsIndexThroughOversightGrant(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['fund.view']);
+        $this->ensureFinanceTables();
+        $this->insertRow('fund', [
+            'parish_id' => $parishId,
+            'name' => 'Operating Fund',
+            'fund_type' => 'operating',
+            'is_active' => 1,
+            'is_locked' => 0,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->injectRealAuth($clericId);
+
+        $response = $this->get('funds');
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Clergy-in-charge must reach the aggregate fund index through the oversight grant: ' . $response->response()->getStatusCode());
+    }
+
+    public function testFundDrilldownStaysClosedToFundViewOnlyHolders(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['fund.view']);
+        $this->ensureFinanceTables();
+        $fundId = $this->insertRow('fund', [
+            'parish_id' => $parishId,
+            'name' => 'Operating Fund',
+            'fund_type' => 'operating',
+            'is_active' => 1,
+            'is_locked' => 0,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->injectRealAuth($clericId);
+
+        $response = $this->get('funds/' . $fundId);
+
+        self::assertTrue(
+            $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+            'The donor-level drilldown exposes individual donor names and decrypted amounts — it must stay strictly finance.view.'
+        );
+    }
+
+    public function testOfficeClericWithoutFundGrantRejectedFromFundsIndex(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        // Register/sacrament-only incumbent: no finance oversight grants.
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.register.edit']);
+        $this->injectRealAuth($clericId);
+
+        $response = $this->get('funds');
+
+        self::assertTrue(
+            $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+            'Fund oversight requires its own grant — register authority alone must not open finance surfaces.'
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Seeding helpers
+    // ------------------------------------------------------------------
+
+    /**
+     * @return array{0:int,1:int} [dioceseId, parishId]
+     */
+    private function seedHierarchy(): array
+    {
+        $provinceId = $this->insertRow('province', ['name' => 'Prov Reg', 'province_number' => 'PG']);
+        $dioceseId  = $this->insertRow('diocese', ['province_id' => $provinceId, 'name' => 'Diocese Reg']);
+        $parishId   = $this->insertRow('parish', ['diocese_id' => $dioceseId, 'name' => 'Parish Reg', 'congregation_type' => 'parish']);
+
+        return [$dioceseId, $parishId];
+    }
+
+    private function createParishAdmin(int $parishId): int
+    {
+        $userId = $this->insertRow('users', ['username' => 'padm.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'padm.' . uniqid() . '@example.org']);
+        $this->insertRow('profile', ['user_id' => $userId, 'parish_id' => $parishId, 'first_name' => 'Parish', 'last_name' => 'Admin']);
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'parishadmin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        return $userId;
+    }
+
+    private function createDioceseAdmin(): int
+    {
+        $userId = $this->insertRow('users', ['username' => 'dadm.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'dadm.' . uniqid() . '@example.org']);
+        $this->insertRow('profile', ['user_id' => $userId, 'first_name' => 'Diocese', 'last_name' => 'Admin']);
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'dioceseadmin', 'created_at' => date('Y-m-d H:i:s')]);
+
+        return $userId;
+    }
+
+    /**
+     * A clergy-group member with no parish-charge office: the curate/deacon
+     * case. They hold whatever the clergy matrix grants (visitor.edit,
+     * report.view, ...) but never any charge-only capability.
+     */
+    private function createPlainCleric(int $dioceseId, int $parishId): int
+    {
+        $personId = $this->insertRow('person', ['first_name' => 'Curate', 'last_name' => 'Plain']);
+        $userId   = $this->insertRow('users', ['username' => 'curate.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'curate.' . uniqid() . '@example.org']);
+        $this->insertRow('user_person', ['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
+        $this->insertRow('profile', ['user_id' => $userId, 'person_id' => $personId, 'parish_id' => $parishId, 'diocese_id' => $dioceseId, 'portal_access' => 'enabled']);
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'clergy', 'created_at' => date('Y-m-d H:i:s')]);
+
+        return $userId;
+    }
+
+    /**
+     * Verified clergy-in-charge with an approved office, live office grants
+     * for the given permissions, and the synced Shield permission rows — the
+     * state the provisioning pipeline produces.
+     *
+     * @param list<string> $permissions
+     * @param array<string, mixed> $positionOverrides
+     * @return array{0:int,1:int} [userId, positionId]
+     */
+    private function createOfficeCleric(int $dioceseId, int $parishId, array $permissions, array $positionOverrides = []): array
+    {
+        $personId = $this->insertRow('person', ['first_name' => 'Cleric', 'last_name' => 'Reg']);
+        $userId   = $this->insertRow('users', ['username' => 'cleric.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'cleric.' . uniqid() . '@example.org']);
+        $this->insertRow('user_person', ['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
+        $this->insertRow('profile', ['user_id' => $userId, 'person_id' => $personId, 'diocese_id' => $dioceseId, 'portal_access' => 'enabled']);
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'clergy', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->insertRow('clergy_ordination', [
+            'person_id'           => $personId,
+            'order_code'          => 'priest',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at'         => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('clergy_canonical_status', [
+            'person_id'      => $personId,
+            'diocese_id'     => $dioceseId,
+            'status_code'    => 'resident',
+            'effective_from' => date('Y-m-d', strtotime('-1 month')),
+        ]);
+        $positionId = $this->insertRow('leadership_position', array_merge([
+            'user_id'                     => $userId,
+            'person_id'                   => $personId,
+            'scope_type'                  => 'parish',
+            'parish_id'                   => $parishId,
+            'role_code'                   => 'rector',
+            'title'                       => 'Rector',
+            'role_category'               => 'clergy',
+            'pastoral_in_charge'          => 1,
+            'active'                      => 1,
+            'started_at'                  => date('Y-m-d', strtotime('-2 months')),
+            'ended_at'                    => null,
+            'approved_by_user_id'         => 999,
+            'approved_at'                 => date('Y-m-d H:i:s'),
+            'approval_evidence_reference' => 'ev-' . uniqid(),
+        ], $positionOverrides));
+
+        // pastoral.parish.view backs operational-parish resolution for clergy
+        // without a home parish affiliation.
+        $this->insertRow('clergy_access_grant', [
+            'user_id'            => $userId,
+            'permission'         => 'pastoral.parish.view',
+            'grant_type'         => 'office',
+            'scope_type'         => 'parish',
+            'scope_id'           => $parishId,
+            'source_position_id' => $positionId,
+            'granted_by_user_id' => 999,
+            'starts_at'          => date('Y-m-d H:i:s', strtotime('-2 months')),
+            'ends_at'            => null,
+            'revoked_at'         => null,
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('auth_permissions_users', [
+            'user_id'    => $userId,
+            'permission' => 'pastoral.parish.view',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        foreach ($permissions as $permission) {
+            $this->insertRow('clergy_access_grant', [
+                'user_id'            => $userId,
+                'permission'         => $permission,
+                'grant_type'         => 'office',
+                'scope_type'         => 'parish',
+                'scope_id'           => $parishId,
+                'source_position_id' => $positionId,
+                'granted_by_user_id' => 999,
+                'starts_at'          => date('Y-m-d H:i:s', strtotime('-1 month')),
+                'ends_at'            => null,
+                'revoked_at'         => null,
+                'created_at'         => date('Y-m-d H:i:s'),
+            ]);
+            $this->insertRow('auth_permissions_users', [
+                'user_id'    => $userId,
+                'permission' => $permission,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        return [$userId, $positionId];
+    }
+
+    /**
+     * Target person with a profile and a parish affiliation in the given
+     * canonical status — the subject of register transitions.
+     *
+     * @return array{personId:int, profileId:int, userId:int}
+     */
+    private function createTargetPerson(int $parishId, string $membershipStatus): array
+    {
+        $personId = $this->insertRow('person', ['first_name' => 'Target', 'last_name' => 'Person']);
+        $userId   = $this->insertRow('users', ['username' => 'target.' . uniqid(), 'active' => 0]);
+        $this->insertRow('user_person', ['user_id' => $userId, 'person_id' => $personId, 'is_primary' => 1]);
+        $profileId = $this->insertRow('profile', [
+            'user_id'    => $userId,
+            'person_id'  => $personId,
+            'parish_id'  => $parishId,
+            'first_name' => 'Target',
+            'last_name'  => 'Person',
+        ]);
+        $this->insertRow('parish_affiliation', [
+            'person_id'         => $personId,
+            'parish_id'         => $parishId,
+            'linked_user_id'    => $userId,
+            'membership_status' => $membershipStatus,
+            'start_date'        => date('Y-m-d', strtotime('-6 months')),
+            'created_at'        => date('Y-m-d H:i:s'),
+            'updated_at'        => date('Y-m-d H:i:s'),
+        ]);
+
+        return ['personId' => $personId, 'profileId' => $profileId, 'userId' => $userId];
+    }
+
+    /**
+     * Inject mock auth around the REAL Shield user entity so that can() and
+     * inGroup() reflect actual auth_groups_users / auth_permissions_users
+     * rows and the AuthGroups matrix — the same inputs the production
+     * permission filter evaluates.
+     */
+    private function injectRealAuth(int $userId): void
+    {
+        $realUser = auth()->getProvider()->findById($userId);
+        self::assertNotNull($realUser, 'Seeded user must load through the Shield provider.');
+
+        $auth = new class(config('Auth'), $realUser, $userId) extends Auth {
+            public function __construct($config, private User $realUser, private int $uid)
+            {
+                parent::__construct($config);
+            }
+
+            public function getAuthenticator(): AuthenticatorInterface
+            {
+                return new class($this->realUser) implements AuthenticatorInterface {
+                    public function __construct(private User $realUser) {}
+
+                    public function attempt(array $credentials): Result
+                    {
+                        return new Result(['success' => false, 'reason' => 'not-used-in-test']);
+                    }
+
+                    public function check(array $credentials): Result
+                    {
+                        return new Result(['success' => false, 'reason' => 'not-used-in-test']);
+                    }
+
+                    public function loggedIn(): bool
+                    {
+                        return true;
+                    }
+
+                    public function login(User $user): void {}
+
+                    public function loginById($userId): void {}
+
+                    public function logout(): void {}
+
+                    public function getUser(): ?User
+                    {
+                        return $this->realUser;
+                    }
+
+                    public function recordActiveDate(): void {}
+
+                    public function isPending(): bool
+                    {
+                        return false;
+                    }
+
+                    public function getPendingMessage(): string
+                    {
+                        return '';
+                    }
+
+                    public function startUpAction(string $type, User $user): bool
+                    {
+                        return false;
+                    }
+                };
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): ?int
+            {
+                return $this->uid;
+            }
+
+            public function user(): ?User
+            {
+                return $this->realUser;
+            }
+        };
+
+        Services::injectMock('auth', $auth);
+    }
+
+    /**
+     * The fund/donation/expense/chart_of_accounts tables predate the
+     * migration stream (same fixture pattern as DonationCreationParishAdminTest).
+     */
+    private function ensureFinanceTables(): void
+    {
+        $forge = \Config\Database::forge();
+
+        if (! $this->db->tableExists('chart_of_accounts')) {
+            $forge->addField([
+                'id' => ['type' => 'INTEGER', 'auto_increment' => true],
+                'code' => ['type' => 'VARCHAR', 'constraint' => 20],
+                'name' => ['type' => 'VARCHAR', 'constraint' => 255],
+                'account_type' => ['type' => 'VARCHAR', 'constraint' => 20],
+                'category' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                'description' => ['type' => 'TEXT', 'null' => true],
+                'allow_budget' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 1],
+                'is_active' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 1],
+                'sort_order' => ['type' => 'INTEGER', 'null' => false, 'default' => 0],
+                'created_at' => ['type' => 'DATETIME', 'null' => true],
+                'updated_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addKey('id', true);
+            $forge->createTable('chart_of_accounts', true);
+        }
+
+        if (! $this->db->tableExists('fund')) {
+            $forge->addField([
+                'id' => ['type' => 'INTEGER', 'auto_increment' => true],
+                'parish_id' => ['type' => 'INTEGER', 'null' => false],
+                'name' => ['type' => 'VARCHAR', 'constraint' => 255],
+                'description' => ['type' => 'TEXT', 'null' => true],
+                'fund_type' => ['type' => 'VARCHAR', 'constraint' => 20],
+                'restriction_purpose' => ['type' => 'TEXT', 'null' => true],
+                'chart_account_id' => ['type' => 'INTEGER', 'null' => true],
+                'is_active' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 1],
+                'is_locked' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 0],
+                'created_by' => ['type' => 'INTEGER', 'null' => true],
+                'created_at' => ['type' => 'DATETIME', 'null' => true],
+                'updated_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addKey('id', true);
+            $forge->createTable('fund', true);
+        }
+
+        if (! $this->db->tableExists('donation')) {
+            $forge->addField([
+                'id' => ['type' => 'INTEGER', 'auto_increment' => true],
+                'parish_id' => ['type' => 'INTEGER', 'null' => false],
+                'fund_id' => ['type' => 'INTEGER', 'null' => false],
+                'user_id' => ['type' => 'INTEGER', 'null' => true],
+                'amount' => ['type' => 'TEXT', 'null' => false],
+                'date' => ['type' => 'DATE'],
+                'category' => ['type' => 'VARCHAR', 'constraint' => 100, 'default' => 'offering'],
+                'chart_account_id' => ['type' => 'INTEGER', 'null' => true],
+                'payment_method' => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                'notes' => ['type' => 'TEXT', 'null' => true],
+                'created_at' => ['type' => 'DATETIME', 'null' => true],
+                'updated_at' => ['type' => 'DATETIME', 'null' => true],
+                'deleted_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addKey('id', true);
+            $forge->createTable('donation', true);
+        }
+
+        if (! $this->db->tableExists('expense')) {
+            $forge->addField([
+                'id' => ['type' => 'INTEGER', 'auto_increment' => true],
+                'parish_id' => ['type' => 'INTEGER', 'null' => false],
+                'fund_id' => ['type' => 'INTEGER', 'null' => true],
+                'amount' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                'date' => ['type' => 'DATE', 'null' => true],
+                'created_at' => ['type' => 'DATETIME', 'null' => true],
+                'updated_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addKey('id', true);
+            $forge->createTable('expense', true);
+        }
+    }
+
+    private function insertRow(string $table, array $data): int
+    {
+        $this->db->table($table)->insert($data);
+        $id = (int) $this->db->insertID();
+        $this->created[$table][] = $id;
+
+        return $id;
+    }
+}

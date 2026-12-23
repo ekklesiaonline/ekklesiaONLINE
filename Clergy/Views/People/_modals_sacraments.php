@@ -1,5 +1,5 @@
 <?php /* Partial: sacrament + sacrament-participant modals. Required: $profileId, $personId, $parish_affiliated_people */ ?>
-<?php if (auth()->user()->can('member.edit') && $profileId > 0 && $personId > 0): ?>
+<?php if (!empty($can_edit_sacraments) && $profileId > 0 && $personId > 0): ?>
 <div class="modal fade" id="sacramentModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -74,7 +74,7 @@
 </div>
 <?php endif; ?>
 
-<?php if (auth()->user()->can('member.edit') && $profileId > 0 && $personId > 0): ?>
+<?php if (!empty($can_edit_sacraments) && $profileId > 0 && $personId > 0): ?>
 <div class="modal fade" id="sacramentParticipantModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">

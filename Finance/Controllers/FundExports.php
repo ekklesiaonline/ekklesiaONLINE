@@ -16,7 +16,7 @@ class FundExports extends Funds
      */
     public function export()
     {
-        if ($redirect = $this->requirePermission('finance.view')) {
+        if ($redirect = $this->requireFinanceOversight('fund.view')) {
             return $redirect;
         }
 

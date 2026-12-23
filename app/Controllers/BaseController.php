@@ -670,6 +670,224 @@ abstract class BaseController extends Controller
     }
 
     /**
+     * Resolve how the current user is authorized for a parish-scoped,
+     * dual-path office capability (parish.register.edit, parish.sacrament.edit):
+     * - ['path' => 'admin']  : active parishadmin holding the coarse Shield
+     *   permission for their operational parish (never provinceadmin)
+     * - ['path' => 'office', 'source_position_id' => int] : four-axis-verified
+     *   clergy-in-charge holding a live scoped office grant for $parishId
+     * - null : not authorized
+     *
+     * Returns the full authority context (not just the path) so callers can
+     * write audit provenance without a second lookup. Bare member.edit is
+     * never accepted here: register authority is exactly this dual path.
+     *
+     * @return array{path: string, source_position_id: int|null}|null
+     */
+    protected function resolveOfficeScopedParishAuthority(string $permission, ?int $parishId = null): ?array
+    {
+        $user = auth()->user() ?? $this->user;
+        if (! $user) {
+            return null;
+        }
+
+        // Province admins are read-only on parish data even in dual-role accounts.
+        if ($user->inGroup('provinceadmin')) {
+            return null;
+        }
+
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        $resolvedParishId = $parishId !== null
+            ? $parishId
+            : $operationalParishId;
+        if ($resolvedParishId <= 0) {
+            return null;
+        }
+
+        if ($user->inGroup('parishadmin') && $user->can($permission) && $resolvedParishId === $operationalParishId) {
+            return ['path' => 'admin', 'source_position_id' => null];
+        }
+
+        $grant = (new \App\Services\ClergyAuthorizationService())->matchingGrant(
+            (int) $user->id,
+            $permission,
+            'parish',
+            $resolvedParishId
+        );
+        if ($grant !== null) {
+            return [
+                'path' => 'office',
+                'source_position_id' => (int) ($grant['source_position_id'] ?? 0) > 0
+                    ? (int) $grant['source_position_id']
+                    : null,
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{path: string, source_position_id: int|null}|null
+     */
+    protected function resolveParishRegisterEditAuthority(?int $parishId = null): ?array
+    {
+        return $this->resolveOfficeScopedParishAuthority('parish.register.edit', $parishId);
+    }
+
+    /**
+     * @return array{path: string, source_position_id: int|null}|null
+     */
+    protected function resolveParishSacramentEditAuthority(?int $parishId = null): ?array
+    {
+        return $this->resolveOfficeScopedParishAuthority('parish.sacrament.edit', $parishId);
+    }
+
+    protected function canEditParishRegister(?int $parishId = null): bool
+    {
+        return $this->resolveParishRegisterEditAuthority($parishId) !== null;
+    }
+
+    protected function canEditParishSacraments(?int $parishId = null): bool
+    {
+        return $this->resolveParishSacramentEditAuthority($parishId) !== null;
+    }
+
+    /**
+     * Resolve how the current user is authorized for read-only finance
+     * oversight of $parishId (finance.report.view / budget.view / fund.view):
+     * - 'finance' : actor holds finance.view (treasurer/finance officer,
+     *   parishadmin) — full bookkeeper access already verified elsewhere
+     * - 'office'  : four-axis-verified clergy-in-charge holding a live scoped
+     *   office grant for $parishId
+     * - null      : not authorized
+     *
+     * Province and diocesan admins are hard-blocked even in dual-role
+     * accounts (the adminFinanceBoundary route filter independently blocks
+     * them; this is the controller-level defense in depth).
+     */
+    protected function resolveFinanceOversightPath(string $permission, ?int $parishId = null): ?string
+    {
+        $user = auth()->user() ?? $this->user;
+        if (! $user) {
+            return null;
+        }
+
+        if ($user->inGroup('provinceadmin') || $user->inGroup('dioceseadmin')) {
+            return null;
+        }
+
+        $operationalParishId = (int) ($this->getOperationalParishId() ?? 0);
+        $resolvedParishId = $parishId !== null
+            ? $parishId
+            : $operationalParishId;
+        if ($resolvedParishId <= 0) {
+            return null;
+        }
+
+        if ($user->can('finance.view') && $resolvedParishId === $operationalParishId) {
+            return 'finance';
+        }
+
+        if ((new \App\Services\ClergyAuthorizationService())->allows(
+            (int) $user->id,
+            $permission,
+            'parish',
+            $resolvedParishId
+        )) {
+            return 'office';
+        }
+
+        return null;
+    }
+
+    /**
+     * Require read-only finance oversight authority for the operational
+     * parish, mirroring requirePermission()'s redirect contract. Returns null
+     * when authorized (treasurer/finance officer via finance.view, or
+     * four-axis-verified clergy-in-charge via a live scoped office grant).
+     */
+    protected function requireFinanceOversight(string $permission)
+    {
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        if ($this->resolveFinanceOversightPath($permission, $parishId) === null) {
+            $this->audit()->logAuthorizationDenial(
+                'permission.denied',
+                'PERMISSION_DENIED',
+                [
+                    'permission' => $permission,
+                    'parish_id' => $parishId,
+                ]
+            );
+
+            return redirect()->to('/')->with('error', lang('App.errorForbidden'));
+        }
+
+        return null;
+    }
+
+    /**
+     * Parishes the current user may deliberately select as their operational
+     * working context, keyed [parish_id => parish_name].
+     *
+     * The set always contains the user's home parish (when any). For users in
+     * the clergy group it is extended with every parish where they hold a
+     * live, four-axis-verified office grant for any parish-target capability.
+     * Elevated admins (system/province/diocese) are excluded — they use their
+     * own scoped selector. Membership in this set is re-validated on every
+     * request, so a revoked or expired office silently drops the option.
+     */
+    protected function authorizedOperationalParishes(): array
+    {
+        $user = auth()->user() ?? $this->user;
+        if (! $user || $this->isSystemAdmin() || $this->isProvinceAdmin() || $this->isDioceseAdmin()) {
+            return [];
+        }
+
+        $parishIds = [];
+        $homeParishId = $this->getHomeparishId();
+        if ($homeParishId !== null && $homeParishId > 0) {
+            $parishIds[(int) $homeParishId] = true;
+        }
+
+        if ($user->inGroup('clergy')) {
+            $userId = (int) $user->id;
+            if ($userId > 0) {
+                try {
+                    $authz = new \App\Services\ClergyAuthorizationService();
+                    foreach (\App\Services\ClergyAuthorizationService::parishTargetPermissions() as $permission) {
+                        foreach ($authz->authorizedParishIdsForPermission($userId, $permission) as $grantedParishId) {
+                            $parishIds[(int) $grantedParishId] = true;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Grant lookup failure must never break operational resolution.
+                }
+            }
+        }
+
+        if ($parishIds === []) {
+            return [];
+        }
+
+        $rows = db_connect()->table('parish')
+            ->select('id, name, city, state')
+            ->whereIn('id', array_keys($parishIds))
+            ->where('deleted_at', null)
+            ->orderBy('name', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $options = [];
+        foreach ($rows as $row) {
+            $name = trim((string) ($row['name'] ?? ''));
+            $location = trim((string) (($row['city'] ?? '') . ', ' . ($row['state'] ?? '')), " ,");
+            $options[(int) $row['id']] = $location !== '' ? ($name . ' (' . $location . ')') : $name;
+        }
+
+        return $options;
+    }
+
+    /**
      * Operational parish is the active working context (session selection),
      * with fallback to home parish and scoped defaults where required.
      */
@@ -764,6 +982,21 @@ abstract class BaseController extends Controller
 
             $this->operationalParishResolved = true;
             return $this->operationalParishId = null;
+        }
+
+        // A deliberate operational-parish selection (multi-parish clergy)
+        // outranks the home/appointed fallbacks, but only while the parish
+        // remains in the user's authorized set — the session value alone
+        // never confers scope.
+        $selectedOperationalParishId = (int) (session()->get('operational_parish_id') ?? 0);
+        if ($selectedOperationalParishId > 0) {
+            $authorizedParishes = $this->authorizedOperationalParishes();
+            if (isset($authorizedParishes[$selectedOperationalParishId])) {
+                $this->operationalParishResolved = true;
+                return $this->operationalParishId = $selectedOperationalParishId;
+            }
+
+            session()->remove('operational_parish_id');
         }
 
         $homeParishId = $this->getHomeparishId();
@@ -1599,6 +1832,12 @@ abstract class BaseController extends Controller
             $parishModel = model('ParishModel');
             $data['parish'] = $parishModel->findWithHierarchy((int) $parishId) ?? $parishModel->find($parishId);
         }
+
+        // Multi-parish operational context switcher (parish-level users with
+        // more than one authorized parish — typically multi-cure clergy).
+        $operationalParishOptions = $this->authorizedOperationalParishes();
+        $data['operational_parish_options'] = count($operationalParishOptions) > 1 ? $operationalParishOptions : [];
+        $data['operational_parish_id'] = (int) ($parishId ?? 0);
 
         $pendingRegistrationsSidebarCount = 0;
         if ($parishId && $this->canModerateParishRegistrations((int) $parishId)) {

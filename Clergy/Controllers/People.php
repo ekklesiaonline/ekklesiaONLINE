@@ -206,8 +206,152 @@ class People extends BaseController
                 'incomplete_registrations_count' => $incompleteRegistrationsCount,
                 'incomplete_registrations' => $incompleteRegistrations,
                 'show_profile_pending_indicator' => $showProfilePendingIndicator,
+                'can_edit_register' => $this->canEditParishRegister($parishId),
             ]
         ));
+    }
+
+    /**
+     * POST people/transition-status/:profileId
+     *
+     * The canonical parish-register membership status transition endpoint.
+     * Authority is exactly the dual path of resolveParishRegisterEditAuthority():
+     * parishadmin with parish.register.edit in their operational parish, or a
+     * four-axis-verified clergy-in-charge with a live scoped office grant.
+     * Bare member.edit never unlocks this endpoint.
+     *
+     * Every mutation runs through MembershipPathwayService::transitionForPerson()
+     * so the status vocabulary, is_member/end_date consistency, terminal-status
+     * reason requirements, and the immutable person_status_history row stay
+     * canonical. The freeform reason is written to person_status_history only —
+     * never to the audit payload (observability redaction contract).
+     */
+    public function transitionStatus(int $profileId): \CodeIgniter\HTTP\ResponseInterface
+    {
+        if ($redirect = $this->requireParish()) {
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
+        }
+
+        $parishId = (int) ($this->getOperationalParishId() ?? 0);
+        if ($parishId <= 0) {
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNoParishScope'), 403, 'NO_PARISH'), 403);
+        }
+
+        $authority = $this->resolveParishRegisterEditAuthority($parishId);
+        if ($authority === null) {
+            $this->audit()->logAuthorizationDenial('permission.denied', 'PERMISSION_DENIED', [
+                'permission' => 'parish.register.edit',
+                'parish_id' => $parishId,
+            ]);
+
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorUnauthorized'), 403, 'FORBIDDEN'), 403);
+        }
+
+        $profile = $this->peopleViewDataService->profileForPersonManagement($profileId, $parishId);
+        if (! $profile) {
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PROFILE_NOT_FOUND'), 404);
+        }
+
+        $userId = (int) ($profile['user_id'] ?? 0);
+        if ($userId > 0 && ($code = $this->guardTargetUserMutation($userId))) {
+            return $this->jsonResponse($this->apiErrorPayload($this->hierarchyGuardMessage($code), 403, 'TARGET_OUTRANKS_ACTOR'), 403);
+        }
+
+        $personId = (int) ($profile['person_id'] ?? 0);
+        if ($personId <= 0) {
+            $this->ensureProfilePersonLink($profileId, $userId > 0 ? $userId : null);
+            $profile = $this->peopleViewDataService->profileForPersonManagement($profileId, $parishId) ?? $profile;
+            $personId = (int) ($profile['person_id'] ?? 0);
+        }
+        if ($personId <= 0) {
+            return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PERSON_NOT_FOUND'), 404);
+        }
+
+        $statuses = \App\Services\MembershipStatusService::affiliationStatuses();
+        if (! $this->validate([
+            'membership_status' => 'required|in_list[' . implode(',', $statuses) . ']',
+            'status_reason' => 'permit_empty|max_length[500]',
+        ])) {
+            return $this->jsonResponse([
+                'success' => false,
+                'code' => 'VALIDATION_FAILED',
+                'message' => 'Validation failed.',
+                'errors' => $this->validator->getErrors(),
+            ], 422);
+        }
+
+        $toStatus = (string) $this->request->getPost('membership_status');
+        $reason = trim((string) ($this->request->getPost('status_reason') ?? ''));
+
+        $pathway = new \App\Services\MembershipPathwayService();
+        $result = $pathway->transitionForPerson(
+            $personId,
+            $parishId,
+            $toStatus,
+            (int) (auth()->id() ?? 0),
+            $reason !== '' ? $reason : null
+        );
+
+        if (! ($result['ok'] ?? false)) {
+            $code = (string) ($result['code'] ?? 'update_failed');
+            if ($code === 'reason_required') {
+                return $this->jsonResponse([
+                    'success' => false,
+                    'code' => 'STATUS_REASON_REQUIRED',
+                    'message' => lang('Members.statusReasonRequired'),
+                    'errors' => ['status_reason' => lang('Members.statusReasonRequired')],
+                ], 422);
+            }
+            if ($code === 'invalid_status') {
+                return $this->jsonResponse([
+                    'success' => false,
+                    'code' => 'VALIDATION_FAILED',
+                    'message' => lang('App.errorInvalidInput'),
+                    'errors' => ['membership_status' => lang('App.errorInvalidInput')],
+                ], 422);
+            }
+            if ($code === 'affiliation_not_found') {
+                return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'AFFILIATION_NOT_FOUND'), 404);
+            }
+
+            return $this->jsonResponse([
+                'success' => false,
+                'message' => lang('People.statusTransitionFailed'),
+            ], 500);
+        }
+
+        // Freeform reason text lives only in person_status_history; the audit
+        // payload carries fixed-vocabulary provenance metadata only.
+        // Provenance is duplicated into new_values (fixed vocabulary only) so
+        // the actor path stays queryable in the audit_log table, not just in
+        // the file-based monitoring log stream.
+        $this->audit()->log('people.membership_status.transition', [
+            'parish_id' => $parishId,
+            'entity_type' => 'person',
+            'entity_id' => $personId,
+            'old_values' => ['membership_status' => (string) ($result['from_status'] ?? '')],
+            'new_values' => [
+                'membership_status' => (string) ($result['to_status'] ?? ''),
+                'actor_path' => (string) $authority['path'],
+                'source_position_id' => $authority['source_position_id'],
+            ],
+            'meta' => [
+                'classification' => (string) ($result['classification'] ?? ''),
+                'actor_path' => (string) $authority['path'],
+                'source_position_id' => $authority['source_position_id'],
+                'reason_recorded' => $reason !== '' ? 1 : 0,
+            ],
+        ]);
+
+        return $this->jsonResponse([
+            'success' => true,
+            'message' => lang('People.statusTransitionSuccess'),
+            'data' => [
+                'from_status' => (string) ($result['from_status'] ?? ''),
+                'to_status' => (string) ($result['to_status'] ?? ''),
+                'classification' => (string) ($result['classification'] ?? ''),
+            ],
+        ]);
     }
 
     public function toggleMemberTag(int $userId)
@@ -555,11 +699,19 @@ class People extends BaseController
                 : [],
         ]);
 
+        // Mutation authority is exactly the dual path; legacy member.edit
+        // holders (e.g. diocesan admins) keep read-only display of the
+        // sacramental register but lose mutation controls unless they also
+        // hold parish.sacrament.edit through the dual path.
+        $canEditRegister = $this->canEditParishRegister($parishId);
+        $canEditSacraments = $this->canEditParishSacraments($parishId);
+        $canViewSacramentRegister = $canEditSacraments || auth()->user()->can('member.edit');
+
         $family = [];
         $familyMembers = [];
         $sacraments = [];
         $sacramentParticipants = [];
-        if ($personId > 0 && auth()->user()->can('member.edit')) {
+        if ($personId > 0 && $canViewSacramentRegister) {
             $sacraments = (new \App\Models\SacramentalRecordModel())->getRecordsForPerson($personId, $parishId);
             $participantModel = new \App\Models\SacramentalParticipantModel();
             foreach ($sacraments as $sr) {
@@ -632,7 +784,7 @@ class People extends BaseController
             'sacrament_discrepancies' => $personId > 0
                 ? (new \App\Services\SacramentFlagSyncService())->discrepanciesForPerson($personId, $parishId)
                 : [],
-            'parish_affiliated_people' => auth()->user()->can('member.edit')
+            'parish_affiliated_people' => $canViewSacramentRegister
                 ? db_connect()->table('parish_affiliation pa')
                     ->select('pa.linked_user_id AS user_id, pe.id AS person_id, pe.first_name, pe.last_name')
                     ->join('person pe', 'pe.id = pa.person_id', 'inner')
@@ -649,6 +801,9 @@ class People extends BaseController
                 ? (new \App\Models\ChartOfAccountModel())->getGroupedActiveAccountsForType('income')
                 : [],
             'can_edit' => auth()->user()->can('member.edit'),
+            'can_edit_register' => $canEditRegister,
+            'can_edit_sacraments' => $canEditSacraments,
+            'status_options' => \App\Services\MembershipStatusService::affiliationStatuses(),
             'can_delete' => auth()->user()->can('member.delete'),
             'can_manage_donations' => auth()->user()->can('donation.create') && auth()->user()->can('donation.edit'),
             'can_manage_pledges' => auth()->user()->can('annual_pledge.manage'),

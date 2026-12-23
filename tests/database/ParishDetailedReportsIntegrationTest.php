@@ -313,8 +313,14 @@ final class ParishDetailedReportsIntegrationTest extends CIUnitTestCase
     // Province Admin Scope Test
     // -----------------------------------------------------------------------
 
-    public function testProvinceAdminRendersDioceseBreakdownInsteadOfParishBreakdown(): void
+    public function testProvinceAdminIsDeniedFinanceReportsAtControllerLevel(): void
     {
+        // Defense-in-depth: the adminFinanceBoundary route filter already
+        // blocks elevated admins from every finance route in production, and
+        // requireFinanceOversight() hard-blocks them inside the controller as
+        // well. Separation of duties (Manual of Business Methods) means
+        // province admins must never read parish-level finance output, even
+        // in aggregate. This pins the boundary below the route layer.
         $this->seedProvince(10, 'Province I');
         $this->seedDiocese(20, 10, 'Diocese of test');
 
@@ -330,9 +336,7 @@ final class ParishDetailedReportsIntegrationTest extends CIUnitTestCase
         ]);
         $output = $controller->index();
 
-        $this->assertIsString($output);
-        $this->assertStringContainsString(lang('Treasurer.reportPerDioceseSummary'), $output);
-        $this->assertStringNotContainsString('id="accountBreakdownTabs"', $output);
+        $this->assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $output);
     }
 
     // -----------------------------------------------------------------------
