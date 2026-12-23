@@ -26,6 +26,7 @@ class ApiRateLimitFilter implements FilterInterface
         '#^members/province-staff/(store|update|delete)#' => 20,
         '#^guests/(store|update|delete)#' => 30,
         '#^visitors/(store|update|delete|promote|revert-conversion|promote-attender|demote)#' => 30,
+        '#^people/transition-status/#' => 30,
         '#^followup/(store|update-status|delete)#' => 25,
         '#^events/(store|update|delete|register)#' => 30,
         '#^events/registrations/.+/status$#' => 25,

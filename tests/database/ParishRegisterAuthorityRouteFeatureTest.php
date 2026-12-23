@@ -1109,6 +1109,37 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertSame(1, $this->db->table('sacramental_participant')->where('sacramental_record_id', $recordId)->countAllResults());
     }
 
+    public function testTransitionStatusRouteIsCoveredByApiRateLimitFilter(): void
+    {
+        $filters = new \Config\Filters();
+        $before = $filters->filters['apiRateLimit']['before'] ?? [];
+
+        self::assertContains('people/transition-status/*', $before);
+        self::assertContains('context/set-operational-parish', $before);
+
+        [, $parishId] = $this->seedHierarchy();
+        $adminId = $this->createParishAdmin($parishId);
+        $this->injectRealAuth($adminId);
+
+        $request = $this->createStub(\CodeIgniter\HTTP\IncomingRequest::class);
+        $request->method('getMethod')->willReturn('POST');
+        $request->method('getPath')->willReturn('people/transition-status/123');
+        $request->method('getIPAddress')->willReturn('203.0.113.55');
+
+        $rateLimitFilter = new \App\Filters\ApiRateLimitFilter();
+        for ($attempt = 1; $attempt <= 30; $attempt++) {
+            self::assertNull(
+                $rateLimitFilter->before($request),
+                "Attempt #{$attempt} should be within the 30/min transition-status rate limit."
+            );
+        }
+
+        $throttled = $rateLimitFilter->before($request);
+        self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $throttled);
+        self::assertSame(429, $throttled->getStatusCode());
+        self::assertStringContainsString('RATE_LIMITED', (string) $throttled->getBody());
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
