@@ -275,6 +275,17 @@ class MembershipPathwayService
             );
         }
 
+        if ($to === 'member' && in_array($from, ['visitor', 'regular_attender'], true)) {
+            PersonConversionService::completeVisitorAdmissionBookkeeping(
+                $affiliationId,
+                $personId,
+                $parishId,
+                ($changedBy !== null && $changedBy > 0) ? $changedBy : null,
+                null,
+                $db
+            );
+        }
+
         $db->transComplete();
 
         if ($db->transStatus() === false) {

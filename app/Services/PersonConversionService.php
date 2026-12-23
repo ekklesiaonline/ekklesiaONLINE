@@ -85,8 +85,14 @@ class PersonConversionService
                     'updated_at'     => $now,
                 ]);
 
-            self::markPendingFollowupsSkipped($personId, $parishId, $now);
-            self::markVisitorConverted($affiliationId, $userId, $convertedByUserId, $now);
+            self::completeVisitorAdmissionBookkeeping(
+                $affiliationId,
+                $personId,
+                $parishId,
+                $convertedByUserId,
+                $now,
+                $db
+            );
 
             $db->transCommit();
 
@@ -218,33 +224,87 @@ class PersonConversionService
         return $base . '_' . bin2hex(random_bytes(3));
     }
 
-    private static function markPendingFollowupsSkipped(int $personId, int $parishId, string $now): void
-    {
-        $db = db_connect();
+    /**
+     * Complete the no-account visitor-admission bookkeeping (skip pending
+     * follow-ups, cancel pending call tasks, and stamp conversion markers)
+     * whenever a visitor or regular attender is admitted as a member.
+     */
+    public static function completeVisitorAdmissionBookkeeping(
+        int $affiliationId,
+        int $personId,
+        int $parishId,
+        ?int $convertedByUserId = null,
+        ?string $now = null,
+        ?\CodeIgniter\Database\BaseConnection $db = null
+    ): void {
+        $db ??= db_connect();
+        $now ??= date('Y-m-d H:i:s');
+        $actorId = ($convertedByUserId !== null && $convertedByUserId > 0) ? $convertedByUserId : null;
 
-        $db->table('followup_log')
-            ->where('person_id', $personId)
-            ->where('parish_id', $parishId)
-            ->where('status', 'pending')
-            ->update([
-                'status'     => 'skipped',
-                'notes'      => 'Converted to member',
-                'updated_at' => $now,
-            ]);
+        if ($personId > 0 && $parishId > 0) {
+            self::markPendingFollowupsSkipped($personId, $parishId, $now, $db);
+        }
+
+        if ($affiliationId > 0) {
+            self::markVisitorConverted($affiliationId, null, $actorId, $now, $parishId, $db);
+        }
+    }
+
+    private static function markPendingFollowupsSkipped(
+        int $personId,
+        int $parishId,
+        string $now,
+        ?\CodeIgniter\Database\BaseConnection $db = null
+    ): void {
+        $db ??= db_connect();
+
+        if ($db->tableExists('followup_log')) {
+            $db->table('followup_log')
+                ->where('person_id', $personId)
+                ->where('parish_id', $parishId)
+                ->where('status', 'pending')
+                ->update([
+                    'status'     => 'skipped',
+                    'notes'      => 'Converted to member',
+                    'updated_at' => $now,
+                ]);
+        }
 
         // Human tasks remain actionable even after their dispatch log is
         // marked sent, so resolve by person and parish rather than log status.
-        (new CallTaskSyncService($db))->cancelPendingForPerson($personId, $parishId);
+        if ($db->tableExists('call_task')) {
+            (new CallTaskSyncService($db))->cancelPendingForPerson($personId, $parishId);
+        }
     }
 
-    private static function markVisitorConverted(int $affiliationId, ?int $userId, ?int $convertedByUserId, string $now): void
-    {
-        db_connect()->table('parish_affiliation')
-            ->where('id', $affiliationId)
-            ->update([
-                'followed_up'            => 1,
-                'converted_to_member_at' => $now,
-                'converted_by_user_id'   => $convertedByUserId,
-            ]);
+    private static function markVisitorConverted(
+        int $affiliationId,
+        ?int $userId,
+        ?int $convertedByUserId,
+        string $now,
+        int $parishId = 0,
+        ?\CodeIgniter\Database\BaseConnection $db = null
+    ): void {
+        $db ??= db_connect();
+
+        $update = [];
+        if ($db->fieldExists('followed_up', 'parish_affiliation')) {
+            $update['followed_up'] = 1;
+        }
+        if ($db->fieldExists('converted_to_member_at', 'parish_affiliation')) {
+            $update['converted_to_member_at'] = $now;
+        }
+        if ($db->fieldExists('converted_by_user_id', 'parish_affiliation')) {
+            $update['converted_by_user_id'] = $convertedByUserId;
+        }
+        if ($update === []) {
+            return;
+        }
+
+        $builder = $db->table('parish_affiliation')->where('id', $affiliationId);
+        if ($parishId > 0) {
+            $builder->where('parish_id', $parishId);
+        }
+        $builder->update($update);
     }
 }

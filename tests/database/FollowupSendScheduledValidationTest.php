@@ -266,6 +266,37 @@ final class FollowupSendScheduledValidationTest extends CIUnitTestCase
         $this->assertNotContains($endedLogId, $dueIds, 'Ended parish affiliation must be excluded.');
     }
 
+    public function testPendingDueExcludesMembersEvenWithoutEndDate(): void
+    {
+        $templateId = $this->seedTemplate(301, 'Hello', 'Welcome');
+        $action     = $this->seedSequenceAndAction(301, 'email', $templateId);
+        $todayDate  = date('Y-m-d');
+
+        $visitorId = $this->seedPerson(301);
+        $visitorLogId = $this->seedLog($visitorId, 301, $action['action_id'], $todayDate);
+
+        $memberId = $this->seedPerson(301);
+        $memberLogId = $this->seedLog($memberId, 301, $action['action_id'], $todayDate);
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $memberId)
+            ->where('parish_id', 301)
+            ->update([
+                'membership_status' => 'member',
+                'end_date'          => null,
+            ]);
+
+        /** @var FollowupLogModel $logModel */
+        $logModel = model(FollowupLogModel::class);
+
+        $dueAll = array_map(static fn ($r) => (int) $r['id'], $logModel->getPendingDue($todayDate));
+        $this->assertContains($visitorLogId, $dueAll);
+        $this->assertNotContains($memberLogId, $dueAll, 'Members without an end_date must still be excluded from getPendingDue().');
+
+        $dueParish = array_map(static fn ($r) => (int) $r['id'], $logModel->getPendingDueForParish(301, $todayDate));
+        $this->assertContains($visitorLogId, $dueParish);
+        $this->assertNotContains($memberLogId, $dueParish, 'Members without an end_date must still be excluded from getPendingDueForParish().');
+    }
+
     // -----------------------------------------------------------------------
     // Tests: Command Channel Dispatching & Status Transitions
     // -----------------------------------------------------------------------

@@ -78,7 +78,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
         }
         if (! empty($this->created['person'])) {
-            foreach (['sacramental_record', 'person_status_history', 'parish_affiliation'] as $table) {
+            foreach (['sacramental_record', 'person_status_history', 'followup_log', 'call_task', 'parish_affiliation'] as $table) {
                 if ($this->db->tableExists($table)) {
                     $this->db->table($table)->whereIn('person_id', $this->created['person'])->delete();
                 }
@@ -544,6 +544,123 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             ->get()->getRowArray();
         self::assertNotNull($revertAudit);
         self::assertSame($parishB, (int) ($revertAudit['parish_id'] ?? 0));
+    }
+
+    public function testTransitionStatusAndVisitorPromoteBothStopPendingOutreachAndRetainConversionRecord(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.register.edit']);
+        $this->injectRealAuth($clericId);
+
+        $attenderTarget = $this->createTargetPerson($parishId, 'regular_attender');
+        $visitorTarget  = $this->createTargetPerson($parishId, 'visitor');
+
+        $tomorrow = date('Y-m-d', strtotime('+1 day'));
+        $now      = date('Y-m-d H:i:s');
+
+        $this->db->table('followup_log')->insert([
+            'person_id'      => $attenderTarget['personId'],
+            'parish_id'      => $parishId,
+            'action_id'      => null,
+            'status'         => 'pending',
+            'scheduled_date' => $tomorrow,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $attenderLogId = (int) $this->db->insertID();
+
+        $this->db->table('call_task')->insert([
+            'parish_id'      => $parishId,
+            'person_id'      => $attenderTarget['personId'],
+            'log_id'         => $attenderLogId,
+            'task_type'      => 'call',
+            'status'         => 'pending',
+            'scheduled_date' => $tomorrow,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $attenderTaskId = (int) $this->db->insertID();
+
+        $this->db->table('followup_log')->insert([
+            'person_id'      => $visitorTarget['personId'],
+            'parish_id'      => $parishId,
+            'action_id'      => null,
+            'status'         => 'pending',
+            'scheduled_date' => $tomorrow,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $visitorLogId = (int) $this->db->insertID();
+
+        $this->db->table('call_task')->insert([
+            'parish_id'      => $parishId,
+            'person_id'      => $visitorTarget['personId'],
+            'log_id'         => $visitorLogId,
+            'task_type'      => 'call',
+            'status'         => 'pending',
+            'scheduled_date' => $tomorrow,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $visitorTaskId = (int) $this->db->insertID();
+
+        // 1. Admit regular attender through Change Status modal endpoint.
+        $transitionResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $attenderTarget['profileId'], [
+                'membership_status' => 'member',
+                'status_reason'     => 'Received by confirmation',
+            ]);
+        self::assertSame(200, $transitionResponse->response()->getStatusCode(), 'transitionStatus must succeed: ' . $transitionResponse->response()->getBody());
+
+        // 2. Admit visitor through VisitorLifecycle::promote endpoint.
+        $promoteResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote/' . $visitorTarget['personId'], [
+                'mode' => 'mark_member',
+            ]);
+        self::assertTrue($promoteResponse->isRedirect());
+
+        foreach ([$attenderTarget['personId'], $visitorTarget['personId']] as $personId) {
+            $affiliation = $this->db->table('parish_affiliation')
+                ->where('person_id', $personId)
+                ->where('parish_id', $parishId)
+                ->get()
+                ->getRowArray();
+
+            self::assertSame('member', (string) ($affiliation['membership_status'] ?? ''));
+            self::assertSame(1, (int) ($affiliation['followed_up'] ?? 0));
+            self::assertNotNull($affiliation['converted_to_member_at'] ?? null);
+            self::assertSame($clericId, (int) ($affiliation['converted_by_user_id'] ?? 0));
+        }
+
+        $attenderLog = $this->db->table('followup_log')->where('id', $attenderLogId)->get()->getRowArray();
+        self::assertSame('skipped', (string) ($attenderLog['status'] ?? ''));
+        $attenderTask = $this->db->table('call_task')->where('id', $attenderTaskId)->get()->getRowArray();
+        self::assertSame('cancelled', (string) ($attenderTask['status'] ?? ''));
+
+        $visitorLog = $this->db->table('followup_log')->where('id', $visitorLogId)->get()->getRowArray();
+        self::assertSame('skipped', (string) ($visitorLog['status'] ?? ''));
+        $visitorTask = $this->db->table('call_task')->where('id', $visitorTaskId)->get()->getRowArray();
+        self::assertSame('cancelled', (string) ($visitorTask['status'] ?? ''));
+
+        $attenderHistory = $this->db->table('person_status_history')
+            ->where('person_id', $attenderTarget['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($attenderHistory);
+        self::assertSame('Received by confirmation', (string) ($attenderHistory['reason'] ?? ''));
+
+        $dueTomorrow = model(\App\Models\FollowupLogModel::class)
+            ->getPendingDueForParish($parishId, date('Y-m-d', strtotime('+2 days')));
+        self::assertSame([], $dueTomorrow, 'Neither admitted person may remain eligible for daily follow-up dispatch.');
+
+        $convertedRows = (new \App\Services\VisitorDirectoryService())
+            ->paginateForParish($parishId, ['lifecycle' => 'converted'], 20, 1)['rows'];
+        $convertedIds = array_map(static fn (array $r): int => (int) ($r['person_id'] ?? 0), $convertedRows);
+        self::assertContains($attenderTarget['personId'], $convertedIds);
+        self::assertContains($visitorTarget['personId'], $convertedIds);
     }
 
     // ------------------------------------------------------------------

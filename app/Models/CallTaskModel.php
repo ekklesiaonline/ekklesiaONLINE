@@ -139,7 +139,7 @@ class CallTaskModel extends BaseTenantModel
         return $this->baseBuilder()
             ->where('ct.parish_id', $parishId)
             ->where('ct.status', 'pending')
-            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = ct.person_id AND pa.parish_id = ct.parish_id AND pa.deleted_at IS NULL AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false);
+            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = ct.person_id AND pa.parish_id = ct.parish_id AND pa.deleted_at IS NULL AND pa.membership_status IN ('visitor', 'regular_attender') AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false);
     }
 
     /**

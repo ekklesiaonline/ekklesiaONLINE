@@ -69,7 +69,7 @@ class FollowupLogModel extends Model
             ->where('gfl.status', 'pending')
             ->where('gfl.scheduled_date <=', $asOfDate)
             ->where('p.deleted_at IS NULL', null, false)
-            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
+            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND pa.membership_status IN ('visitor', 'regular_attender') AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
             ->orderBy('gfl.scheduled_date', 'ASC')
             ->get()
             ->getResultArray();
@@ -99,7 +99,7 @@ class FollowupLogModel extends Model
             ->where('gfl.status', 'pending')
             ->where('gfl.scheduled_date <=', $asOfDate)
             ->where('p.deleted_at IS NULL', null, false)
-            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
+            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND pa.membership_status IN ('visitor', 'regular_attender') AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
             ->orderBy('gfl.scheduled_date', 'ASC')
             ->get()
             ->getResultArray();
@@ -125,7 +125,7 @@ class FollowupLogModel extends Model
             ->where('gfl.status', 'pending')
             ->where('gfl.scheduled_date <=', $asOfDate)
             ->where('p.deleted_at IS NULL', null, false)
-            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
+            ->where("EXISTS (SELECT 1 FROM {$paTable} pa WHERE pa.person_id = gfl.person_id AND pa.parish_id = gfl.parish_id AND pa.deleted_at IS NULL AND pa.membership_status IN ('visitor', 'regular_attender') AND (pa.end_date IS NULL OR pa.end_date >= {$today}))", null, false)
             ->orderBy('gfl.scheduled_date', 'ASC')
             ->get()
             ->getResultArray();
