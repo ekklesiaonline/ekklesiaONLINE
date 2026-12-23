@@ -263,9 +263,22 @@ class PersonConversionService
                 ->where('person_id', $personId)
                 ->where('parish_id', $parishId)
                 ->where('status', 'pending')
+                ->groupStart()
+                    ->where('notes IS NULL', null, false)
+                    ->orWhere("TRIM(notes) = ''", null, false)
+                ->groupEnd()
                 ->update([
                     'status'     => 'skipped',
                     'notes'      => 'Converted to member',
+                    'updated_at' => $now,
+                ]);
+
+            $db->table('followup_log')
+                ->where('person_id', $personId)
+                ->where('parish_id', $parishId)
+                ->where('status', 'pending')
+                ->update([
+                    'status'     => 'skipped',
                     'updated_at' => $now,
                 ]);
         }

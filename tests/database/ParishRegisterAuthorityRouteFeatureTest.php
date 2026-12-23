@@ -565,6 +565,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             'parish_id'      => $parishId,
             'action_id'      => null,
             'status'         => 'pending',
+            'notes'          => 'Family asked us to call after their move.',
             'scheduled_date' => $tomorrow,
             'created_at'     => $now,
             'updated_at'     => $now,
@@ -638,6 +639,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
 
         $attenderLog = $this->db->table('followup_log')->where('id', $attenderLogId)->get()->getRowArray();
         self::assertSame('skipped', (string) ($attenderLog['status'] ?? ''));
+        self::assertSame('Family asked us to call after their move.', (string) ($attenderLog['notes'] ?? ''));
         $attenderTask = $this->db->table('call_task')->where('id', $attenderTaskId)->get()->getRowArray();
         self::assertSame('cancelled', (string) ($attenderTask['status'] ?? ''));
 

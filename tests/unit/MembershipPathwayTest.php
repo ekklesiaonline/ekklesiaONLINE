@@ -284,6 +284,18 @@ final class MembershipPathwayTest extends CIUnitTestCase
         ]);
         $logId = (int) $this->db->insertID();
 
+        $this->db->table('followup_log')->insert([
+            'person_id'      => 9012,
+            'parish_id'      => 301,
+            'action_id'      => null,
+            'status'         => 'pending',
+            'notes'          => 'Family asked us to call after their move.',
+            'scheduled_date' => date('Y-m-d', strtotime('+2 days')),
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+        $notedLogId = (int) $this->db->insertID();
+
         $this->db->table('call_task')->insert([
             'parish_id'      => 301,
             'person_id'      => 9012,
@@ -318,6 +330,10 @@ final class MembershipPathwayTest extends CIUnitTestCase
         $log = $this->db->table('followup_log')->where('id', $logId)->get()->getRowArray();
         $this->assertSame('skipped', $log['status']);
         $this->assertSame('Converted to member', $log['notes']);
+
+        $notedLog = $this->db->table('followup_log')->where('id', $notedLogId)->get()->getRowArray();
+        $this->assertSame('skipped', $notedLog['status']);
+        $this->assertSame('Family asked us to call after their move.', $notedLog['notes']);
 
         $task = $this->db->table('call_task')->where('id', $taskId)->get()->getRowArray();
         $this->assertSame('cancelled', $task['status']);
