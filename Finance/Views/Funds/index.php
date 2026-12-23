@@ -4,7 +4,7 @@
 
 <?php
 /**
- * Variables: $funds, $totals (balance per fund type), $status, $canManage
+ * Variables: $funds, $totals (balance per fund type), $status, $canManage, $canViewLedger
  */
 $fundTypeLabelMap = [
     'restricted'   => lang('Treasurer.fundTypeRestricted'),
@@ -105,9 +105,13 @@ $fundFiltersActive = ($status ?? 'active') !== 'active';
                             <tr>
                                 <th scope="row" class="fw-normal">
                                     <div>
-                                        <a href="<?= base_url('funds/' . $fundId) ?>" class="text-decoration-none fw-semibold">
-                                            <?= esc(fund_name_label((string) ($fund['name'] ?? ''))) ?>
-                                        </a>
+                                        <?php if (!empty($canViewLedger)): ?>
+                                            <a href="<?= base_url('funds/' . $fundId) ?>" class="text-decoration-none fw-semibold">
+                                                <?= esc(fund_name_label((string) ($fund['name'] ?? ''))) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="fw-semibold"><?= esc(fund_name_label((string) ($fund['name'] ?? ''))) ?></span>
+                                        <?php endif; ?>
                                     </div>
                                     <?php if (!empty($fund['restriction_purpose'])): ?>
                                         <div class="small text-muted"><?= esc($fund['restriction_purpose']) ?></div>
@@ -138,7 +142,9 @@ $fundFiltersActive = ($status ?? 'active') !== 'active';
                                                 <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
                                             </button>
                                             <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                                                <li><a class="dropdown-item" href="<?= base_url('funds/' . $fundId) ?>"><i class="bi bi-journal-text" aria-hidden="true"></i> <?= lang('Finance.fundView') ?></a></li>
+                                                <?php if (!empty($canViewLedger)): ?>
+                                                    <li><a class="dropdown-item" href="<?= base_url('funds/' . $fundId) ?>"><i class="bi bi-journal-text" aria-hidden="true"></i> <?= lang('Finance.fundView') ?></a></li>
+                                                <?php endif; ?>
                                                 <?php if (!$isLocked): ?>
                                                     <li><a class="dropdown-item" href="<?= base_url('funds/edit/' . $fundId) ?>"><i class="bi bi-pencil" aria-hidden="true"></i> <?= lang('App.edit') ?></a></li>
                                                 <?php endif; ?>

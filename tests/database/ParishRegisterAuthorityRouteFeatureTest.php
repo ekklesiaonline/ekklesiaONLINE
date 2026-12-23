@@ -686,7 +686,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         [$dioceseId, $parishId] = $this->seedHierarchy();
         [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['fund.view']);
         $this->ensureFinanceTables();
-        $this->insertRow('fund', [
+        $fundId = $this->insertRow('fund', [
             'parish_id' => $parishId,
             'name' => 'Operating Fund',
             'fund_type' => 'operating',
@@ -700,6 +700,16 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         $response = $this->get('funds');
 
         self::assertSame(200, $response->response()->getStatusCode(), 'Clergy-in-charge must reach the aggregate fund index through the oversight grant: ' . $response->response()->getStatusCode());
+        $body = (string) $response->response()->getBody();
+        self::assertStringContainsString('Operating Fund', $body);
+        self::assertStringNotContainsString('funds/' . $fundId, $body, 'Oversight readers without finance.view must not see dead donor-ledger links.');
+
+        // A parish admin with finance.view still receives the donor-ledger link.
+        $adminId = $this->createParishAdmin($parishId);
+        $this->injectRealAuth($adminId);
+        $adminResponse = $this->get('funds');
+        self::assertSame(200, $adminResponse->response()->getStatusCode());
+        self::assertStringContainsString('funds/' . $fundId, (string) $adminResponse->response()->getBody());
     }
 
     public function testFundDrilldownStaysClosedToFundViewOnlyHolders(): void

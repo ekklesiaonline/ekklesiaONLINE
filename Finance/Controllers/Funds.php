@@ -59,11 +59,12 @@ class Funds extends BaseController
         }
 
         return view('Finance\Views\Funds/index', array_merge($this->getCommonViewData(lang('Finance.fundsTitle')), [
-            'funds'     => $funds,
-            'totals'    => $totals,
-            'status'    => $status,
-            'readiness' => (new FinanceReadinessService())->readinessForParish($parishId),
-            'canManage' => auth()->user()->can('finance.manage'),
+            'funds'         => $funds,
+            'totals'        => $totals,
+            'status'        => $status,
+            'readiness'     => (new FinanceReadinessService())->readinessForParish($parishId),
+            'canManage'     => auth()->user()->can('finance.manage'),
+            'canViewLedger' => auth()->user()->can('finance.view'),
         ]));
     }
 
