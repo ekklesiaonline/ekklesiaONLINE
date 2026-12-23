@@ -281,7 +281,9 @@ class PersonConversionService
             $update['updated_at'] = $now;
         }
 
-        $builder = $db->table('parish_affiliation')->where('id', $affiliationId);
+        $builder = $db->table('parish_affiliation')
+            ->where('id', $affiliationId)
+            ->whereIn('membership_status', ['visitor', 'regular_attender']);
         if ($parishId > 0) {
             $builder->where('parish_id', $parishId);
         }

@@ -614,8 +614,13 @@ class VisitorDirectoryService
             return false;
         }
 
-        // Non-status columns only — membership_status was already written
-        // by the pathway transition above.
+        // Actual status reversals already cleared conversion markers atomically
+        // inside applyTransition(); only repair stale markers when the row was
+        // already at visitor status (MOVE_NONE), guarded to pre-member rows.
+        if (($transition['classification'] ?? '') !== MembershipPathwayService::MOVE_NONE) {
+            return true;
+        }
+
         return PersonConversionService::clearVisitorConversionMarkers(
             (int) $affiliation['id'],
             $parishId,

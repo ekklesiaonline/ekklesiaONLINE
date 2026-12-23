@@ -338,6 +338,52 @@ final class VisitorConversionPrefillTest extends CIUnitTestCase
         $this->assertFalse($directory->revertConversion($personId, 301, 7));
     }
 
+    public function testClearConversionMarkersNeverErasesActiveMemberAndRevertRepairsStaleVisitor(): void
+    {
+        $personId = $this->insertVisitorPerson(301);
+        $this->assertTrue(PersonConversionService::convertToMember($personId, 301, null, null, null, 7));
+
+        $memberRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $personId)
+            ->where('parish_id', 301)
+            ->get()
+            ->getRowArray();
+        $affiliationId = (int) $memberRow['id'];
+        $this->assertNotNull($memberRow['converted_to_member_at']);
+
+        // Late post-commit cleanup must not erase markers on a newly promoted member.
+        PersonConversionService::clearVisitorConversionMarkers($affiliationId, 301);
+
+        $afterLateClear = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('member', $afterLateClear['membership_status']);
+        $this->assertNotNull($afterLateClear['converted_to_member_at']);
+        $this->assertSame(7, (int) $afterLateClear['converted_by_user_id']);
+
+        $directory = new VisitorDirectoryService();
+        $this->assertNotNull($directory->findByPerson($personId, 301));
+
+        // Stale conversion markers on an already-visitor row are still repaired by revertConversion().
+        $staleVisitorId = $this->insertVisitorPerson(301, 'visitor');
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $staleVisitorId)
+            ->where('parish_id', 301)
+            ->update([
+                'converted_to_member_at' => date('Y-m-d H:i:s'),
+                'converted_by_user_id'   => 7,
+            ]);
+
+        $this->assertTrue($directory->revertConversion($staleVisitorId, 301, 9));
+
+        $repairedRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $staleVisitorId)
+            ->where('parish_id', 301)
+            ->get()
+            ->getRowArray();
+        $this->assertSame('visitor', $repairedRow['membership_status']);
+        $this->assertNull($repairedRow['converted_to_member_at']);
+        $this->assertNull($repairedRow['converted_by_user_id']);
+    }
+
     private function insertVisitorPerson(int $parishId, string $status = 'visitor'): int
     {
         $this->db->table('person')->insert([
