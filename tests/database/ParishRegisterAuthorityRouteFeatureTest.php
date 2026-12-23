@@ -1307,6 +1307,84 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         );
     }
 
+    public function testChangeStatusRoundTripClearsConversionMarkerRestoresVisitorListingAndAllowsRepromotion(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.register.edit']);
+        $target = $this->createTargetPerson($parishId, 'regular_attender');
+        $this->injectRealAuth($clericId);
+
+        // 1. Admit regular attender to member via Change Status.
+        $admit = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'member',
+                'status_reason'     => 'Admitted in error',
+            ]);
+        self::assertSame(200, $admit->response()->getStatusCode());
+
+        // 2. Correct back to regular_attender via Change Status.
+        $correct = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'regular_attender',
+                'status_reason'     => 'Returned to regular attender',
+            ]);
+        self::assertSame(200, $correct->response()->getStatusCode());
+
+        $affiliation = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertSame('regular_attender', (string) ($affiliation['membership_status'] ?? ''));
+        self::assertNull($affiliation['converted_to_member_at'] ?? null);
+        self::assertNull($affiliation['converted_by_user_id'] ?? null);
+
+        $history = $this->db->table('person_status_history')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+        self::assertCount(2, $history);
+        self::assertSame('member', (string) ($history[0]['to_status'] ?? ''));
+        self::assertSame('regular_attender', (string) ($history[1]['to_status'] ?? ''));
+
+        // 3. Visitor directory puts them back in the active pipeline and out of Converted.
+        $directory = new \App\Services\VisitorDirectoryService();
+        $activeIds = array_map(
+            static fn (array $r): int => (int) ($r['person_id'] ?? 0),
+            $directory->paginateForParish($parishId, ['lifecycle' => ''], 20, 1)['rows']
+        );
+        $convertedIds = array_map(
+            static fn (array $r): int => (int) ($r['person_id'] ?? 0),
+            $directory->paginateForParish($parishId, ['lifecycle' => 'converted'], 20, 1)['rows']
+        );
+        self::assertContains($target['personId'], $activeIds);
+        self::assertNotContains($target['personId'], $convertedIds);
+
+        // 4. Visitor page shows promotion controls and re-promotion succeeds.
+        $visitorView = $this->get('visitors/view/' . $target['personId']);
+        self::assertSame(200, $visitorView->response()->getStatusCode());
+        self::assertStringContainsString('visitors/promote/' . $target['personId'], (string) $visitorView->response()->getBody());
+
+        $repromote = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('visitors/promote/' . $target['personId'], [
+                'mode' => 'mark_member',
+            ]);
+        self::assertTrue($repromote->isRedirect());
+
+        $repromoted = $this->db->table('parish_affiliation')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertSame('member', (string) ($repromoted['membership_status'] ?? ''));
+        self::assertNotNull($repromoted['converted_to_member_at'] ?? null);
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------

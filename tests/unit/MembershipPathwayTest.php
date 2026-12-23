@@ -348,6 +348,40 @@ final class MembershipPathwayTest extends CIUnitTestCase
         $this->assertNull($inactiveRow['converted_to_member_at']);
     }
 
+    public function testCorrectionBackToPreMemberClearsConversionMarkersAndRetainsHistory(): void
+    {
+        $affiliationId = $this->insertAffiliation(514, 9014, 'regular_attender', 301);
+
+        $admit = $this->service->transitionForPerson(9014, 301, 'member', 77, 'Admitted in error');
+        $this->assertTrue($admit['ok'], json_encode($admit));
+
+        $admittedRow = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertNotNull($admittedRow['converted_to_member_at']);
+        $this->assertSame(77, (int) $admittedRow['converted_by_user_id']);
+
+        $correct = $this->service->transitionForPerson(9014, 301, 'regular_attender', 88, 'Corrected back to regular attender');
+        $this->assertTrue($correct['ok'], json_encode($correct));
+
+        $correctedRow = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        $this->assertSame('regular_attender', $correctedRow['membership_status']);
+        $this->assertNull($correctedRow['converted_to_member_at']);
+        $this->assertNull($correctedRow['converted_by_user_id']);
+
+        $history = $this->db->table('person_status_history')
+            ->where('person_id', 9014)
+            ->where('parish_id', 301)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+        $this->assertCount(2, $history);
+        $this->assertSame('regular_attender', $history[0]['from_status']);
+        $this->assertSame('member', $history[0]['to_status']);
+        $this->assertSame('Admitted in error', $history[0]['reason']);
+        $this->assertSame('member', $history[1]['from_status']);
+        $this->assertSame('regular_attender', $history[1]['to_status']);
+        $this->assertSame('Corrected back to regular attender', $history[1]['reason']);
+    }
+
     private function seedParish(int $parishId): void
     {
         $exists = $this->db->table('parish')->where('id', $parishId)->countAllResults();

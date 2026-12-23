@@ -250,6 +250,45 @@ class PersonConversionService
         }
     }
 
+    /**
+     * Clear active conversion markers when an admitted affiliation returns to
+     * visitor or regular_attender status, without touching status columns.
+     */
+    public static function clearVisitorConversionMarkers(
+        int $affiliationId,
+        int $parishId = 0,
+        ?string $now = null,
+        ?\CodeIgniter\Database\BaseConnection $db = null
+    ): bool {
+        if ($affiliationId <= 0) {
+            return false;
+        }
+
+        $db ??= db_connect();
+        $now ??= date('Y-m-d H:i:s');
+
+        $update = [];
+        if ($db->fieldExists('converted_to_member_at', 'parish_affiliation')) {
+            $update['converted_to_member_at'] = null;
+        }
+        if ($db->fieldExists('converted_by_user_id', 'parish_affiliation')) {
+            $update['converted_by_user_id'] = null;
+        }
+        if ($update === []) {
+            return true;
+        }
+        if ($db->fieldExists('updated_at', 'parish_affiliation')) {
+            $update['updated_at'] = $now;
+        }
+
+        $builder = $db->table('parish_affiliation')->where('id', $affiliationId);
+        if ($parishId > 0) {
+            $builder->where('parish_id', $parishId);
+        }
+
+        return $builder->update($update) !== false;
+    }
+
     private static function markPendingFollowupsSkipped(
         int $personId,
         int $parishId,

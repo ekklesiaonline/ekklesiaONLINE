@@ -616,16 +616,12 @@ class VisitorDirectoryService
 
         // Non-status columns only — membership_status was already written
         // by the pathway transition above.
-        $updated = $db->table('parish_affiliation')
-            ->where('id', (int) $affiliation['id'])
-            ->where('parish_id', $parishId)
-            ->update([
-                'converted_to_member_at' => null,
-                'converted_by_user_id'   => null,
-                'updated_at'             => $now,
-            ]);
-
-        return $updated !== false;
+        return PersonConversionService::clearVisitorConversionMarkers(
+            (int) $affiliation['id'],
+            $parishId,
+            $now,
+            $db
+        );
     }
 
     /**

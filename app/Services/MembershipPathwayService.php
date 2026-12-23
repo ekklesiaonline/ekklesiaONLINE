@@ -284,6 +284,14 @@ class MembershipPathwayService
                 null,
                 $db
             );
+        } elseif (in_array($to, ['visitor', 'regular_attender'], true)
+            && ! in_array($from, ['visitor', 'regular_attender'], true)) {
+            PersonConversionService::clearVisitorConversionMarkers(
+                $affiliationId,
+                $parishId,
+                null,
+                $db
+            );
         }
 
         $db->transComplete();
