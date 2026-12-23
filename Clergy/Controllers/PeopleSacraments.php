@@ -85,6 +85,23 @@ class PeopleSacraments extends BaseController
         }
     }
 
+    private function resolveParticipantSubjectPersonId(array $participant, int $parishId): int
+    {
+        $recordPersonId = (int) ($participant['record_person_id'] ?? 0);
+        if ($recordPersonId > 0) {
+            return $recordPersonId;
+        }
+
+        $recordId = (int) ($participant['sacramental_record_id'] ?? 0);
+        if ($recordId <= 0) {
+            return 0;
+        }
+
+        $record = $this->sacramentalRecordService->findRecordInParish($recordId, $parishId);
+
+        return (int) ($record['person_id'] ?? 0);
+    }
+
     /**
      * Add a sacramental record for a person.
      */
@@ -444,7 +461,7 @@ class PeopleSacraments extends BaseController
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PARTICIPANT_NOT_FOUND'), 404);
         }
 
-        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($participant['person_id'] ?? 0))) {
+        if ($guardResponse = $this->guardSacramentSubjectMutation($this->resolveParticipantSubjectPersonId($participant, $parishId))) {
             return $guardResponse;
         }
 
@@ -520,7 +537,7 @@ class PeopleSacraments extends BaseController
             return $this->jsonResponse($this->apiErrorPayload(lang('App.errorNotFound'), 404, 'PARTICIPANT_NOT_FOUND'), 404);
         }
 
-        if ($guardResponse = $this->guardSacramentSubjectMutation((int) ($participant['person_id'] ?? 0))) {
+        if ($guardResponse = $this->guardSacramentSubjectMutation($this->resolveParticipantSubjectPersonId($participant, $parishId))) {
             return $guardResponse;
         }
 

@@ -78,7 +78,7 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
         }
         if (! empty($this->created['person'])) {
-            foreach (['sacramental_record', 'person_status_history', 'followup_log', 'call_task', 'parish_affiliation'] as $table) {
+            foreach (['sacramental_participant', 'sacramental_record', 'person_status_history', 'followup_log', 'call_task', 'parish_affiliation'] as $table) {
                 if ($this->db->tableExists($table)) {
                     $this->db->table($table)->whereIn('person_id', $this->created['person'])->delete();
                 }
@@ -89,6 +89,8 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             'clergy_ordination',
             'clergy_canonical_status',
             'leadership_position',
+            'sacramental_participant',
+            'sacramental_record',
             'user_person',
             'profile',
             'auth_identities',
@@ -888,6 +890,110 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertStringContainsString('Target,Person', $csv);
     }
 
+    public function testParticipantUpdateAndDeleteEnforceSacramentSubjectHierarchyGuard(): void
+    {
+        $this->ensureSacramentalParticipantTable();
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['parish.sacrament.edit']);
+
+        // Higher-ranked subject: dioceseadmin linked to a person in this parish.
+        $highPersonId = $this->insertRow('person', ['first_name' => 'High', 'last_name' => 'Subject']);
+        $highUserId = $this->createDioceseAdmin();
+        $this->insertRow('user_person', ['user_id' => $highUserId, 'person_id' => $highPersonId, 'is_primary' => 1]);
+        $this->db->table('profile')->where('user_id', $highUserId)->update([
+            'person_id' => $highPersonId,
+            'parish_id' => $parishId,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $highPersonId,
+            'parish_id' => $parishId,
+            'linked_user_id' => $highUserId,
+            'membership_status' => 'member',
+            'start_date' => date('Y-m-d', strtotime('-1 month')),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        // Lower-ranked lay participant and lay subject.
+        $lowParticipant = $this->createTargetPerson($parishId, 'member');
+        $lowSubject = $this->createTargetPerson($parishId, 'member');
+
+        $highRecordId = $this->insertRow('sacramental_record', [
+            'parish_id' => $parishId,
+            'person_id' => $highPersonId,
+            'sacrament_type' => 'baptism',
+            'sacrament_date' => '2026-01-11',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $guardedParticipantId = $this->insertRow('sacramental_participant', [
+            'sacramental_record_id' => $highRecordId,
+            'person_id' => $lowParticipant['personId'],
+            'participant_role' => 'sponsor',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $lowRecordId = $this->insertRow('sacramental_record', [
+            'parish_id' => $parishId,
+            'person_id' => $lowSubject['personId'],
+            'sacrament_type' => 'baptism',
+            'sacrament_date' => '2026-01-12',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $allowedParticipantId = $this->insertRow('sacramental_participant', [
+            'sacramental_record_id' => $lowRecordId,
+            'person_id' => $lowParticipant['personId'],
+            'participant_role' => 'sponsor',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->injectRealAuth($clericId);
+
+        // Updating a lower-ranked participant on a higher-ranked subject's record must be blocked.
+        $blockedUpdate = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/participant/' . $guardedParticipantId . '/update', [
+                'participant_role' => 'godparent',
+            ]);
+        self::assertSame(403, $blockedUpdate->response()->getStatusCode());
+        self::assertStringContainsString('TARGET_OUTRANKS_ACTOR', (string) $blockedUpdate->response()->getBody());
+
+        $stillSponsor = $this->db->table('sacramental_participant')->where('id', $guardedParticipantId)->get()->getRowArray();
+        self::assertSame('sponsor', (string) ($stillSponsor['participant_role'] ?? ''));
+
+        // Deleting a lower-ranked participant on a higher-ranked subject's record must be blocked.
+        $blockedDelete = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/participant/' . $guardedParticipantId . '/delete');
+        self::assertSame(403, $blockedDelete->response()->getStatusCode());
+        self::assertStringContainsString('TARGET_OUTRANKS_ACTOR', (string) $blockedDelete->response()->getBody());
+
+        $stillExists = $this->db->table('sacramental_participant')->where('id', $guardedParticipantId)->get()->getRowArray();
+        self::assertNotNull($stillExists);
+
+        // Updating and deleting a participant on a lower-ranked subject's record succeeds.
+        $allowedUpdate = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/participant/' . $allowedParticipantId . '/update', [
+                'participant_role' => 'witness',
+            ]);
+        self::assertSame(200, $allowedUpdate->response()->getStatusCode());
+
+        $updatedRow = $this->db->table('sacramental_participant')->where('id', $allowedParticipantId)->get()->getRowArray();
+        self::assertSame('witness', (string) ($updatedRow['participant_role'] ?? ''));
+
+        $allowedDelete = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/sacrament/participant/' . $allowedParticipantId . '/delete');
+        self::assertSame(200, $allowedDelete->response()->getStatusCode());
+
+        $deletedRow = $this->db->table('sacramental_participant')->where('id', $allowedParticipantId)->get()->getRowArray();
+        self::assertNull($deletedRow);
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
@@ -1314,6 +1420,25 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             $forge->addKey('id', true);
             $forge->createTable('expense', true);
         }
+    }
+
+    private function ensureSacramentalParticipantTable(): void
+    {
+        if ($this->db->tableExists('sacramental_participant')) {
+            return;
+        }
+
+        $forge = \Config\Database::forge();
+        $forge->addField([
+            'id'                    => ['type' => 'INTEGER', 'auto_increment' => true],
+            'sacramental_record_id' => ['type' => 'INTEGER', 'null' => false],
+            'person_id'             => ['type' => 'INTEGER', 'null' => false],
+            'participant_role'      => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => false],
+            'created_at'            => ['type' => 'DATETIME', 'null' => true],
+            'updated_at'            => ['type' => 'DATETIME', 'null' => true],
+        ]);
+        $forge->addKey('id', true);
+        $forge->createTable('sacramental_participant', true);
     }
 
     private function insertRow(string $table, array $data): int
