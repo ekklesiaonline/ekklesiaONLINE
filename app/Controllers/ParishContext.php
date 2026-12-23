@@ -21,16 +21,20 @@ class ParishContext extends BaseController
 
         $parishId = (int) ($this->request->getPost('parish_id') ?? 0);
         $authorized = $this->authorizedOperationalParishes();
+        $previousParishId = (int) ($this->getOperationalParishId() ?? 0);
 
         if ($parishId > 0 && isset($authorized[$parishId])) {
             session()->set('operational_parish_id', $parishId);
 
-            service('audit')->log('parish.operational_context.changed', [
-                'parish_id' => $parishId,
-                'entity_type' => 'parish',
-                'entity_id' => $parishId,
-                'new_values' => ['operational_parish_id' => $parishId],
-            ]);
+            if ($previousParishId !== $parishId) {
+                service('audit')->log('parish.operational_context.changed', [
+                    'parish_id' => $parishId,
+                    'entity_type' => 'parish',
+                    'entity_id' => $parishId,
+                    'old_values' => ['operational_parish_id' => $previousParishId],
+                    'new_values' => ['operational_parish_id' => $parishId],
+                ]);
+            }
         } else {
             session()->remove('operational_parish_id');
 

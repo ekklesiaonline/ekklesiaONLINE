@@ -1140,6 +1140,65 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertStringContainsString('RATE_LIMITED', (string) $throttled->getBody());
     }
 
+    public function testOperationalParishContextChangeSkipsNoopAuditAndIsThrottled(): void
+    {
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark Context Parish',
+            'congregation_type' => 'parish',
+        ]);
+
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishA, ['parish.register.edit'], [], true);
+        $this->grantAdditionalParishOffice($clericId, $parishB, ['parish.register.edit']);
+        $this->injectRealAuth($clericId);
+
+        // Switching from Parish A to Parish B writes 1 audit row.
+        $firstSwitch = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('context/set-operational-parish', [
+                'parish_id' => (string) $parishB,
+                'return_to' => '/people',
+            ]);
+        $firstSwitch->assertRedirectTo('/people');
+
+        $auditCountAfterSwitch = $this->db->table('audit_log')
+            ->where('action', 'parish.operational_context.changed')
+            ->countAllResults();
+        self::assertSame(1, $auditCountAfterSwitch);
+
+        // Reselecting already-active Parish B does not write a duplicate audit row.
+        $noopSwitch = $this->withSession(['operational_parish_id' => $parishB])
+            ->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('context/set-operational-parish', [
+                'parish_id' => (string) $parishB,
+                'return_to' => '/people',
+            ]);
+        $noopSwitch->assertRedirectTo('/people');
+
+        $auditCountAfterNoop = $this->db->table('audit_log')
+            ->where('action', 'parish.operational_context.changed')
+            ->countAllResults();
+        self::assertSame(1, $auditCountAfterNoop, 'Reselecting the active operational parish must not write a duplicate audit log.');
+
+        // Verify explicit 30/min throttle in ApiRateLimitFilter.
+        $request = $this->createStub(\CodeIgniter\HTTP\IncomingRequest::class);
+        $request->method('getMethod')->willReturn('POST');
+        $request->method('getPath')->willReturn('context/set-operational-parish');
+        $request->method('getIPAddress')->willReturn('203.0.113.77');
+
+        $rateLimitFilter = new \App\Filters\ApiRateLimitFilter();
+        for ($attempt = 1; $attempt <= 30; $attempt++) {
+            self::assertNull($rateLimitFilter->before($request));
+        }
+
+        $throttled = $rateLimitFilter->before($request);
+        self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $throttled);
+        self::assertSame(429, $throttled->getStatusCode());
+        self::assertStringContainsString('RATE_LIMITED', (string) $throttled->getBody());
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
