@@ -1497,6 +1497,90 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         self::assertSame(1, $this->db->table('person_note')->where('person_id', $alex['personId'])->countAllResults());
     }
 
+    public function testHistoricalAndSameDayVisitsDoNotReopenEndedVisitorAffiliation(): void
+    {
+        [, $parishId] = $this->seedHierarchy();
+        $endDate = date('Y-m-d', strtotime('-10 days'));
+
+        $historicalEmail = 'historical.visitor@example.org';
+        $historical = $this->createTargetPerson($parishId, 'visitor');
+        $this->db->table('person')->where('id', $historical['personId'])->update([
+            'first_name' => 'Alex',
+            'last_name'  => 'Historical',
+            'email'      => \App\Services\PersonContactService::encrypt($historicalEmail),
+            'email_hash' => \App\Services\PersonContactService::emailIndex($historicalEmail),
+        ]);
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $historical['personId'])
+            ->where('parish_id', $parishId)
+            ->update(['end_date' => $endDate]);
+
+        $sameDayEmail = 'sameday.visitor@example.org';
+        $sameDay = $this->createTargetPerson($parishId, 'visitor');
+        $this->db->table('person')->where('id', $sameDay['personId'])->update([
+            'first_name' => 'Sam',
+            'last_name'  => 'SameDay',
+            'email'      => \App\Services\PersonContactService::encrypt($sameDayEmail),
+            'email_hash' => \App\Services\PersonContactService::emailIndex($sameDayEmail),
+        ]);
+        $this->db->table('parish_affiliation')
+            ->where('person_id', $sameDay['personId'])
+            ->where('parish_id', $parishId)
+            ->update(['end_date' => $endDate]);
+
+        $directory = new \App\Services\VisitorDirectoryService();
+
+        // 1. Historical visit before end_date must NOT clear end_date.
+        \App\Services\VisitorIntakeService::record([
+            'first_name' => 'Alex',
+            'last_name'  => 'Historical',
+            'email'      => $historicalEmail,
+            'visit_date' => date('Y-m-d', strtotime('-17 days')),
+        ], $parishId);
+
+        $historicalRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $historical['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertSame($endDate, (string) ($historicalRow['end_date'] ?? ''));
+        self::assertFalse($directory->visitorAffiliationExists($historical['personId'], $parishId));
+
+        // 2. Same-day visit (visit_date === end_date) must NOT clear end_date.
+        \App\Services\VisitorIntakeService::record([
+            'first_name' => 'Sam',
+            'last_name'  => 'SameDay',
+            'email'      => $sameDayEmail,
+            'visit_date' => $endDate,
+        ], $parishId);
+
+        $sameDayRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $sameDay['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertSame($endDate, (string) ($sameDayRow['end_date'] ?? ''));
+        self::assertFalse($directory->visitorAffiliationExists($sameDay['personId'], $parishId));
+
+        // 3. A subsequent visit strictly after end_date reopens the visitor affiliation.
+        \App\Services\VisitorIntakeService::record([
+            'first_name' => 'Alex',
+            'last_name'  => 'Historical',
+            'email'      => $historicalEmail,
+            'visit_date' => date('Y-m-d', strtotime('-3 days')),
+        ], $parishId);
+
+        $reopenedRow = $this->db->table('parish_affiliation')
+            ->where('person_id', $historical['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+        self::assertNull($reopenedRow['end_date'] ?? null);
+        self::assertSame('visitor', (string) ($reopenedRow['membership_status'] ?? ''));
+        self::assertSame(0, (int) ($reopenedRow['is_member'] ?? 0));
+        self::assertTrue($directory->visitorAffiliationExists($historical['personId'], $parishId));
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------

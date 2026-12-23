@@ -813,12 +813,20 @@ class MemberParishAffiliationModel extends BaseTenantModel
     /**
      * Reopen an ended visitor-pipeline affiliation (e.g. a detached member
      * returning via visitor intake) without granting membership.
+     *
+     * Only visits strictly after the recorded end_date ($visitDate > $endDate)
+     * reopen the affiliation; historical imports and same-day visits leave
+     * end_date intact so prior detachments are never undone.
      */
-    public function reopenEndedVisitorAffiliation(int $personId, int $parishId): bool
+    public function reopenEndedVisitorAffiliation(int $personId, int $parishId, ?string $visitDate = null): bool
     {
         if ($personId <= 0 || $parishId <= 0) {
             return false;
         }
+
+        $effectiveVisitDate = ($visitDate !== null && trim($visitDate) !== '')
+            ? substr(trim($visitDate), 0, 10)
+            : date('Y-m-d');
 
         $existing = $this->forParish($parishId)
             ->where('person_id', $personId)
@@ -828,6 +836,11 @@ class MemberParishAffiliationModel extends BaseTenantModel
             ->first();
 
         if (! is_array($existing)) {
+            return false;
+        }
+
+        $endDate = substr(trim((string) ($existing['end_date'] ?? '')), 0, 10);
+        if ($endDate === '' || $effectiveVisitDate <= $endDate) {
             return false;
         }
 
