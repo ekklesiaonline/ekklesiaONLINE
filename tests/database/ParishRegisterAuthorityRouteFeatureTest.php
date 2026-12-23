@@ -751,6 +751,43 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         );
     }
 
+    public function testSecretaryDashboardHidesFinanceExportWithoutFinanceOversightAndShowsWithOversight(): void
+    {
+        [, $parishId] = $this->seedHierarchy();
+
+        $userId = $this->insertRow('users', ['username' => 'vsec.' . uniqid(), 'active' => 1]);
+        $this->insertRow('auth_identities', ['user_id' => $userId, 'type' => 'email_password', 'secret' => 'vsec.' . uniqid() . '@example.org']);
+        $this->insertRow('profile', ['user_id' => $userId, 'parish_id' => $parishId, 'first_name' => 'Vestry', 'last_name' => 'Secretary']);
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'vestry_secretary', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->injectRealAuth($userId);
+
+        $dashboardResponse = $this->get('parish/secretary');
+        self::assertSame(200, $dashboardResponse->response()->getStatusCode());
+        self::assertStringNotContainsString(
+            'reports/export',
+            (string) $dashboardResponse->response()->getBody(),
+            'Standard vestry secretary without finance oversight must not see a dead reports/export link.'
+        );
+
+        $exportResponse = $this->get('reports/export');
+        self::assertTrue(
+            $exportResponse->isRedirect() || $exportResponse->response()->getStatusCode() >= 400,
+            'Standard vestry secretary must remain blocked from reports/export.'
+        );
+
+        // Granting the finance group enables effective finance oversight in that parish.
+        $this->insertRow('auth_groups_users', ['user_id' => $userId, 'group' => 'finance', 'created_at' => date('Y-m-d H:i:s')]);
+        $this->injectRealAuth($userId);
+
+        $oversightDashboard = $this->get('parish/secretary');
+        self::assertSame(200, $oversightDashboard->response()->getStatusCode());
+        self::assertStringContainsString(
+            'reports/export',
+            (string) $oversightDashboard->response()->getBody(),
+            'Secretary with effective finance oversight should see the reports/export action.'
+        );
+    }
+
     // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
