@@ -27,7 +27,8 @@ This table defines the baseline least-privilege policy used by the canonical sid
 | Services | `service.view` | `dioceseadmin`, `parishadmin`, `clergy`, `volunteer_coordinator`, `worship_coordinator`, `worship_volunteer` |
 | Attendance reports | `attendance.view` | `parishadmin`, `clergy`, `worship_coordinator`, `worship_volunteer` |
 | Visitors (directory, intake, import) | `visitor.view`, `visitor.create` | `parishadmin`, `clergy`, `followup_coordinator` |
-| Visitor edits, promote/demote, member promotion | `visitor.edit` | `parishadmin`, `clergy`, `followup_coordinator` |
+| Visitor edits and pastoral attender transitions (`promote-attender`, `demote`) | `visitor.edit` | `parishadmin`, `clergy`, `followup_coordinator` |
+| Canonical register admission/removal (`promote`, `revert-conversion`) | `parish.register.edit` + scoped dual path | `parishadmin` and verified parish clergy-in-charge office grant; never the generic `clergy` group alone |
 | Visitor deletion | `visitor.delete` | `parishadmin`, `clergy` |
 | Follow-up sequences, tasks, dispatch | `followup.manage` | `parishadmin`, `clergy`, `followup_coordinator` |
 | Follow-up read-only (queue, timeline) | `followup.view` | `parishadmin`, `clergy`, `followup_coordinator`, `followup_volunteer` |
@@ -36,14 +37,25 @@ This table defines the baseline least-privilege policy used by the canonical sid
 | Chart of Accounts (Diocesan) | `diocese.admin` | `dioceseadmin` |
 | Chart of Accounts (Parish) | `parishadmin` OR `finance.manage` (nested: `finance.view`) | `parishadmin`, `finance` |
 | Chart of Accounts (System) (`/system/chart-of-accounts/*`) | `system.admin` | `systemadmin` |
-| Finance section visibility | `donation.view` OR `expense.view` OR `finance.view` OR `finance.manage` | `parishadmin`, `finance` and separately authorized operational actors |
+| Finance section visibility | `donation.view` OR `expense.view` OR `finance.view` OR `finance.manage` OR `budget.view` OR `fund.view` | `parishadmin`, `finance` and separately authorized operational actors |
+| Donations / expenses | read: `donation.view` / `expense.view`; writes use the corresponding `.create`, `.edit`, or `.delete` key | `parishadmin`, `finance` |
+| Budgets | read/exports: `finance.view` OR `budget.view`; save/clone: `finance.manage` | `parishadmin`, `finance` and verified parish clergy-in-charge read-only oversight |
+| Banking | `finance.view`; mutations: `finance.manage` | `parishadmin`, `finance` |
+| Funds | aggregate read/exports: `finance.view` OR `fund.view`; donor-level drilldown strictly `finance.view`; mutations: `finance.manage` | `parishadmin`, `finance` and verified parish clergy-in-charge aggregate read-only oversight |
 | Pledges (inside Finance) | `finance.manage` | `parishadmin`, `finance` |
 | Volunteers | `volunteer.manage` | `parishadmin`, `volunteer_coordinator` |
 | Volunteer schedules | `volunteer.schedule` | `parishadmin`, `volunteer_coordinator` |
 | Events | `event.view` | `parishadmin`, `clergy`, `volunteer_coordinator`, `worship_coordinator` |
 | Worship planning | `worship.view` | `parishadmin`, `clergy`, `volunteer_coordinator`, `worship_coordinator`, `worship_volunteer` |
-| Reports | `report.view` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy`, `finance`, `vestry_secretary` |
+| Finance reports (`/reports*`) | `finance.report.view` OR `finance.view`; either path also requires scoped operational parish oversight | `parishadmin`, `finance` and verified parish clergy-in-charge read-only oversight; generic clergy `report.view` is insufficient |
+| Legacy/non-finance report surfaces, including the worship `/parochial-report` workflow | `report.view` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy`, `finance`, `vestry_secretary` |
 | Parishes management | `parishes.edit` | `dioceseadmin` within the assigned diocese |
+
+The `adminFinanceBoundary` filter independently hard-blocks province and
+diocesan admins from finance routes, including dual-role users. Office-clergy
+finance capabilities are oversight reads only: they do not open donor-level
+drilldown, budget save/clone, donations, expenses, banking, journal entries,
+accounting periods, pledges, or legacy member-edit surfaces.
 
 ## Clergy and deanery authorization (additive to the menu baseline)
 
@@ -54,9 +66,10 @@ The Shield admin priorities (`systemadmin=4`, `provinceadmin=3`, `dioceseadmin=2
 | Deanery structure and dated membership | `diocese.admin` + `deanery.manage` | Diocesan app admin; selected deanery and parish must both belong to the admin's actual diocese. |
 | Appointment creation and edits | `leadership_position.manage` | Parish admin: own parish; diocesan app admin: assigned diocese and its descendant parishes/deaneries. No implied province access. Clergy offices start **unapproved**. |
 | Ordination verification and clergy-office review | `clergy.ordination.verify` / `clergy.appointment.manage` | Current ordinary or distinct, documented, active diocesan delegate; no self-review. Legacy `clergy` group and candidate rows do not grant either. |
-| Cathedral dean | Office grant; e.g. `pastoral.parish.manage`, `registration.moderate`, `governance.report.finalize_clergy` | Verified priest, current approved `cathedral_dean` parish office, `pastoral_in_charge = 1`, congregation explicitly typed `cathedral`, and that cathedral's report. No diocese-admin rights. |
+| Parish-charge register, sacrament, and finance capabilities | `parish.register.edit`, `parish.sacrament.edit`, `finance.report.view`, `budget.view`, `fund.view` | Verified priest and current approved `rector`, `priest_in_charge`, `interim_rector`, or `vicar` office for the exact parish; `cathedral_dean` only when the congregation is explicitly typed `cathedral` and `pastoral_in_charge = 1`. Finance keys are aggregate read-only oversight only: no donor-level drilldown, finance CRUD, or legacy member/finance write surfaces. Backfill pre-existing approved offices with `php spark clergy:provision-parish-clergy-grants [--apply]`. |
+| Cathedral dean | Office grant; charge-only keys include `pastoral.parish.manage`, `registration.moderate`, `governance.report.finalize_clergy`, plus the five parish-charge keys above | Verified priest, current approved `cathedral_dean` parish office, `pastoral_in_charge = 1` for charge-only keys, and congregation explicitly typed `cathedral`; report finalization is limited to that cathedral's report. No diocese-admin rights. |
 | Regional/deanery dean | `deanery.coordinate`, `pastoral.parish.view` | Verified priest and approved office in one deanery; only current member parishes. No finance, parish manage, report finalization, or diocesan approval. |
-| Rector / priest-in-charge / interim / vicar | `pastoral.parish.view`, `.manage`, `registration.moderate`, `governance.report.finalize_clergy` | Verified priest and current approved office for the report's parish; unrelated deanery or diocesan status is insufficient. |
+| Rector / priest-in-charge / interim / vicar | `pastoral.parish.view`, `.manage`, `registration.moderate`, `governance.report.finalize_clergy`, plus the five parish-charge keys above | Verified priest and current approved office for the exact parish; unrelated deanery or diocesan status is insufficient. |
 | Parish registration moderation | `registration.moderate` (hard delete: `member.delete`) | Dual-path parish gate (`parishadmin` excluding `provinceadmin`, or verified pastor-in-charge office grant restricted to `member`-only approvals). Requires ban reason; diocesan consultation keeps request in parish queue; diocesan oversight is count-only; province excluded. Backfill with `php spark clergy:provision-registration-moderate [--apply]` (revocation-safe and batch-atomic; returns `EXIT_ERROR` on failure). See `docs/REGISTRATION_MODERATION_AUTHORITY.md`. |
 | Diocesan ordinary | `governance.diocese.approve`, scoped reviewer permissions | Verified bishop with the one current approved `diocesan_bishop` office for the report's diocese. A suffragan/coadjutor/assistant requires a separate dated delegation to approve. |
 | Warden, clerk or local mission signer | `governance.report.approve_warden` or `.certify_clerk` | Distinct, reviewed lay appointment in the same parish/mission and the required signer group; neither a technical admin group nor a blank role code suffices. |
