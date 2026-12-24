@@ -88,6 +88,8 @@ return [
     'microsoftOAuthError'  => 'No se pudo iniciar la autorización de Microsoft. Inténtelo de nuevo.',
     'microsoftConnectFailed' => 'La autorización de Microsoft falló o fue cancelada. Inténtelo de nuevo.',
     'microsoftConnected'   => 'Cuenta de Microsoft conectada.',
+    'microsoftConnectedSenderMismatch' => 'Se guardó la cuenta de Microsoft {0}, pero no se activó el transporte porque el correo del remitente del sistema no coincide. Actualice el correo del remitente a {0} y luego seleccione Microsoft Graph (OAuth2).',
+    'microsoftSenderMismatchSave' => 'El correo efectivo del remitente del sistema debe coincidir con la cuenta de Microsoft conectada ({0}) antes de usar Microsoft Graph.',
     'microsoftDisconnected' => 'Cuenta de Microsoft desconectada.',
     'microsoftNoRefreshToken' => 'Microsoft no devolvió un token de actualización. Vuelva a conectar y apruebe todos los permisos solicitados.',
     'microsoftAccountDiscoveryFailed' => 'No se pudo determinar la dirección de correo de Microsoft autorizada. Intente conectar de nuevo.',

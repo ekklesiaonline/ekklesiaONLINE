@@ -195,7 +195,19 @@ final class EmailSettingsServiceTest extends CIUnitTestCase
         $settings = model(SystemSettingModel::class);
         $settings->setValue('email.ms_refresh_token', (string) DataEncryption::encrypt('ms-rt-1'), 'string', 'email');
         $settings->setValue('email.ms_account_email', 'ekklesiaonline@outlook.com', 'string', 'email');
+        $settings->setValue('email.from_email', 'no-reply@example.org', 'string', 'email');
 
+        // Granted, but System From email does not match connected mailbox -> rejected.
+        $errors = $service->save(self::SCOPE, [
+            'section'        => 'smtp',
+            'enabled'        => '1',
+            'mail_transport' => 'microsoft_graph',
+        ], true);
+        $this->assertArrayHasKey('mail_transport', $errors);
+        $this->assertNotSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
+
+        // Align System From email -> microsoft_graph persists.
+        $settings->setValue('email.from_email', 'ekklesiaonline@outlook.com', 'string', 'email');
         $errors = $service->save(self::SCOPE, [
             'section'          => 'smtp',
             'enabled'          => '1',
@@ -206,6 +218,15 @@ final class EmailSettingsServiceTest extends CIUnitTestCase
         $this->assertSame([], $errors);
         $this->assertSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
         $this->assertSame('ekklesiaonline@outlook.com', (string) $settings->getValue('email.ms_account_email'));
+
+        // Changing System From email away while microsoft_graph is active -> rejected.
+        $errors = $service->save(self::SCOPE, [
+            'section'    => 'identity',
+            'enabled'    => '1',
+            'from_email' => 'other@example.org',
+        ], true);
+        $this->assertArrayHasKey('from_email', $errors);
+        $this->assertSame('ekklesiaonline@outlook.com', (string) $settings->getValue('email.from_email'));
 
         $current = $service->currentSettings(self::SCOPE);
         $this->assertSame('microsoft_graph', $current['values']['mail_transport']);

@@ -88,6 +88,8 @@ return [
     'microsoftOAuthError'  => 'Impossible de démarrer l\'autorisation Microsoft. Réessayez.',
     'microsoftConnectFailed' => 'L\'autorisation Microsoft a échoué ou a été annulée. Réessayez.',
     'microsoftConnected'   => 'Compte Microsoft connecté.',
+    'microsoftConnectedSenderMismatch' => 'Le compte Microsoft {0} a été enregistré, mais le transport actif n\'a pas été basculé car l\'adresse e-mail de l\'expéditeur système ne correspond pas. Mettez à jour l\'e-mail de l\'expéditeur vers {0}, puis sélectionnez Microsoft Graph (OAuth2).',
+    'microsoftSenderMismatchSave' => 'L\'adresse e-mail effective de l\'expéditeur système doit correspondre au compte Microsoft connecté ({0}) avant d\'utiliser Microsoft Graph.',
     'microsoftDisconnected' => 'Compte Microsoft déconnecté.',
     'microsoftNoRefreshToken' => 'Microsoft n\'a pas renvoyé de jeton d\'actualisation. Reconnectez et approuvez toutes les autorisations demandées.',
     'microsoftAccountDiscoveryFailed' => 'Impossible de déterminer l\'adresse Microsoft autorisée. Essayez de reconnecter.',

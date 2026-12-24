@@ -173,6 +173,37 @@ class EmailSettingsService
                 $tierId = isset($scope['id']) ? (int) $scope['id'] : null;
                 if (!$msOAuth->hasGrant((string) $scope['type'], $tierId)) {
                     $errors['mail_transport'] = lang('Email.microsoftNotConnectedSave');
+                } else {
+                    $connectedEmail = (string) ($msOAuth->accountEmail((string) $scope['type'], $tierId) ?? '');
+                    $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
+                    if ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0) {
+                        $errors['mail_transport'] = lang('Email.microsoftSenderMismatchSave', [$connectedEmail]);
+                    }
+                }
+            }
+        }
+
+        // Prevent System/organisation identity saves from creating a mismatch
+        // with an active System Microsoft Graph transport.
+        if (in_array((string) $scope['type'], ['system', 'organisation'], true)
+            && array_key_exists('email.from_email', $values)
+            && !isset($errors['from_email'])) {
+            $msOAuth = $msOAuth ?? new MicrosoftOAuthService($this->config);
+            $systemTransportAfter = ($scope['type'] === 'system' && array_key_exists('email.mail_transport', $values))
+                ? (string) $values['email.mail_transport']
+                : $msOAuth->transportAt('system');
+
+            $systemEnabledRaw = ($scope['type'] === 'system' && array_key_exists('email.enabled', $values))
+                ? $values['email.enabled']
+                : $this->config->getSettingForTier('system', null, 'email.enabled', null);
+            $systemEnabledAfter = $systemEnabledRaw === null
+                || !in_array(strtolower((string) $systemEnabledRaw), ['0', 'false', 'no', 'off'], true);
+
+            if ($systemTransportAfter === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH && $systemEnabledAfter) {
+                $connectedEmail = (string) ($msOAuth->accountEmail('system') ?? '');
+                $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
+                if ($connectedEmail !== '' && ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0)) {
+                    $errors['from_email'] = lang('Email.microsoftSenderMismatchSave', [$connectedEmail]);
                 }
             }
         }
@@ -432,6 +463,46 @@ class EmailSettingsService
             'province'=> ['province_id' => (int) $scope['id']],
             default   => [],
         };
+    }
+
+    /**
+     * Resolve what the effective System From email would be after applying
+     * $values to $scope, mirroring EmailScopeService::senderConfig([]).
+     *
+     * @param array{type: string, id: int|null} $scope
+     * @param array<string,string>              $values
+     */
+    private function resolvedSystemFromEmailAfterSave(array $scope, array $values): string
+    {
+        $fallback = (new \Config\Email())->fromEmail;
+
+        if ($this->config->isSettingLocked('email.from_email')) {
+            $lockedVal = ($scope['type'] === 'system' && array_key_exists('email.from_email', $values))
+                ? $values['email.from_email']
+                : $this->config->getSettingForTier('system', null, 'email.from_email', $fallback);
+
+            return trim((string) $lockedVal);
+        }
+
+        foreach (['organisation', 'system'] as $tier) {
+            $enabledRaw = ($scope['type'] === $tier && array_key_exists('email.enabled', $values))
+                ? $values['email.enabled']
+                : $this->config->getSettingForTier($tier, null, 'email.enabled', null);
+            $enabled = $enabledRaw === null
+                || !in_array(strtolower((string) $enabledRaw), ['0', 'false', 'no', 'off'], true);
+            if (!$enabled) {
+                continue;
+            }
+
+            $fromVal = ($scope['type'] === $tier && array_key_exists('email.from_email', $values))
+                ? $values['email.from_email']
+                : $this->config->getSettingForTier($tier, null, 'email.from_email', null);
+            if ($fromVal !== null) {
+                return trim((string) $fromVal);
+            }
+        }
+
+        return trim($fallback);
     }
 
     /**

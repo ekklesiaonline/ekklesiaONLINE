@@ -191,12 +191,12 @@ class MicrosoftOAuthService
 
     /**
      * @param array<string,mixed> $state verified state payload
-     * @return array{ok: bool, tier: string, email: ?string, error: ?string}
+     * @return array{ok: bool, tier: string, email: ?string, error: ?string, transport_activated: bool}
      */
     public function handleCallback(string $code, array $state): array
     {
         $tier   = (string) ($state['tier'] ?? '');
-        $result = ['ok' => false, 'tier' => $tier, 'email' => null, 'error' => null];
+        $result = ['ok' => false, 'tier' => $tier, 'email' => null, 'error' => null, 'transport_activated' => false];
 
         if (!$this->supportsTier($tier)) {
             $result['error'] = 'MS_OAUTH_BAD_STATE';
@@ -235,12 +235,23 @@ class MicrosoftOAuthService
             return $result;
         }
 
-        $this->persistGrant($tier, $refreshToken, $email);
+        $activated = $this->persistGrant($tier, $refreshToken, $email);
 
-        $result['ok']    = true;
-        $result['email'] = $email;
+        $result['ok']                  = true;
+        $result['email']               = $email;
+        $result['transport_activated'] = $activated;
 
         return $result;
+    }
+
+    /**
+     * Effective System-tier From address (organisation -> system -> Config\Email).
+     */
+    public function effectiveSystemFromEmail(): string
+    {
+        $sender = (new EmailScopeService($this->config, null, $this->emailConfig))->senderConfig([]);
+
+        return trim((string) ($sender['from_email'] ?? ''));
     }
 
     // ------------------------------------------------------------------
@@ -502,12 +513,25 @@ class MicrosoftOAuthService
         }
     }
 
-    private function persistGrant(string $tier, string $refreshToken, string $email): void
+    /**
+     * Persist the encrypted refresh token and mailbox email. Activates the
+     * Microsoft Graph transport only when the effective System From address
+     * already matches the connected mailbox so sign-in/credential mail
+     * cannot break.
+     */
+    private function persistGrant(string $tier, string $refreshToken, string $email): bool
     {
         $this->config->setSettingForTier($tier, null, self::SETTING_REFRESH_TOKEN, DataEncryption::encrypt($refreshToken) ?? '', true);
         $this->config->setSettingForTier($tier, null, self::SETTING_ACCOUNT_EMAIL, $email, false);
-        $this->config->setSettingForTier($tier, null, self::SETTING_TRANSPORT, self::TRANSPORT_MICROSOFT_GRAPH, false);
         unset($this->tokenCache[$tier]);
+
+        $effectiveFrom = $this->effectiveSystemFromEmail();
+        $matches       = $effectiveFrom !== '' && strcasecmp($effectiveFrom, $email) === 0;
+        if ($matches) {
+            $this->config->setSettingForTier($tier, null, self::SETTING_TRANSPORT, self::TRANSPORT_MICROSOFT_GRAPH, false);
+        }
+
+        return $matches;
     }
 
     protected function storeStateNonce(string $nonce): void

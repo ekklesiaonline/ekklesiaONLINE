@@ -101,6 +101,7 @@ final class MicrosoftOAuthServiceTest extends CIUnitTestCase
 
     public function testHandleCallbackPersistsEncryptedRefreshTokenAndMail(): void
     {
+        $this->config->stored['system']['email.from_email'] = 'ekklesiaonline@outlook.com';
         $this->service->httpResponses = [
             ['status' => 200, 'body' => (string) json_encode(['access_token' => 'at-1', 'refresh_token' => 'rt-1'])],
             ['status' => 200, 'body' => (string) json_encode(['mail' => 'EkklesiaOnline@Outlook.com'])],
@@ -109,6 +110,7 @@ final class MicrosoftOAuthServiceTest extends CIUnitTestCase
         $result = $this->service->handleCallback('auth-code', ['tier' => 'system', 'user_id' => 1]);
 
         $this->assertTrue($result['ok']);
+        $this->assertTrue($result['transport_activated']);
         $this->assertSame('ekklesiaonline@outlook.com', $result['email']);
         $this->assertSame('ekklesiaonline@outlook.com', $this->config->stored['system']['email.ms_account_email'] ?? null);
         $this->assertSame('microsoft_graph', $this->config->stored['system']['email.mail_transport'] ?? null);
@@ -116,6 +118,23 @@ final class MicrosoftOAuthServiceTest extends CIUnitTestCase
         $rawToken = (string) ($this->config->stored['system']['email.ms_refresh_token'] ?? '');
         $this->assertStringStartsWith('enc:v1:', $rawToken);
         $this->assertSame('rt-1', DataEncryption::decrypt($rawToken));
+    }
+
+    public function testHandleCallbackWithMismatchedSenderKeepsExistingTransport(): void
+    {
+        $this->config->stored['system']['email.from_email']     = 'no-reply@example.org';
+        $this->config->stored['system']['email.mail_transport'] = 'smtp_password';
+        $this->service->httpResponses = [
+            ['status' => 200, 'body' => (string) json_encode(['access_token' => 'at-1', 'refresh_token' => 'rt-1'])],
+            ['status' => 200, 'body' => (string) json_encode(['mail' => 'ekklesiaonline@outlook.com'])],
+        ];
+
+        $result = $this->service->handleCallback('auth-code', ['tier' => 'system', 'user_id' => 1]);
+
+        $this->assertTrue($result['ok']);
+        $this->assertFalse($result['transport_activated']);
+        $this->assertSame('ekklesiaonline@outlook.com', $this->config->stored['system']['email.ms_account_email'] ?? null);
+        $this->assertSame('smtp_password', $this->config->stored['system']['email.mail_transport'] ?? null);
     }
 
     public function testHandleCallbackFallsBackToUserPrincipalName(): void
@@ -248,6 +267,11 @@ class FakeMsOAuthConfig extends ConfigurationService
 
     public function __construct()
     {
+    }
+
+    public function isSettingLocked(string $key): bool
+    {
+        return false;
     }
 
     public function getSettingForTier(string $tier, ?int $id, string $key, mixed $default = null): mixed

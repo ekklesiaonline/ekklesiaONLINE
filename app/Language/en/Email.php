@@ -88,6 +88,8 @@ return [
     'microsoftOAuthError'  => 'Could not start Microsoft authorization. Try again.',
     'microsoftConnectFailed' => 'Microsoft authorization failed or was cancelled. Try again.',
     'microsoftConnected'   => 'Microsoft account connected.',
+    'microsoftConnectedSenderMismatch' => 'Microsoft account {0} was saved, but the active transport was not switched because the System From Email does not match it. Update From Email to {0} and then select Microsoft Graph (OAuth2).',
+    'microsoftSenderMismatchSave' => 'The effective System From Email must match the connected Microsoft account ({0}) before using Microsoft Graph.',
     'microsoftDisconnected' => 'Microsoft account disconnected.',
     'microsoftNoRefreshToken' => 'Microsoft did not return a refresh token. Reconnect and approve all requested permissions.',
     'microsoftAccountDiscoveryFailed' => 'Could not determine the authorized Microsoft email address. Try connecting again.',

@@ -87,6 +87,7 @@ final class MicrosoftOAuthSettingsFeatureTest extends CIUnitTestCase
         $adminId = $this->insertUser('ms.save.creds');
         $this->injectAuth($adminId, ['system.admin'], ['systemadmin']);
         $this->seedMicrosoftGrant();
+        model(\App\Models\SystemSettingModel::class)->setValue('email.from_email', 'ekklesiaonline@outlook.com', 'string', 'email');
 
         $this->withHeaders([csrf_header() => csrf_hash()])
             ->post('system/email', [
@@ -103,6 +104,27 @@ final class MicrosoftOAuthSettingsFeatureTest extends CIUnitTestCase
         self::assertNotNull($tokenRow);
         self::assertSame('seeded-ms-refresh', DataEncryption::decrypt((string) $tokenRow['setting_value']));
         $this->assertSystemSetting('email.ms_account_email', 'ekklesiaonline@outlook.com');
+    }
+
+    public function testSaveMicrosoftTransportRejectedWhenSystemFromDoesNotMatch(): void
+    {
+        $adminId = $this->insertUser('ms.save.mismatch');
+        $this->injectAuth($adminId, ['system.admin'], ['systemadmin']);
+
+        $settings = model(\App\Models\SystemSettingModel::class);
+        $settings->setValue('email.ms_refresh_token', (string) DataEncryption::encrypt('seeded-ms-refresh'), 'string', 'email', true);
+        $settings->setValue('email.ms_account_email', 'ekklesiaonline@outlook.com', 'string', 'email');
+        $settings->setValue('email.mail_transport', 'smtp_password', 'string', 'email');
+        $settings->setValue('email.from_email', 'no-reply@example.org', 'string', 'email');
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->post('system/email', [
+                'scope_type'     => 'system',
+                'mail_transport' => 'microsoft_graph',
+            ]);
+
+        $response->assertOK();
+        $this->assertSystemSetting('email.mail_transport', 'smtp_password');
     }
 
     public function testCallbackRejectsTamperedExpiredAndUnknownNonce(): void

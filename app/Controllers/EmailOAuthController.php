@@ -150,15 +150,22 @@ class EmailOAuthController extends BaseController
                 ->with('error', $this->microsoftOAuthErrorMessage($errorCode));
         }
 
+        $activated = (bool) ($result['transport_activated'] ?? false);
+
         $this->audit()->log('email_settings.microsoft_oauth_connected', [
             'user_id'    => (int) (auth()->id() ?? 0),
             'scope_type' => $tier,
             'entity_id'  => 0,
-            'result'     => 'connected',
+            'result'     => $activated ? 'connected' : 'connected_sender_mismatch',
         ]);
 
+        if ($activated) {
+            return redirect()->to($settingsUrl)
+                ->with('success', lang('Email.microsoftConnected'));
+        }
+
         return redirect()->to($settingsUrl)
-            ->with('success', lang('Email.microsoftConnected'));
+            ->with('warning', lang('Email.microsoftConnectedSenderMismatch', [(string) ($result['email'] ?? '')]));
     }
 
     /**
