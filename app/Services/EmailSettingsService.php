@@ -173,7 +173,7 @@ class EmailSettingsService
                 $tierId = isset($scope['id']) ? (int) $scope['id'] : null;
                 if (!$msOAuth->hasGrant((string) $scope['type'], $tierId)) {
                     $errors['mail_transport'] = lang('Email.microsoftNotConnectedSave');
-                } else {
+                } elseif ($this->isSystemTierEnabledAfterSave($scope, $values)) {
                     $connectedEmail = (string) ($msOAuth->accountEmail((string) $scope['type'], $tierId) ?? '');
                     $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
                     if ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0) {
@@ -183,23 +183,20 @@ class EmailSettingsService
             }
         }
 
-        // Prevent System/organisation identity saves from creating a mismatch
-        // with an active System Microsoft Graph transport.
+        // Prevent System/organisation identity or enablement saves from
+        // activating or leaving an active System Microsoft Graph transport
+        // with a mismatched From address.
         if (in_array((string) $scope['type'], ['system', 'organisation'], true)
-            && array_key_exists('email.from_email', $values)
-            && !isset($errors['from_email'])) {
+            && (array_key_exists('email.from_email', $values) || array_key_exists('email.enabled', $values))
+            && !isset($errors['from_email'])
+            && !isset($errors['mail_transport'])) {
             $msOAuth = $msOAuth ?? new MicrosoftOAuthService($this->config);
             $systemTransportAfter = ($scope['type'] === 'system' && array_key_exists('email.mail_transport', $values))
                 ? (string) $values['email.mail_transport']
                 : $msOAuth->transportAt('system');
 
-            $systemEnabledRaw = ($scope['type'] === 'system' && array_key_exists('email.enabled', $values))
-                ? $values['email.enabled']
-                : $this->config->getSettingForTier('system', null, 'email.enabled', null);
-            $systemEnabledAfter = $systemEnabledRaw === null
-                || !in_array(strtolower((string) $systemEnabledRaw), ['0', 'false', 'no', 'off'], true);
-
-            if ($systemTransportAfter === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH && $systemEnabledAfter) {
+            if ($systemTransportAfter === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH
+                && $this->isSystemTierEnabledAfterSave($scope, $values)) {
                 $connectedEmail = (string) ($msOAuth->accountEmail('system') ?? '');
                 $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
                 if ($connectedEmail !== '' && ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0)) {
@@ -463,6 +460,22 @@ class EmailSettingsService
             'province'=> ['province_id' => (int) $scope['id']],
             default   => [],
         };
+    }
+
+    /**
+     * Whether the System tier will be enabled after applying $values to $scope.
+     *
+     * @param array{type: string, id: int|null} $scope
+     * @param array<string,string>              $values
+     */
+    private function isSystemTierEnabledAfterSave(array $scope, array $values): bool
+    {
+        $raw = ($scope['type'] === 'system' && array_key_exists('email.enabled', $values))
+            ? $values['email.enabled']
+            : $this->config->getSettingForTier('system', null, 'email.enabled', null);
+
+        return $raw === null
+            || !in_array(strtolower((string) $raw), ['0', 'false', 'no', 'off'], true);
     }
 
     /**

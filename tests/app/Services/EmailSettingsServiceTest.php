@@ -247,4 +247,43 @@ final class EmailSettingsServiceTest extends CIUnitTestCase
         $settings = model(SystemSettingModel::class);
         $this->assertNotSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
     }
+
+    public function testMicrosoftGraphCanBeStagedWhileSystemDisabledAndValidatedOnEnable(): void
+    {
+        $settings = model(SystemSettingModel::class);
+        $settings->setValue('email.enabled', '0', 'string', 'email');
+        $settings->setValue('email.ms_refresh_token', (string) DataEncryption::encrypt('ms-rt-1'), 'string', 'email');
+        $settings->setValue('email.ms_account_email', 'ekklesiaonline@outlook.com', 'string', 'email');
+        $settings->setValue('email.from_email', 'mismatch@example.org', 'string', 'email');
+
+        // Transport form omits enabled; staging microsoft_graph while System
+        // tier is disabled succeeds even though stored/fallback From differs.
+        $service = new EmailSettingsService();
+        $errors  = $service->save(self::SCOPE, [
+            'section'        => 'smtp',
+            'mail_transport' => 'microsoft_graph',
+        ], true);
+
+        $this->assertSame([], $errors);
+        $this->assertSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
+
+        // Re-enabling System tier with a mismatched From email is blocked.
+        $errors = $service->save(self::SCOPE, [
+            'section' => 'identity',
+            'enabled' => '1',
+        ], true);
+
+        $this->assertArrayHasKey('from_email', $errors);
+        $this->assertSame('0', (string) $settings->getValue('email.enabled'));
+
+        // Re-enabling with a matching From email succeeds.
+        $errors = $service->save(self::SCOPE, [
+            'section'    => 'identity',
+            'enabled'    => '1',
+            'from_email' => 'ekklesiaonline@outlook.com',
+        ], true);
+
+        $this->assertSame([], $errors);
+        $this->assertSame('1', (string) $settings->getValue('email.enabled'));
+    }
 }
