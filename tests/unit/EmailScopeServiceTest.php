@@ -400,6 +400,37 @@ final class EmailScopeServiceTest extends CIUnitTestCase
 
         $this->assertNotInstanceOf(\App\Libraries\Email\GmailApiEmail::class, $mailer);
     }
+
+    public function testSystemMicrosoftGraphTransportReturnsDedicatedMailerAndCarriesCredentialMail(): void
+    {
+        $this->config->values = [
+            'email.mail_transport' => 'microsoft_graph',
+            'email.from_email'     => 'ekklesiaonline@outlook.com',
+            'email.from_name'      => 'EkklesiaONLINE',
+        ];
+        $this->config->scopedValues = [
+            ['email.from_email', ['parish_id' => 30], 'office@parish.test'],
+            ['email.from_name',  ['parish_id' => 30], 'Parish Office'],
+            ['email.reply_to',   ['parish_id' => 30], 'replies@parish.test'],
+        ];
+
+        $mailer = $this->service->mailer([]);
+        $this->assertInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $mailer);
+        $this->assertNotSame(service('email'), $mailer);
+
+        $credMailer = $this->service->credentialMailer(['parish_id' => 30]);
+        $this->assertInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $credMailer);
+    }
+
+    public function testNonSystemMicrosoftGraphTransportIsIgnored(): void
+    {
+        $this->config->scopedValues = [
+            ['email.mail_transport', ['parish_id' => 30], 'microsoft_graph'],
+        ];
+
+        $mailer = $this->service->mailer(['parish_id' => 30]);
+        $this->assertNotInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $mailer);
+    }
 }
 
 // ------------------------------------------------------------------

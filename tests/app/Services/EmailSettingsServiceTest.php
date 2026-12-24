@@ -180,4 +180,50 @@ final class EmailSettingsServiceTest extends CIUnitTestCase
         $settings = model(SystemSettingModel::class);
         $this->assertSame('smtp_password', (string) $settings->getValue('email.mail_transport'));
     }
+
+    public function testMicrosoftTransportRejectedWithoutGrantAndPersistsWithGrant(): void
+    {
+        $service = new EmailSettingsService();
+        $errors  = $service->save(self::SCOPE, [
+            'section'        => 'smtp',
+            'enabled'        => '1',
+            'mail_transport' => 'microsoft_graph',
+        ], true);
+
+        $this->assertArrayHasKey('mail_transport', $errors);
+
+        $settings = model(SystemSettingModel::class);
+        $settings->setValue('email.ms_refresh_token', (string) DataEncryption::encrypt('ms-rt-1'), 'string', 'email');
+        $settings->setValue('email.ms_account_email', 'ekklesiaonline@outlook.com', 'string', 'email');
+
+        $errors = $service->save(self::SCOPE, [
+            'section'          => 'smtp',
+            'enabled'          => '1',
+            'mail_transport'   => 'microsoft_graph',
+            'ms_account_email' => 'attacker@evil.example',
+        ], true);
+
+        $this->assertSame([], $errors);
+        $this->assertSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
+        $this->assertSame('ekklesiaonline@outlook.com', (string) $settings->getValue('email.ms_account_email'));
+
+        $current = $service->currentSettings(self::SCOPE);
+        $this->assertSame('microsoft_graph', $current['values']['mail_transport']);
+        $this->assertTrue($current['microsoft']['available']);
+        $this->assertTrue($current['microsoft']['connected']);
+    }
+
+    public function testMicrosoftTransportCoercedToSmtpOnNonSystemTier(): void
+    {
+        $service = new EmailSettingsService();
+        $errors  = $service->save(['type' => 'organisation', 'id' => null], [
+            'section'        => 'smtp',
+            'enabled'        => '1',
+            'mail_transport' => 'microsoft_graph',
+        ], true);
+
+        $this->assertSame([], $errors);
+        $settings = model(SystemSettingModel::class);
+        $this->assertNotSame('microsoft_graph', (string) $settings->getValue('email.mail_transport'));
+    }
 }

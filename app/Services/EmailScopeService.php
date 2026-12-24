@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Libraries\Email\GmailApiEmail;
+use App\Libraries\Email\MicrosoftGraphEmail;
 use Config\Email as EmailConfig;
 
 /**
@@ -36,8 +37,9 @@ class EmailScopeService
     /**
      * Outbound transport selector values stored under email.mail_transport.
      */
-    public const TRANSPORT_SMTP_PASSWORD = 'smtp_password';
-    public const TRANSPORT_GMAIL_API     = 'gmail_api';
+    public const TRANSPORT_SMTP_PASSWORD   = 'smtp_password';
+    public const TRANSPORT_GMAIL_API       = 'gmail_api';
+    public const TRANSPORT_MICROSOFT_GRAPH = 'microsoft_graph';
 
     private const MAIL_TRANSPORT_KEY = 'email.mail_transport';
 
@@ -69,6 +71,7 @@ class EmailScopeService
     private HierarchyService $hierarchy;
     private EmailConfig $emailConfig;
     private ?GmailOAuthService $gmailOAuth;
+    private ?MicrosoftOAuthService $msOAuth = null;
 
     public function __construct(
         ?ConfigurationService $config = null,
@@ -387,7 +390,16 @@ class EmailScopeService
                 continue;
             }
 
-            if ($this->transportAtTier($tier, $id) === self::TRANSPORT_GMAIL_API) {
+            $tierTransport = $this->transportAtTier($tier, $id);
+            if ($tierTransport === self::TRANSPORT_MICROSOFT_GRAPH) {
+                return [
+                    'kind' => self::TRANSPORT_MICROSOFT_GRAPH,
+                    'tier' => $tier,
+                    'id'   => $id,
+                ];
+            }
+
+            if ($tierTransport === self::TRANSPORT_GMAIL_API) {
                 return [
                     'kind' => self::TRANSPORT_GMAIL_API,
                     'tier' => $tier,
@@ -412,6 +424,11 @@ class EmailScopeService
     {
         $value = $this->config->getSettingForTier($tier, $id, self::MAIL_TRANSPORT_KEY, null);
 
+        // Microsoft Graph is a System-tier-only transport.
+        if ($value === self::TRANSPORT_MICROSOFT_GRAPH && $tier === 'system') {
+            return self::TRANSPORT_MICROSOFT_GRAPH;
+        }
+
         return $value === self::TRANSPORT_GMAIL_API ? self::TRANSPORT_GMAIL_API : self::TRANSPORT_SMTP_PASSWORD;
     }
 
@@ -426,6 +443,19 @@ class EmailScopeService
     private function gmailOAuthService(): GmailOAuthService
     {
         return $this->gmailOAuth ??= new GmailOAuthService($this->config, $this->emailConfig);
+    }
+
+    private function microsoftOAuthService(): MicrosoftOAuthService
+    {
+        return $this->msOAuth ??= new MicrosoftOAuthService($this->config, $this->emailConfig);
+    }
+
+    /**
+     * Inject a Microsoft OAuth service (tests).
+     */
+    public function setMicrosoftOAuthService(MicrosoftOAuthService $service): void
+    {
+        $this->msOAuth = $service;
     }
 
     /**
@@ -453,6 +483,26 @@ class EmailScopeService
         // exercise the tier being edited before it is persisted).
         $resolved = $options['transport_override'] ?? $this->resolveTransport($forceSystem ? [] : $scope);
         $isGmail  = $resolved['kind'] === self::TRANSPORT_GMAIL_API;
+        $isMs     = $resolved['kind'] === self::TRANSPORT_MICROSOFT_GRAPH;
+
+        if ($isMs) {
+            $config = array_merge($this->buildEmailConfig($sender, null), $overrides);
+            // Graph owns the protocol end-to-end; never downgrade.
+            $config['protocol'] = self::TRANSPORT_MICROSOFT_GRAPH;
+
+            $mailer = new MicrosoftGraphEmail(new EmailConfig());
+            $mailer->initialize($config);
+            $mailer->setMicrosoftTransport($this->microsoftOAuthService(), (string) $resolved['tier']);
+
+            if ($sender['from_email'] !== '') {
+                $mailer->setFrom($sender['from_email'], $sender['from_name']);
+            }
+            if ($sender['reply_to'] !== '') {
+                $mailer->setReplyTo($sender['reply_to']);
+            }
+
+            return $mailer;
+        }
 
         $config = $this->buildEmailConfig($sender, $isGmail ? null : $resolved['smtp']);
         if ($isGmail) {

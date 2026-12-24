@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Services\EmailSettingsService;
 use App\Services\GmailOAuthService;
+use App\Services\MicrosoftOAuthService;
 use CodeIgniter\Controller;
 
 /**
@@ -60,6 +61,9 @@ trait EmailSettingsTrait
             'gmail'           => $current['gmail'] ?? [],
             'google_connect_url'    => current_url() . '/google/connect' . $scopeQuery,
             'google_disconnect_url' => current_url() . '/google/disconnect',
+            'microsoft'                => $current['microsoft'] ?? [],
+            'microsoft_connect_url'    => $scopeType === 'system' ? current_url() . '/microsoft/connect' : '',
+            'microsoft_disconnect_url' => $scopeType === 'system' ? current_url() . '/microsoft/disconnect' : '',
             'effective_sender'=> $service->effectiveSender($scope),
             'save_url'        => current_url(),
             'test_url'        => current_url() . '/test',
@@ -208,6 +212,9 @@ trait EmailSettingsTrait
             'gmail'           => $current['gmail'] ?? [],
             'google_connect_url'    => current_url() . '/google/connect' . $scopeQuery,
             'google_disconnect_url' => current_url() . '/google/disconnect',
+            'microsoft'                => $current['microsoft'] ?? [],
+            'microsoft_connect_url'    => $scopeType === 'system' ? current_url() . '/microsoft/connect' : '',
+            'microsoft_disconnect_url' => $scopeType === 'system' ? current_url() . '/microsoft/disconnect' : '',
             'effective_sender'=> $service->effectiveSender($scope),
             'save_url'        => current_url(),
             'test_url'        => current_url() . '/test',
@@ -298,6 +305,76 @@ trait EmailSettingsTrait
         }
 
         return redirect()->to($settingsUrl)->with('success', lang('Email.gmailDisconnected'));
+    }
+
+    /**
+     * Start the Microsoft OAuth consent flow (System tier only).
+     *
+     * @param array{type: string, id: int|null} $scope
+     */
+    protected function microsoftConnectRedirect(array $scope, string $permission, bool $canEditTransport, string $settingsUrl)
+    {
+        $redirect = $this->requirePermission($permission);
+        if ($redirect) {
+            return $redirect;
+        }
+
+        if (!$canEditTransport) {
+            return redirect()->to($settingsUrl)->with('error', lang('App.accessDenied'));
+        }
+
+        $oauth = new MicrosoftOAuthService();
+        if (!$oauth->supportsTier((string) ($scope['type'] ?? ''))) {
+            return redirect()->to($settingsUrl)->with('error', lang('App.accessDenied'));
+        }
+        if (!$oauth->isConfigured()) {
+            return redirect()->to($settingsUrl)->with('error', lang('Email.microsoftNotConfigured'));
+        }
+
+        $userId = (int) (auth()->id() ?? 0);
+        if ($userId <= 0) {
+            return redirect()->to('/login');
+        }
+
+        try {
+            $url = $oauth->connectUrl($scope, $userId);
+        } catch (\Throwable) {
+            return redirect()->to($settingsUrl)->with('error', lang('Email.microsoftOAuthError'));
+        }
+
+        return redirect()->to($url);
+    }
+
+    /**
+     * Clear the Microsoft grant and reset the tier transport to SMTP.
+     *
+     * @param array{type: string, id: int|null} $scope
+     */
+    protected function microsoftDisconnectRedirect(array $scope, string $permission, bool $canEditTransport, string $settingsUrl)
+    {
+        $redirect = $this->requirePermission($permission);
+        if ($redirect) {
+            return $redirect;
+        }
+
+        if (!$canEditTransport) {
+            return redirect()->to($settingsUrl)->with('error', lang('App.accessDenied'));
+        }
+
+        try {
+            (new MicrosoftOAuthService())->disconnect($scope);
+        } catch (\Throwable) {
+            return redirect()->to($settingsUrl)->with('error', lang('Email.microsoftOAuthError'));
+        }
+
+        $this->audit()->log('email_settings.microsoft_disconnected', [
+            'user_id'     => (int) (auth()->id() ?? 0),
+            'entity_type' => 'email_settings',
+            'entity_id'   => $scope['id'] ?? 0,
+            'scope_type'  => (string) $scope['type'],
+        ]);
+
+        return redirect()->to($settingsUrl)->with('success', lang('Email.microsoftDisconnected'));
     }
 
     private function auditEmailSettingsChange(string $scopeType, ?int $scopeId): void

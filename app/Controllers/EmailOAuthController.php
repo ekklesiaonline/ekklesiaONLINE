@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\GmailOAuthService;
+use App\Services\MicrosoftOAuthService;
 
 /**
  * EmailOAuthController
@@ -85,6 +86,81 @@ class EmailOAuthController extends BaseController
             ->with('success', lang('Email.gmailConnected'));
     }
 
+    public function microsoftCallback()
+    {
+        $service    = new MicrosoftOAuthService();
+        $state      = (string) $this->request->getGet('state');
+        $code       = (string) $this->request->getGet('code');
+        $oauthError = $this->request->getGet('error');
+
+        $payload = $service->parseAndConsumeState($state);
+        if ($payload === null) {
+            return redirect()->to('/')
+                ->with('error', lang('Email.microsoftConnectFailed'));
+        }
+
+        $tier = (string) ($payload['tier'] ?? '');
+        if ($tier !== 'system') {
+            return redirect()->to('/')
+                ->with('error', lang('Email.microsoftConnectFailed'));
+        }
+
+        $settingsUrl = base_url('system/email');
+
+        if (($oauthError !== null && $oauthError !== '') || $code === '') {
+            $this->audit()->log('email_settings.microsoft_oauth_denied', [
+                'user_id'    => (int) (auth()->id() ?? 0),
+                'scope_type' => $tier,
+                'entity_id'  => 0,
+                'result'     => 'user_denied_or_missing_code',
+            ]);
+
+            return redirect()->to($settingsUrl)
+                ->with('error', lang('Email.microsoftConnectFailed'));
+        }
+
+        if (!$this->authorizeStateScope($payload)) {
+            $this->audit()->log('email_settings.microsoft_oauth_denied', [
+                'user_id'    => (int) (auth()->id() ?? 0),
+                'scope_type' => $tier,
+                'entity_id'  => 0,
+                'result'     => 'scope_forbidden',
+            ]);
+
+            return redirect()->to($settingsUrl)
+                ->with('error', lang('App.errorForbidden'));
+        }
+
+        try {
+            $result = $service->handleCallback($code, $payload);
+        } catch (\Throwable) {
+            $result = ['ok' => false, 'tier' => $tier, 'error' => 'MS_API_ERROR'];
+        }
+
+        if (!($result['ok'] ?? false)) {
+            $errorCode = (string) ($result['error'] ?? 'MS_API_ERROR');
+            $this->audit()->log('email_settings.microsoft_oauth_failed', [
+                'user_id'    => (int) (auth()->id() ?? 0),
+                'scope_type' => $tier,
+                'entity_id'  => 0,
+                'result'     => $errorCode,
+            ]);
+
+            return redirect()->to($settingsUrl)
+                ->with('error', $this->microsoftOAuthErrorMessage($errorCode));
+        }
+
+        $this->audit()->log('email_settings.microsoft_oauth_connected', [
+            'user_id'    => (int) (auth()->id() ?? 0),
+            'scope_type' => $tier,
+            'entity_id'  => 0,
+            'result'     => 'connected',
+        ]);
+
+        return redirect()->to($settingsUrl)
+            ->with('success', lang('Email.microsoftConnected'));
+    }
+
     /**
      * Server-side settings URL for the tier carried in the state payload.
      * Regional tiers address their scope via a query param so elevated
@@ -161,6 +237,17 @@ class EmailOAuthController extends BaseController
             'GMAIL_OAUTH_BAD_STATE',
             'GMAIL_API_ERROR'                => lang('Email.gmailConnectFailed'),
             default                          => lang('Email.gmailConnectFailed'),
+        };
+    }
+
+    private function microsoftOAuthErrorMessage(string $errorCode): string
+    {
+        return match ($errorCode) {
+            'MS_OAUTH_NOT_CONFIGURED'     => lang('Email.microsoftNotConfigured'),
+            'MS_NO_REFRESH_TOKEN'         => lang('Email.microsoftNoRefreshToken'),
+            'MS_ACCOUNT_DISCOVERY_FAILED' => lang('Email.microsoftAccountDiscoveryFailed'),
+            'MS_API_UNREACHABLE'          => lang('Email.microsoftApiUnreachable'),
+            default                       => lang('Email.microsoftConnectFailed'),
         };
     }
 }
