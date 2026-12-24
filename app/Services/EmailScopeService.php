@@ -490,15 +490,30 @@ class EmailScopeService
             // Graph owns the protocol end-to-end; never downgrade.
             $config['protocol'] = self::TRANSPORT_MICROSOFT_GRAPH;
 
-            $mailer = new MicrosoftGraphEmail(new EmailConfig());
+            $msOAuth = $this->microsoftOAuthService();
+            $mailer  = new MicrosoftGraphEmail(new EmailConfig());
             $mailer->initialize($config);
-            $mailer->setMicrosoftTransport($this->microsoftOAuthService(), (string) $resolved['tier']);
+            $mailer->setMicrosoftTransport($msOAuth, (string) $resolved['tier']);
 
-            if ($sender['from_email'] !== '') {
-                $mailer->setFrom($sender['from_email'], $sender['from_name']);
+            $isTenantScope = !empty($scope['parish_id']) || !empty($scope['diocese_id']) || !empty($scope['province_id']);
+            $fromEmail     = $sender['from_email'];
+            if ($isTenantScope) {
+                $connectedMailbox = $msOAuth->accountEmail((string) $resolved['tier']);
+                if ($connectedMailbox !== null && $connectedMailbox !== '') {
+                    $fromEmail = $connectedMailbox;
+                }
             }
-            if ($sender['reply_to'] !== '') {
-                $mailer->setReplyTo($sender['reply_to']);
+
+            $replyTo = $sender['reply_to'];
+            if ($replyTo === '' && $isTenantScope && $sender['from_email'] !== '' && strcasecmp($sender['from_email'], $fromEmail) !== 0) {
+                $replyTo = $sender['from_email'];
+            }
+
+            if ($fromEmail !== '') {
+                $mailer->setFrom($fromEmail, $sender['from_name']);
+            }
+            if ($replyTo !== '') {
+                $mailer->setReplyTo($replyTo);
             }
 
             return $mailer;
