@@ -391,7 +391,9 @@ class GmailOAuthService
         // account if desired.
         $this->config->setSettingForTier($tier, $scopeId, self::SETTING_REFRESH_TOKEN, '', true);
         $this->config->setSettingForTier($tier, $scopeId, self::SETTING_ACCOUNT_EMAIL, '', false);
-        $this->config->setSettingForTier($tier, $scopeId, self::SETTING_TRANSPORT, self::TRANSPORT_SMTP, false);
+        if ($this->transportAt($tier, $scopeId) === self::TRANSPORT_GMAIL_API) {
+            $this->config->setSettingForTier($tier, $scopeId, self::SETTING_TRANSPORT, self::TRANSPORT_SMTP, false);
+        }
 
         unset($this->tokenCache[$tier . ':' . ($scopeId ?? 0)], $this->accountCache[$tier . ':' . ($scopeId ?? 0)]);
     }

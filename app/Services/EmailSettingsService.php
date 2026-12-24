@@ -29,6 +29,7 @@ class EmailSettingsService
         'email.smtp_crypto',
         'email.mail_transport',
         'email.gmail_account_email',
+        'email.ms_account_email',
     ];
 
     private ConfigurationService $config;
@@ -65,14 +66,22 @@ class EmailSettingsService
             (string) $scope['type'],
             isset($scope['id']) ? (int) $scope['id'] : null
         );
+        $microsoft = (new MicrosoftOAuthService($this->config))->statusForSettings(
+            (string) $scope['type'],
+            isset($scope['id']) ? (int) $scope['id'] : null
+        );
         // The transport selector is tier-local (it must pair with this
         // tier's own grant) — never display an inherited parent selection.
-        $values['mail_transport'] = $gmail['transport'];
+        $values['mail_transport'] = ($microsoft['available'] ?? false)
+            && $microsoft['transport'] === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH
+            ? MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH
+            : $gmail['transport'];
 
         return [
             'values'        => $values,
             'has_smtp_pass' => $hasPass,
             'gmail'         => $gmail,
+            'microsoft'     => $microsoft,
         ];
     }
 
@@ -95,9 +104,9 @@ class EmailSettingsService
             }
         }
 
-        // The connected Gmail address is written only by the OAuth callback —
-        // never accept it from a settings form POST.
-        unset($values['email.gmail_account_email']);
+        // The connected OAuth account addresses are written only by the OAuth
+        // callbacks — never accept them from a settings form POST.
+        unset($values['email.gmail_account_email'], $values['email.ms_account_email']);
 
         // The enabled flag only persists when the form submits it (hidden
         // '0' + checkbox '1' pair); otherwise the stored value is kept.
@@ -138,13 +147,20 @@ class EmailSettingsService
             $values['email.smtp_crypto'] = 'tls';
         }
 
-        // Transport selector: whitelist values; gmail_api additionally
-        // requires a stored grant at this exact tier.
+        // Transport selector: whitelist values; gmail_api and
+        // microsoft_graph additionally require a stored grant at this tier
+        // (and microsoft_graph is System-tier only).
         if (array_key_exists('email.mail_transport', $values)) {
-            if (!in_array((string) $values['email.mail_transport'], [
+            $msOAuth = new MicrosoftOAuthService($this->config);
+            $allowedTransports = [
                 GmailOAuthService::TRANSPORT_SMTP,
                 GmailOAuthService::TRANSPORT_GMAIL_API,
-            ], true)) {
+            ];
+            if ($msOAuth->supportsTier((string) $scope['type'])) {
+                $allowedTransports[] = MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH;
+            }
+
+            if (!in_array((string) $values['email.mail_transport'], $allowedTransports, true)) {
                 $values['email.mail_transport'] = GmailOAuthService::TRANSPORT_SMTP;
             }
 
@@ -153,12 +169,48 @@ class EmailSettingsService
                 if (!(new GmailOAuthService($this->config))->hasGrant((string) $scope['type'], $tierId)) {
                     $errors['mail_transport'] = lang('Email.gmailNotConnectedSave');
                 }
+            } elseif ($values['email.mail_transport'] === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH) {
+                $tierId = isset($scope['id']) ? (int) $scope['id'] : null;
+                if (!$msOAuth->hasGrant((string) $scope['type'], $tierId)) {
+                    $errors['mail_transport'] = lang('Email.microsoftNotConnectedSave');
+                } elseif ($this->isSystemTierEnabledAfterSave($scope, $values)) {
+                    $connectedEmail = (string) ($msOAuth->accountEmail((string) $scope['type'], $tierId) ?? '');
+                    $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
+                    if ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0) {
+                        $errors['mail_transport'] = lang('Email.microsoftSenderMismatchSave', [$connectedEmail]);
+                    }
+                }
             }
         }
 
-        // Gmail-only submission: SMTP fields are hidden/inactive, so drop
+        // Prevent System/organisation identity or enablement saves from
+        // activating or leaving an active System Microsoft Graph transport
+        // with a mismatched From address.
+        if (in_array((string) $scope['type'], ['system', 'organisation'], true)
+            && (array_key_exists('email.from_email', $values) || array_key_exists('email.enabled', $values))
+            && !isset($errors['from_email'])
+            && !isset($errors['mail_transport'])) {
+            $msOAuth = $msOAuth ?? new MicrosoftOAuthService($this->config);
+            $systemTransportAfter = ($scope['type'] === 'system' && array_key_exists('email.mail_transport', $values))
+                ? (string) $values['email.mail_transport']
+                : $msOAuth->transportAt('system');
+
+            if ($systemTransportAfter === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH
+                && $this->isSystemTierEnabledAfterSave($scope, $values)) {
+                $connectedEmail = (string) ($msOAuth->accountEmail('system') ?? '');
+                $effectiveFrom  = $this->resolvedSystemFromEmailAfterSave($scope, $values);
+                if ($connectedEmail !== '' && ($effectiveFrom === '' || strcasecmp($effectiveFrom, $connectedEmail) !== 0)) {
+                    $errors['from_email'] = lang('Email.microsoftSenderMismatchSave', [$connectedEmail]);
+                }
+            }
+        }
+
+        // OAuth-only submission: SMTP fields are hidden/inactive, so drop
         // them instead of validating or persisting an unrelated SMTP block.
-        if (($values['email.mail_transport'] ?? '') === GmailOAuthService::TRANSPORT_GMAIL_API) {
+        if (in_array($values['email.mail_transport'] ?? '', [
+            GmailOAuthService::TRANSPORT_GMAIL_API,
+            MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH,
+        ], true)) {
             unset(
                 $values['email.smtp_host'],
                 $values['email.smtp_user'],
@@ -264,6 +316,12 @@ class EmailSettingsService
             'GMAIL_API_UNREACHABLE'      => lang('Email.gmailApiUnreachable'),
             'GMAIL_API_ERROR'            => lang('Email.gmailApiError'),
             'GMAIL_SENDER_NOT_PERMITTED' => lang('Email.gmailSenderNotPermitted'),
+            'MS_GRANT_INVALID'           => lang('Email.microsoftGrantInvalid'),
+            'MS_SCOPE_INSUFFICIENT'      => lang('Email.microsoftScopeInsufficient'),
+            'MS_RATE_LIMITED'            => lang('Email.microsoftRateLimited'),
+            'MS_API_UNREACHABLE'         => lang('Email.microsoftApiUnreachable'),
+            'MS_API_ERROR'               => lang('Email.microsoftApiError'),
+            'MS_SENDER_NOT_PERMITTED'    => lang('Email.microsoftSenderNotPermitted'),
             default                      => lang('Email.testSendFailed'),
         };
     }
@@ -405,6 +463,62 @@ class EmailSettingsService
     }
 
     /**
+     * Whether the System tier will be enabled after applying $values to $scope.
+     *
+     * @param array{type: string, id: int|null} $scope
+     * @param array<string,string>              $values
+     */
+    private function isSystemTierEnabledAfterSave(array $scope, array $values): bool
+    {
+        $raw = ($scope['type'] === 'system' && array_key_exists('email.enabled', $values))
+            ? $values['email.enabled']
+            : $this->config->getSettingForTier('system', null, 'email.enabled', null);
+
+        return $raw === null
+            || !in_array(strtolower((string) $raw), ['0', 'false', 'no', 'off'], true);
+    }
+
+    /**
+     * Resolve what the effective System From email would be after applying
+     * $values to $scope, mirroring EmailScopeService::senderConfig([]).
+     *
+     * @param array{type: string, id: int|null} $scope
+     * @param array<string,string>              $values
+     */
+    private function resolvedSystemFromEmailAfterSave(array $scope, array $values): string
+    {
+        $fallback = (new \Config\Email())->fromEmail;
+
+        if ($this->config->isSettingLocked('email.from_email')) {
+            $lockedVal = ($scope['type'] === 'system' && array_key_exists('email.from_email', $values))
+                ? $values['email.from_email']
+                : $this->config->getSettingForTier('system', null, 'email.from_email', $fallback);
+
+            return trim((string) $lockedVal);
+        }
+
+        foreach (['organisation', 'system'] as $tier) {
+            $enabledRaw = ($scope['type'] === $tier && array_key_exists('email.enabled', $values))
+                ? $values['email.enabled']
+                : $this->config->getSettingForTier($tier, null, 'email.enabled', null);
+            $enabled = $enabledRaw === null
+                || !in_array(strtolower((string) $enabledRaw), ['0', 'false', 'no', 'off'], true);
+            if (!$enabled) {
+                continue;
+            }
+
+            $fromVal = ($scope['type'] === $tier && array_key_exists('email.from_email', $values))
+                ? $values['email.from_email']
+                : $this->config->getSettingForTier($tier, null, 'email.from_email', null);
+            if ($fromVal !== null) {
+                return trim((string) $fromVal);
+            }
+        }
+
+        return trim($fallback);
+    }
+
+    /**
      * Build a test mailer that reflects the submitted values (including a
      * newly-typed password that has not been persisted yet).
      *
@@ -433,6 +547,27 @@ class EmailSettingsService
                     'overrides' => ['mailType' => 'html'],
                     'transport_override' => [
                         'kind' => EmailScopeService::TRANSPORT_GMAIL_API,
+                        'tier' => $tier,
+                        'id'   => $tierId,
+                    ],
+                ]);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        if (($settings['mail_transport'] ?? '') === MicrosoftOAuthService::TRANSPORT_MICROSOFT_GRAPH) {
+            $tier   = (string) $scope['type'];
+            $tierId = isset($scope['id']) ? (int) $scope['id'] : null;
+            $msOAuth = new MicrosoftOAuthService($this->config);
+            if (!$msOAuth->supportsTier($tier) || !$msOAuth->hasGrant($tier, $tierId)) {
+                return null;
+            }
+            try {
+                return $emailScopeService->mailer($emailScope, [
+                    'overrides' => ['mailType' => 'html'],
+                    'transport_override' => [
+                        'kind' => EmailScopeService::TRANSPORT_MICROSOFT_GRAPH,
                         'tier' => $tier,
                         'id'   => $tierId,
                     ],

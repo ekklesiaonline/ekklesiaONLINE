@@ -79,4 +79,23 @@ TEXT;
 
         $this->assertSame('SMTP_RATE_LIMITED', EmailFailureClassifier::classify($transcript));
     }
+
+    public function testMicrosoftGraphMarkersWinOverSmtpPatterns(): void
+    {
+        $this->assertSame(
+            'MS_GRANT_INVALID',
+            EmailFailureClassifier::classify('sendFailureMicrosoft_graph MS_GRANT_INVALID 535 noise')
+        );
+
+        foreach ([
+            'MS_GRANT_INVALID',
+            'MS_SCOPE_INSUFFICIENT',
+            'MS_RATE_LIMITED',
+            'MS_API_UNREACHABLE',
+            'MS_API_ERROR',
+            'MS_SENDER_NOT_PERMITTED',
+        ] as $marker) {
+            $this->assertSame($marker, EmailFailureClassifier::classify('prefix ' . $marker . ' suffix'));
+        }
+    }
 }

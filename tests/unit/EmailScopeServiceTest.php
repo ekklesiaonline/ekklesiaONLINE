@@ -400,6 +400,94 @@ final class EmailScopeServiceTest extends CIUnitTestCase
 
         $this->assertNotInstanceOf(\App\Libraries\Email\GmailApiEmail::class, $mailer);
     }
+
+    public function testSystemMicrosoftGraphTransportReturnsDedicatedMailerAndCarriesCredentialMail(): void
+    {
+        $this->config->values = [
+            'email.mail_transport' => 'microsoft_graph',
+            'email.from_email'     => 'ekklesiaonline@outlook.com',
+            'email.from_name'      => 'EkklesiaONLINE',
+        ];
+        $this->config->scopedValues = [
+            ['email.from_email', ['parish_id' => 30], 'office@parish.test'],
+            ['email.from_name',  ['parish_id' => 30], 'Parish Office'],
+            ['email.reply_to',   ['parish_id' => 30], 'replies@parish.test'],
+        ];
+
+        $mailer = $this->service->mailer([]);
+        $this->assertInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $mailer);
+        $this->assertNotSame(service('email'), $mailer);
+
+        $credMailer = $this->service->credentialMailer(['parish_id' => 30]);
+        $this->assertInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $credMailer);
+    }
+
+    public function testNonSystemMicrosoftGraphTransportIsIgnored(): void
+    {
+        $this->config->scopedValues = [
+            ['email.mail_transport', ['parish_id' => 30], 'microsoft_graph'],
+        ];
+
+        $mailer = $this->service->mailer(['parish_id' => 30]);
+        $this->assertNotInstanceOf(\App\Libraries\Email\MicrosoftGraphEmail::class, $mailer);
+    }
+
+    public function testParishInheritingSystemMicrosoftGraphUsesConnectedMailboxAndSends(): void
+    {
+        $fakeMs = new FakeScopeMicrosoftOAuthService();
+        $fakeMs->accountEmailValue = 'ekklesiaonline@outlook.com';
+        $this->service->setMicrosoftOAuthService($fakeMs);
+
+        $this->config->values = [
+            'email.mail_transport' => 'microsoft_graph',
+            'email.from_email'     => 'ekklesiaonline@outlook.com',
+            'email.from_name'      => 'EkklesiaONLINE',
+        ];
+        $this->config->scopedValues = [
+            ['email.from_email', ['parish_id' => 30], 'office@parish.example'],
+            ['email.from_name',  ['parish_id' => 30], 'St. Luke Parish'],
+            ['email.reply_to',   ['parish_id' => 30], 'replies@parish.example'],
+            ['email.from_email', ['parish_id' => 31], 'office31@parish.example'],
+            ['email.from_name',  ['parish_id' => 31], 'St. Mark Parish'],
+        ];
+
+        // Parish 30 with explicit reply_to
+        $mailer = $this->service->mailer(['parish_id' => 30]);
+        $mailer->setTo('admin@parish.example');
+        $mailer->setSubject('Pending Registration');
+        $mailer->setMessage('<p>Review</p>');
+
+        $this->assertTrue($mailer->send(false));
+        $this->assertCount(1, $fakeMs->sentMessages);
+        $mime = $fakeMs->sentMessages[0]['mime'];
+        $this->assertStringContainsString('ekklesiaonline@outlook.com', $mime);
+        $this->assertStringContainsString('St. Luke Parish', $mime);
+        $this->assertStringNotContainsString('office@parish.example', $mime);
+        $this->assertStringContainsString('Reply-To: <replies@parish.example>', $mime);
+
+        // Parish 31 with no explicit reply_to falls back to parish from_email in Reply-To
+        $mailer31 = $this->service->mailer(['parish_id' => 31]);
+        $mailer31->setTo('admin@parish.example');
+        $mailer31->setSubject('Pending Registration');
+        $mailer31->setMessage('<p>Review</p>');
+
+        $this->assertTrue($mailer31->send(false));
+        $this->assertCount(2, $fakeMs->sentMessages);
+        $mime31 = $fakeMs->sentMessages[1]['mime'];
+        $this->assertStringContainsString('ekklesiaonline@outlook.com', $mime31);
+        $this->assertStringContainsString('St. Mark Parish', $mime31);
+        $this->assertStringContainsString('Reply-To: <office31@parish.example>', $mime31);
+
+        // System scope itself still fails closed when System From mismatches
+        $this->config->values['email.from_email'] = 'wrong@example.org';
+        $sysMailer = $this->service->mailer([]);
+        $sysMailer->setTo('admin@example.org');
+        $sysMailer->setSubject('System Test');
+        $sysMailer->setMessage('<p>Body</p>');
+
+        $this->assertFalse($sysMailer->send(false));
+        $this->assertStringContainsString('MS_SENDER_NOT_PERMITTED', (string) $sysMailer->printDebugger(['headers']));
+    }
 }
 
 // ------------------------------------------------------------------
@@ -497,5 +585,27 @@ class FakeHierarchyService extends HierarchyService
     public function provinceIdForDiocese(int $dioceseId): ?int
     {
         return $this->dioceseProvinces[$dioceseId] ?? null;
+    }
+}
+
+class FakeScopeMicrosoftOAuthService extends \App\Services\MicrosoftOAuthService
+{
+    public ?string $accountEmailValue = 'ekklesiaonline@outlook.com';
+
+    /** @var list<array{tier: string, mime: string}> */
+    public array $sentMessages = [];
+
+    public function __construct()
+    {
+    }
+
+    public function accountEmail(string $tier, ?int $id = null): ?string
+    {
+        return $this->accountEmailValue;
+    }
+
+    public function sendMimeMessage(string $tier, ?int $id, string $rawMime): void
+    {
+        $this->sentMessages[] = ['tier' => $tier, 'mime' => $rawMime];
     }
 }

@@ -135,4 +135,24 @@ class Email extends BaseConfig
      * Configure via .env: email.googleClientSecret — never store in db_settings.
      */
     public string $googleClientSecret = '';
+
+    /**
+     * Microsoft identity platform (Entra) application (client) ID for the
+     * Microsoft Graph transport (System tier only).
+     * Configure via .env: email.microsoftClientId — never store in db_settings.
+     */
+    public string $microsoftClientId = '';
+
+    /**
+     * Microsoft Entra client secret value.
+     * Configure via .env: email.microsoftClientSecret — never store in db_settings.
+     */
+    public string $microsoftClientSecret = '';
+
+    /**
+     * Authority tenant: 'consumers' for personal Outlook.com accounts,
+     * 'common', 'organizations', or a tenant ID/domain.
+     * Configure via .env: email.microsoftTenant.
+     */
+    public string $microsoftTenant = 'consumers';
 }

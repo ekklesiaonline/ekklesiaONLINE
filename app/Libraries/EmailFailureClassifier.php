@@ -26,6 +26,12 @@ final class EmailFailureClassifier
         'GMAIL_API_UNREACHABLE',
         'GMAIL_API_ERROR',
         'GMAIL_SENDER_NOT_PERMITTED',
+        'MS_GRANT_INVALID',
+        'MS_SCOPE_INSUFFICIENT',
+        'MS_RATE_LIMITED',
+        'MS_API_UNREACHABLE',
+        'MS_API_ERROR',
+        'MS_SENDER_NOT_PERMITTED',
     ];
 
     public static function classify(string $debuggerOutput): string

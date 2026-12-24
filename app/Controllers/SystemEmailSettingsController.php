@@ -48,4 +48,24 @@ class SystemEmailSettingsController extends BaseController
             base_url('system/email')
         );
     }
+
+    public function microsoftConnect()
+    {
+        return $this->microsoftConnectRedirect(
+            ['type' => 'system', 'id' => null],
+            'system.admin',
+            true,
+            base_url('system/email')
+        );
+    }
+
+    public function microsoftDisconnect()
+    {
+        return $this->microsoftDisconnectRedirect(
+            ['type' => 'system', 'id' => null],
+            'system.admin',
+            true,
+            base_url('system/email')
+        );
+    }
 }

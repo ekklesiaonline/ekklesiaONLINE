@@ -11,11 +11,14 @@
  *   - scope_type       string  'system'|'organisation'|'province'|'diocese'|'parish'
  *   - scope_id         int|null
  *   - can_edit_smtp    bool
- *   - settings         array   keyed by short key (from_email, from_name, reply_to, smtp_*, smtp_crypto, mail_transport, gmail_account_email)
+ *   - settings         array   keyed by short key (from_email, from_name, reply_to, smtp_*, smtp_crypto, mail_transport, gmail_account_email, ms_account_email)
  *   - has_smtp_pass    bool    whether an encrypted password already exists
  *   - gmail            array   ['configured','transport','connected','account_email']
- *   - google_connect_url    string
- *   - google_disconnect_url string
+ *   - google_connect_url       string
+ *   - google_disconnect_url    string
+ *   - microsoft        array   ['available','configured','transport','connected','account_email']
+ *   - microsoft_connect_url    string
+ *   - microsoft_disconnect_url string
  *   - effective_sender array   ['from_email','from_name','reply_to']
  *   - save_url         string
  *   - test_url         string
@@ -28,8 +31,11 @@
 $settings    = $settings ?? [];
 $errors      = $errors ?? [];
 $gmail       = $gmail ?? ['configured' => false, 'transport' => 'smtp_password', 'connected' => false, 'account_email' => null];
-$googleConnectUrl    = $google_connect_url ?? '';
-$googleDisconnectUrl = $google_disconnect_url ?? '';
+$googleConnectUrl       = $google_connect_url ?? '';
+$googleDisconnectUrl    = $google_disconnect_url ?? '';
+$microsoft              = $microsoft ?? ['available' => false, 'configured' => false, 'transport' => 'smtp_password', 'connected' => false, 'account_email' => null];
+$microsoftConnectUrl    = $microsoft_connect_url ?? '';
+$microsoftDisconnectUrl = $microsoft_disconnect_url ?? '';
 $effective   = $effective_sender ?? ['from_email' => '', 'from_name' => '', 'reply_to' => ''];
 $canEditSmtp = $can_edit_smtp ?? false;
 $value       = static fn(string $key): string => esc((string) ($settings[$key] ?? ''), 'attr');
@@ -142,12 +148,15 @@ $smtpDisabled     = $smtpEditing ? '' : ' disabled';
                             <?php $transport = (string) ($settings['mail_transport'] ?? 'smtp_password'); ?>
                             <option value="smtp_password"<?= $transport === 'smtp_password' ? ' selected' : '' ?>><?= lang('Email.transportSmtp') ?></option>
                             <option value="gmail_api"<?= $transport === 'gmail_api' ? ' selected' : '' ?><?= !($gmail['configured'] ?? false) ? ' disabled' : '' ?>><?= lang('Email.transportGmail') ?></option>
+                            <?php if ($microsoft['available'] ?? false): ?>
+                                <option value="microsoft_graph"<?= $transport === 'microsoft_graph' ? ' selected' : '' ?><?= !($microsoft['configured'] ?? false) ? ' disabled' : '' ?>><?= lang('Email.transportMicrosoft') ?></option>
+                            <?php endif; ?>
                         </select>
                         <div class="form-text"><?= lang('Email.transportHelp') ?></div>
                         <?= $errorFor('mail_transport') ?>
                     </div>
 
-                    <div id="smtp-transport-fields" class="<?= $transport === 'gmail_api' ? 'd-none' : '' ?>">
+                    <div id="smtp-transport-fields" class="<?= in_array($transport, ['gmail_api', 'microsoft_graph'], true) ? 'd-none' : '' ?>">
                     <div class="mb-3">
                         <label for="smtp_host" class="form-label"><?= lang('Email.smtpHost') ?></label>
                         <input type="text" class="form-control<?= $hasError('smtp_host') ? ' is-invalid' : '' ?>" id="smtp_host" name="smtp_host" value="<?= $value('smtp_host') ?>"<?= $smtpDisabled ?>>
@@ -237,6 +246,47 @@ $smtpDisabled     = $smtpEditing ? '' : ' disabled';
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php if ($microsoft['available'] ?? false): ?>
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><?= lang('Email.microsoftCard') ?></strong>
+                <?php if ($microsoft['connected'] ?? false): ?>
+                    <span class="badge border border-success text-success fw-normal"><?= lang('Email.microsoftConnectedBadge') ?></span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body">
+                <?php if (!($microsoft['configured'] ?? false)): ?>
+                    <p class="text-muted small mb-0"><?= lang('Email.microsoftNotConfiguredAdmin') ?></p>
+                <?php else: ?>
+                    <p class="small mb-2">
+                        <?php if ($microsoft['connected'] ?? false): ?>
+                            <?= lang('Email.microsoftConnectedAs', [esc((string) ($microsoft['account_email'] ?? ''), 'attr')]) ?>
+                        <?php else: ?>
+                            <span class="text-muted"><?= lang('Email.microsoftNotConnectedStatus') ?></span>
+                        <?php endif; ?>
+                    </p>
+                    <?php if ($canEditSmtp): ?>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <?php if ($microsoftConnectUrl !== ''): ?>
+                                <a href="<?= esc($microsoftConnectUrl) ?>" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-microsoft me-1" aria-hidden="true"></i><?= ($microsoft['connected'] ?? false) ? lang('Email.microsoftReconnect') : lang('Email.microsoftConnect') ?>
+                                </a>
+                            <?php endif; ?>
+                            <?php if (($microsoft['connected'] ?? false) && $microsoftDisconnectUrl !== ''): ?>
+                                <form method="post" action="<?= esc($microsoftDisconnectUrl) ?>" class="d-inline" data-confirm="<?= esc(lang('Email.microsoftDisconnectConfirm'), 'attr') ?>">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                        <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i><?= lang('Email.microsoftDisconnect') ?>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 
     <div class="col-12 col-xl-6">
@@ -333,7 +383,7 @@ $smtpDisabled     = $smtpEditing ? '' : ' disabled';
     const smtpFields = document.getElementById('smtp-transport-fields');
     if (transportSelect && smtpFields) {
         const syncTransportFields = function () {
-            smtpFields.classList.toggle('d-none', transportSelect.value === 'gmail_api');
+            smtpFields.classList.toggle('d-none', transportSelect.value === 'gmail_api' || transportSelect.value === 'microsoft_graph');
         };
         transportSelect.addEventListener('change', syncTransportFields);
         syncTransportFields();
