@@ -40,6 +40,14 @@ final class LoginEmail2FATest extends CIUnitTestCase
     use DatabaseTestTrait;
     use FeatureTestTrait;
 
+    private const LOGIN_2FA_SCOPE_ENV_KEYS = [
+        'security.login_2fa_scope',
+        'SECURITY_LOGIN_2FA_SCOPE',
+    ];
+
+    /** @var array<string, array{server_has: bool, server: mixed, env_has: bool, env: mixed, getenv: string|false}> */
+    private array $originalLogin2faEnv = [];
+
     /**
      * User ids seeded by this test. Kept small on purpose: we never
      * reset/drop the shared `users` table because that restarts the SQLite
@@ -67,11 +75,15 @@ final class LoginEmail2FATest extends CIUnitTestCase
     {
         parent::setUp();
 
+        $this->backupLogin2faEnvironment();
+        $this->forceLogin2faEnvironment('admins');
+
         helper(['form', 'security']);
         Services::reset(true);
         Services::injectMock('cache', new MockCache());
 
         CanonicalTestSchema::ensure($this->db);
+        $this->setLogin2faScope(null);
 
         $this->gate = new class {
             use SystemAdminService;
@@ -85,6 +97,8 @@ final class LoginEmail2FATest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        $this->restoreLogin2faEnvironment();
+
         if ($this->seededUserIds !== []) {
             $this->db->table('auth_identities')->whereIn('user_id', $this->seededUserIds)->delete();
             $this->db->table('auth_logins')->whereIn('user_id', $this->seededUserIds)->delete();
@@ -301,6 +315,55 @@ final class LoginEmail2FATest extends CIUnitTestCase
     // -------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------
+
+    private function backupLogin2faEnvironment(): void
+    {
+        $this->originalLogin2faEnv = [];
+
+        foreach (self::LOGIN_2FA_SCOPE_ENV_KEYS as $key) {
+            $this->originalLogin2faEnv[$key] = [
+                'server_has' => array_key_exists($key, $_SERVER),
+                'server'     => $_SERVER[$key] ?? null,
+                'env_has'    => array_key_exists($key, $_ENV),
+                'env'        => $_ENV[$key] ?? null,
+                'getenv'     => getenv($key),
+            ];
+        }
+    }
+
+    private function forceLogin2faEnvironment(string $scope): void
+    {
+        foreach (self::LOGIN_2FA_SCOPE_ENV_KEYS as $key) {
+            $_SERVER[$key] = $scope;
+            $_ENV[$key]    = $scope;
+            putenv($key . '=' . $scope);
+        }
+    }
+
+    private function restoreLogin2faEnvironment(): void
+    {
+        foreach ($this->originalLogin2faEnv as $key => $original) {
+            if ($original['server_has']) {
+                $_SERVER[$key] = $original['server'];
+            } else {
+                unset($_SERVER[$key]);
+            }
+
+            if ($original['env_has']) {
+                $_ENV[$key] = $original['env'];
+            } else {
+                unset($_ENV[$key]);
+            }
+
+            if ($original['getenv'] !== false) {
+                putenv($key . '=' . $original['getenv']);
+            } else {
+                putenv($key);
+            }
+        }
+
+        $this->originalLogin2faEnv = [];
+    }
 
     private function loginRequest(string $email)
     {
