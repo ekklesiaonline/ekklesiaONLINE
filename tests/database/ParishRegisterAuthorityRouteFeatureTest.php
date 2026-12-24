@@ -22,6 +22,11 @@ use Tests\Support\Database\CanonicalTestSchema;
  *   POST /people/sacrament/{profileId}
  *   POST /visitors/promote/{personId}
  *   GET  /reports, GET /funds, GET /funds/{id}  (finance oversight)
+ *   GET  /budgets, GET /budgets/export-csv, GET /budgets/export-pdf
+ *   POST /budgets/save, POST /budgets/clone  (budget write boundary)
+ *   POST /diocese/parishes/{parishId}/affiliations/{affiliationId}/status
+ *     (vacant-parish bootstrap handoff)
+ *   legacy member/finance read and write surfaces closed to a verified vicar
  *
  * Pins in particular:
  *  - a verified clergy-in-charge with a live office grant reaches the
@@ -37,7 +42,15 @@ use Tests\Support\Database\CanonicalTestSchema;
  *  - terminal transitions without a recorded reason fail validation;
  *  - non-incumbent clergy are rejected from finance /reports even though the
  *    clergy matrix still carries legacy report.view;
- *  - /funds/{id} donor drilldown stays closed to fund.view-only holders.
+ *  - /funds/{id} donor drilldown stays closed to fund.view-only holders;
+ *  - budget oversight is read-only: in-charge clergy may read/export budgets
+ *    but cannot save or clone them without finance.manage;
+ *  - approving a vicar office immediately closes the vacant-parish bootstrap
+ *    exception and provisions the office authority needed for the canonical
+ *    register transition endpoint without running any backfill command;
+ *  - the same verified vicar remains outside legacy member/finance surfaces
+ *    that require member.edit, donation/expense access, finance.view, or
+ *    finance.manage rather than the new office oversight capabilities.
  *
  * @internal
  */
@@ -75,6 +88,12 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
 
         if (! empty($this->created['users'])) {
             $this->db->table('parish_affiliation')->whereIn('linked_user_id', $this->created['users'])->delete();
+            if ($this->db->tableExists('permission_role_sync_managed')) {
+                $this->db->table('permission_role_sync_managed')->whereIn('user_id', $this->created['users'])->delete();
+            }
+            if ($this->db->tableExists('clergy_access_grant')) {
+                $this->db->table('clergy_access_grant')->whereIn('user_id', $this->created['users'])->delete();
+            }
             $this->db->table('auth_permissions_users')->whereIn('user_id', $this->created['users'])->delete();
             $this->db->table('auth_groups_users')->whereIn('user_id', $this->created['users'])->delete();
         }
@@ -692,6 +711,131 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
 
         self::assertSame('income', $typesByAccount[$accounts['income']] ?? null, 'The income fixture must be active, budgetable, and visible to the parish.');
         self::assertSame('expense', $typesByAccount[$accounts['expense']] ?? null, 'The expense fixture must be active, budgetable, and visible to the parish.');
+    }
+
+    public function testOfficeClericReachesBudgetReadSurfacesThroughOversightGrant(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['budget.view']);
+        $accounts = $this->seedBudgetableChartAccounts($parishId);
+        $year = (int) date('Y');
+        $now = date('Y-m-d H:i:s');
+        $this->insertRow('parish_budget', [
+            'parish_id' => $parishId,
+            'chart_account_id' => $accounts['income'],
+            'fiscal_year' => $year,
+            'budget_amount' => 12500.00,
+            'created_by' => $clericId,
+            'updated_by' => $clericId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->insertRow('parish_budget', [
+            'parish_id' => $parishId,
+            'chart_account_id' => $accounts['expense'],
+            'fiscal_year' => $year,
+            'budget_amount' => 8300.00,
+            'created_by' => $clericId,
+            'updated_by' => $clericId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $accountRows = $this->db->table('chart_of_accounts')
+            ->whereIn('id', array_values($accounts))
+            ->get()
+            ->getResultArray();
+        $accountNames = array_column($accountRows, 'name');
+        $accountCodes = array_column($accountRows, 'code');
+        $this->injectRealAuth($clericId);
+
+        $response = $this->get('budgets');
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Clergy-in-charge must reach the budget read surface through budget.view: ' . $response->response()->getBody());
+        $body = (string) $response->response()->getBody();
+        foreach ($accountNames as $name) {
+            self::assertStringContainsString($name, $body);
+        }
+        self::assertStringContainsString('budgets/export-csv', $body);
+        self::assertStringContainsString('budgets/export-pdf', $body);
+        self::assertStringNotContainsString('name="budget_amounts[', $body, 'Oversight readers must not see editable budget amount inputs.');
+        self::assertStringNotContainsString('cloneBudgetModal', $body, 'Oversight readers must not see the clone-budget modal.');
+        self::assertStringNotContainsString(lang('Treasurer.saveBudget'), $body, 'Oversight readers must not see save controls.');
+
+        $csvResponse = $this->get('budgets/export-csv');
+        self::assertSame(200, $csvResponse->response()->getStatusCode());
+        self::assertStringContainsString('text/csv', (string) $csvResponse->response()->header('Content-Type'));
+        $csv = (string) $csvResponse->response()->getBody();
+        foreach ($accountNames as $name) {
+            self::assertStringContainsString($name, $csv);
+        }
+        foreach ($accountCodes as $code) {
+            self::assertStringContainsString($code, $csv);
+        }
+
+        $pdfResponse = $this->get('budgets/export-pdf');
+        self::assertSame(200, $pdfResponse->response()->getStatusCode());
+        self::assertStringContainsString('application/pdf', (string) $pdfResponse->response()->header('Content-Type'));
+        self::assertStringStartsWith('%PDF', (string) $pdfResponse->response()->getBody());
+    }
+
+    public function testOfficeClericCannotSaveOrCloneBudgetsThroughOversightGrant(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['budget.view']);
+        $accounts = $this->seedBudgetableChartAccounts($parishId);
+        $year = (int) date('Y');
+        $this->injectRealAuth($clericId);
+
+        $readResponse = $this->get('budgets');
+        self::assertSame(200, $readResponse->response()->getStatusCode(), 'The office cleric must pass the read gate before write denial is asserted.');
+
+        $saveResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('budgets/save', [
+                'fiscal_year' => (string) $year,
+                'budget_amounts' => [
+                    (string) $accounts['income'] => '1500.00',
+                    (string) $accounts['expense'] => '900.00',
+                ],
+            ]);
+
+        self::assertTrue(
+            $saveResponse->isRedirect() || $saveResponse->response()->getStatusCode() >= 400,
+            'budget.view oversight must never satisfy the finance.manage write gate.'
+        );
+        self::assertSame(0, $this->db->table('parish_budget')->countAllResults());
+
+        $cloneResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('budgets/clone', [
+                'source_year' => (string) ($year - 1),
+                'target_year' => (string) $year,
+                'source_basis' => 'budget',
+                'adjustment_percent' => '3.0',
+            ]);
+
+        self::assertTrue(
+            $cloneResponse->isRedirect() || $cloneResponse->response()->getStatusCode() >= 400,
+            'budget.view oversight must never satisfy the finance.manage clone gate.'
+        );
+        self::assertSame(0, $this->db->table('parish_budget')->countAllResults());
+        self::assertSame(0, $this->db->table('audit_log')->where('action', 'budget.save')->countAllResults());
+        self::assertSame(0, $this->db->table('audit_log')->where('action', 'budget.cloned')->countAllResults());
+    }
+
+    public function testCurateWithoutBudgetOversightRejectedFromBudgets(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $this->injectRealAuth($curateId);
+
+        foreach (['budgets', 'budgets/export-csv', 'budgets/export-pdf'] as $path) {
+            $response = $this->get($path);
+            self::assertTrue(
+                $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+                'A curate without an in-charge budget.view office grant must be rejected from ' . $path . '.'
+            );
+        }
     }
 
     public function testCurateRejectedFromFinanceReportsDespiteLegacyReportView(): void
@@ -1603,6 +1747,180 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
     }
 
     // ------------------------------------------------------------------
+    // Bootstrap handoff and vicar legacy-write boundary
+    // ------------------------------------------------------------------
+
+    public function testVicarApprovalClosesBootstrapAndUnlocksRegisterTransition(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $diocesanAdminId = $this->createOperationalDioceseAdmin($dioceseId);
+        $target = $this->createTargetPerson($parishId, 'visitor');
+        $affiliationId = (int) ($this->db->table('parish_affiliation')
+            ->select('id')
+            ->where('person_id', $target['personId'])
+            ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray()['id'] ?? 0);
+        self::assertGreaterThan(0, $affiliationId);
+
+        // While the parish is genuinely vacant, the narrowly scoped diocesan
+        // bootstrap endpoint can perform the initial register transition.
+        $this->injectRealAuth($diocesanAdminId);
+        $vacantResponse = $this->postBootstrapAffiliationStatus(
+            $parishId,
+            $affiliationId,
+            'member',
+            'Vacant parish bootstrap admission'
+        );
+        self::assertSame(200, $vacantResponse->response()->getStatusCode(), 'Vacant-parish bootstrap transition must succeed: ' . $vacantResponse->response()->getBody());
+        $this->assertAffiliationMembershipStatus($affiliationId, 'member');
+
+        // Approve a staged vicar through the canonical review service. The
+        // helper asserts that approval starts with no pre-existing direct
+        // grants and uses a properly provisioned diocesan ordinary reviewer.
+        [$vicarId, , $vicarPositionId] = $this->createApprovedVicarThroughReview($dioceseId, $parishId);
+
+        $expectedOfficePermissions = \App\Services\ClergyReviewService::OFFICE_PERMISSIONS['vicar'];
+        self::assertSame(
+            count($expectedOfficePermissions),
+            $this->db->table('clergy_access_grant')
+                ->where('source_position_id', $vicarPositionId)
+                ->where('revoked_at', null)
+                ->countAllResults(),
+            'Office approval must provision the complete vicar permission set immediately.'
+        );
+        foreach ($expectedOfficePermissions as $permission) {
+            self::assertSame(
+                1,
+                $this->db->table('auth_permissions_users')
+                    ->where('user_id', $vicarId)
+                    ->where('permission', $permission)
+                    ->countAllResults(),
+                'Office approval must sync Shield permission ' . $permission . ' without a backfill command.'
+            );
+        }
+        self::assertSame(
+            count($expectedOfficePermissions),
+            $this->db->table('permission_role_sync_managed')
+                ->where('user_id', $vicarId)
+                ->where('source_type', 'office')
+                ->where('source_key', (string) $vicarPositionId)
+                ->countAllResults(),
+            'Every synced office permission must retain managed office provenance.'
+        );
+
+        // The approved incumbent immediately closes the elevated bootstrap
+        // exception; the diocesan admin cannot mutate the register anymore.
+        $this->injectRealAuth($diocesanAdminId);
+        $closedResponse = $this->postBootstrapAffiliationStatus(
+            $parishId,
+            $affiliationId,
+            'regular_attender',
+            'This mutation must never be applied'
+        );
+        self::assertSame(409, $closedResponse->response()->getStatusCode());
+        $closedJson = json_decode((string) $closedResponse->response()->getBody(), true);
+        self::assertSame('PARISH_OPERATOR_EXISTS', $closedJson['error']['code'] ?? null);
+        $this->assertAffiliationMembershipStatus($affiliationId, 'member');
+
+        // The newly approved vicar can immediately use the canonical parish
+        // register endpoint through office-path authority and provenance.
+        $this->injectRealAuth($vicarId);
+        $transitionResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('people/transition-status/' . $target['profileId'], [
+                'membership_status' => 'regular_attender',
+                'status_reason'     => 'Bootstrap admission corrected by the installed vicar',
+            ]);
+        self::assertSame(200, $transitionResponse->response()->getStatusCode(), 'Newly approved vicar must reach the register transition endpoint without a backfill: ' . $transitionResponse->response()->getBody());
+        $this->assertAffiliationMembershipStatus($affiliationId, 'regular_attender');
+
+        $audit = $this->db->table('audit_log')
+            ->where('action', 'people.membership_status.transition')
+            ->where('entity_id', $target['personId'])
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        self::assertIsArray($audit);
+        $newValues = (string) ($audit['new_values'] ?? '');
+        self::assertStringContainsString('office', $newValues);
+        self::assertStringContainsString((string) $vicarPositionId, $newValues);
+        self::assertStringNotContainsString('Bootstrap admission corrected', $newValues, 'The freeform pastoral reason must remain outside the audit payload.');
+    }
+
+    public function testVerifiedVicarRejectedFromLegacyMemberAndFinanceSurfaces(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$vicarId] = $this->createApprovedVicarThroughReview($dioceseId, $parishId);
+        $target = $this->createTargetPerson($parishId, 'member');
+        $this->injectRealAuth($vicarId);
+
+        $user = auth()->user();
+        self::assertNotNull($user);
+        self::assertTrue($user->can('parish.register.edit'), 'Positive control: the approved vicar must hold the new register capability.');
+        self::assertTrue($user->can('finance.report.view'), 'Positive control: the approved vicar must hold finance oversight.');
+        self::assertFalse($user->can('member.edit'), 'Office authority must not imply legacy member.edit.');
+        self::assertFalse($user->can('donation.view'), 'Office oversight must not imply donor-level donation access.');
+        self::assertFalse($user->can('expense.view'), 'Office oversight must not imply expense access.');
+        self::assertFalse($user->can('finance.view'), 'Office oversight must not imply bookkeeper finance.view.');
+        self::assertFalse($user->can('finance.manage'), 'Office oversight must not imply finance.manage.');
+
+        foreach ([
+            'members/edit/' . $target['profileId'],
+            'donations',
+            'expenses',
+            'banking',
+            'journal-entries',
+            'accounting-periods',
+            'pledges',
+        ] as $path) {
+            $response = $this->get($path);
+            self::assertTrue(
+                $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+                'Verified vicar office authority must remain closed to GET ' . $path . '.'
+            );
+        }
+
+        $posts = [
+            'members/attach-parish' => [
+                'user_id' => (string) $target['userId'],
+                'parish_id' => (string) $parishId,
+            ],
+            'donations/store' => [
+                'amount' => '10.00',
+                'date' => date('Y-m-d'),
+            ],
+            'expenses/store' => [
+                'amount' => '10.00',
+                'date' => date('Y-m-d'),
+            ],
+            'banking/store' => [
+                'account_name' => 'Boundary Account',
+                'account_type' => 'checking',
+            ],
+            'accounting-periods/store' => [
+                'period_name' => 'Boundary Period',
+                'start_date' => date('Y-01-01'),
+                'end_date' => date('Y-12-31'),
+            ],
+            'pledges/store' => [
+                'amount' => '10.00',
+                'pledge_year' => date('Y'),
+            ],
+        ];
+
+        foreach ($posts as $path => $payload) {
+            $response = $this->withHeaders([csrf_header() => csrf_hash()])
+                ->withBodyFormat('form')
+                ->post($path, $payload);
+            self::assertTrue(
+                $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+                'Verified vicar office authority must remain closed to POST ' . $path . '.'
+            );
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Seeding helpers
     // ------------------------------------------------------------------
 
@@ -1948,6 +2266,247 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         };
 
         Services::injectMock('auth', $auth);
+    }
+
+    /**
+     * Operational diocesan administrator account satisfying the stricter
+     * vacant-parish bootstrap predicate: active user, email identity, linked
+     * canonical person, enabled portal access, exact diocesan profile scope,
+     * and the real dioceseadmin Shield group.
+     */
+    private function createOperationalDioceseAdmin(int $dioceseId): int
+    {
+        $account = $this->createPortalLinkedAccount('bootstrap.diocese.admin', $dioceseId, null, ['dioceseadmin']);
+
+        return $account['userId'];
+    }
+
+    /**
+     * Properly provisioned diocesan ordinary reviewer: verified bishop order,
+     * current positive standing, approved diocesan_bishop office, scoped
+     * clergy_access_grant rows, and the Shield permission rows those grants
+     * synchronize. The reviewer deliberately receives no admin group.
+     *
+     * @return array{0:int,1:int,2:int} [userId, personId, positionId]
+     */
+    private function createInstalledOrdinaryReviewer(int $dioceseId): array
+    {
+        $account = $this->createPortalLinkedAccount('ordinary.reviewer', $dioceseId, null, ['clergy']);
+        $userId = $account['userId'];
+        $personId = $account['personId'];
+        $now = date('Y-m-d H:i:s');
+
+        $this->insertRow('clergy_ordination', [
+            'person_id' => $personId,
+            'order_code' => 'bishop',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => $now,
+        ]);
+        $this->insertRow('clergy_canonical_status', [
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'resident',
+            'effective_from' => date('Y-m-d', strtotime('-1 year')),
+        ]);
+        $positionId = $this->insertRow('leadership_position', [
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'scope_type' => 'diocese',
+            'diocese_id' => $dioceseId,
+            'title' => 'Diocesan Bishop',
+            'role_code' => 'diocesan_bishop',
+            'role_category' => 'clergy',
+            'clergy_order' => 'bishop',
+            'active' => 1,
+            'started_at' => date('Y-m-d', strtotime('-1 year')),
+            'ended_at' => null,
+            'approved_by_user_id' => 999,
+            'approved_at' => $now,
+            'approval_evidence_reference' => 'ordinary-installation-' . uniqid(),
+        ]);
+
+        foreach (\App\Services\ClergyReviewService::OFFICE_PERMISSIONS['diocesan_bishop'] as $permission) {
+            $this->insertRow('clergy_access_grant', [
+                'user_id' => $userId,
+                'permission' => $permission,
+                'grant_type' => 'office',
+                'scope_type' => 'diocese',
+                'scope_id' => $dioceseId,
+                'source_position_id' => $positionId,
+                'granted_by_user_id' => 999,
+                'starts_at' => date('Y-m-d H:i:s', strtotime('-1 year')),
+                'ends_at' => null,
+                'revoked_at' => null,
+                'created_at' => $now,
+            ]);
+            $permissionUserId = $this->insertRow('auth_permissions_users', [
+                'user_id' => $userId,
+                'permission' => $permission,
+                'created_at' => $now,
+            ]);
+            if ($this->db->tableExists('permission_role_sync_managed')) {
+                $this->db->table('permission_role_sync_managed')->insert([
+                    'user_id' => $userId,
+                    'permission' => $permission,
+                    'permission_user_id' => $permissionUserId,
+                    'source_type' => 'office',
+                    'source_key' => (string) $positionId,
+                ]);
+            }
+        }
+
+        return [$userId, $personId, $positionId];
+    }
+
+    /**
+     * Staged, unapproved vicar office for a verified priest with current
+     * positive standing and an active linked portal account.
+     *
+     * @return array{0:int,1:int,2:int} [userId, personId, positionId]
+     */
+    private function createStagedVicarOffice(int $dioceseId, int $parishId): array
+    {
+        $account = $this->createPortalLinkedAccount('staged.vicar', $dioceseId, null, ['clergy']);
+        $userId = $account['userId'];
+        $personId = $account['personId'];
+
+        $this->insertRow('clergy_ordination', [
+            'person_id' => $personId,
+            'order_code' => 'priest',
+            'verification_status' => 'verified',
+            'verified_by_user_id' => 999,
+            'verified_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('clergy_canonical_status', [
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'status_code' => 'resident',
+            'effective_from' => date('Y-m-d', strtotime('-1 month')),
+        ]);
+        $positionId = $this->insertRow('leadership_position', [
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'scope_type' => 'parish',
+            'parish_id' => $parishId,
+            'title' => 'Vicar',
+            'role_code' => 'vicar',
+            'role_category' => 'clergy',
+            'clergy_order' => 'priest',
+            'pastoral_in_charge' => 0,
+            'active' => 1,
+            'started_at' => date('Y-m-d'),
+            'ended_at' => null,
+            'approved_by_user_id' => null,
+            'approved_at' => null,
+            'approval_evidence_reference' => null,
+        ]);
+
+        return [$userId, $personId, $positionId];
+    }
+
+    /**
+     * Approve a staged vicar through ClergyReviewService using a properly
+     * provisioned diocesan ordinary reviewer. This mirrors the immediate
+     * installation handoff: no backfill command is invoked or needed.
+     *
+     * @return array{0:int,1:int,2:int,3:int} [vicarUserId, vicarPersonId, vicarPositionId, ordinaryUserId]
+     */
+    private function createApprovedVicarThroughReview(int $dioceseId, int $parishId): array
+    {
+        [$ordinaryUserId] = $this->createInstalledOrdinaryReviewer($dioceseId);
+        [$vicarUserId, $vicarPersonId, $vicarPositionId] = $this->createStagedVicarOffice($dioceseId, $parishId);
+
+        self::assertNull(
+            $this->db->table('leadership_position')->where('id', $vicarPositionId)->get()->getRow('approved_at'),
+            'The vicar office must begin as a staged unapproved office.'
+        );
+        self::assertSame(0, $this->db->table('clergy_access_grant')->where('user_id', $vicarUserId)->countAllResults());
+        self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $vicarUserId)->countAllResults());
+
+        $this->injectRealAuth($ordinaryUserId);
+        self::assertTrue(
+            (new \App\Services\ClergyReviewService())->approveOffice(
+                $vicarPositionId,
+                $ordinaryUserId,
+                'vicar-letter-of-institution-' . $vicarPositionId
+            ),
+            'Canonical office approval must succeed for the properly provisioned ordinary reviewer.'
+        );
+
+        return [$vicarUserId, $vicarPersonId, $vicarPositionId, $ordinaryUserId];
+    }
+
+    /**
+     * Active linked portal account with a canonical person and optional Shield
+     * groups, suitable for exercising the real Shield permission matrix.
+     *
+     * @param list<string> $groups
+     * @return array{userId:int, personId:int}
+     */
+    private function createPortalLinkedAccount(string $slug, ?int $dioceseId, ?int $parishId, array $groups): array
+    {
+        $suffix = substr(uniqid(), -8);
+        $now = date('Y-m-d H:i:s');
+        $personId = $this->insertRow('person', [
+            'first_name' => 'Portal',
+            'last_name' => 'Account ' . $suffix,
+        ]);
+        $userId = $this->insertRow('users', [
+            'username' => $slug . '.' . $suffix,
+            'active' => 1,
+        ]);
+        $this->insertRow('auth_identities', [
+            'user_id' => $userId,
+            'type' => 'email_password',
+            'secret' => $slug . '.' . $suffix . '@example.org',
+        ]);
+        $this->insertRow('user_person', [
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'is_primary' => 1,
+        ]);
+        $this->insertRow('profile', [
+            'user_id' => $userId,
+            'person_id' => $personId,
+            'diocese_id' => $dioceseId,
+            'parish_id' => $parishId,
+            'first_name' => 'Portal',
+            'last_name' => 'Account ' . $suffix,
+            'portal_access' => 'enabled',
+        ]);
+        foreach ($groups as $group) {
+            $this->insertRow('auth_groups_users', [
+                'user_id' => $userId,
+                'group' => $group,
+                'created_at' => $now,
+            ]);
+        }
+
+        return ['userId' => $userId, 'personId' => $personId];
+    }
+
+    private function postBootstrapAffiliationStatus(int $parishId, int $affiliationId, string $status, ?string $reason = null)
+    {
+        $body = ['membership_status' => $status];
+        if ($reason !== null) {
+            $body['reason'] = $reason;
+        }
+
+        return $this->withHeaders([
+            csrf_header() => csrf_hash(),
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->withBodyFormat('form')->post(
+            'diocese/parishes/' . $parishId . '/affiliations/' . $affiliationId . '/status',
+            $body
+        );
+    }
+
+    private function assertAffiliationMembershipStatus(int $affiliationId, string $expected): void
+    {
+        $row = $this->db->table('parish_affiliation')->where('id', $affiliationId)->get()->getRowArray();
+        self::assertSame($expected, (string) ($row['membership_status'] ?? ''));
     }
 
     /**
