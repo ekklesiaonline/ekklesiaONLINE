@@ -13,6 +13,7 @@ use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\Test\Mock\MockCache;
 use Config\Services;
+use Tests\Support\Database\CanonicalTestSchema;
 
 /**
  * HTTP-layer regression tests for the parish-register authority boundary:
@@ -82,6 +83,11 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 if ($this->db->tableExists($table)) {
                     $this->db->table($table)->whereIn('person_id', $this->created['person'])->delete();
                 }
+            }
+        }
+        foreach (['donation', 'expense', 'parish_budget', 'fund', 'chart_of_accounts'] as $table) {
+            if (! empty($this->created[$table]) && $this->db->tableExists($table)) {
+                $this->db->table($table)->whereIn('id', $this->created[$table])->delete();
             }
         }
         foreach ([
@@ -672,6 +678,21 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
     // ------------------------------------------------------------------
     // Finance oversight boundary
     // ------------------------------------------------------------------
+
+    public function testBudgetFixtureExposesSystemScopedBudgetableAccountsToParish(): void
+    {
+        [, $parishId] = $this->seedHierarchy();
+        $accounts = $this->seedBudgetableChartAccounts($parishId);
+
+        $lines = model('ParishBudgetModel')->getBudgetLinesWithActuals($parishId, (int) date('Y'));
+        $typesByAccount = [];
+        foreach ($lines as $line) {
+            $typesByAccount[(int) ($line['chart_account_id'] ?? 0)] = (string) ($line['account_type'] ?? '');
+        }
+
+        self::assertSame('income', $typesByAccount[$accounts['income']] ?? null, 'The income fixture must be active, budgetable, and visible to the parish.');
+        self::assertSame('expense', $typesByAccount[$accounts['expense']] ?? null, 'The expense fixture must be active, budgetable, and visible to the parish.');
+    }
 
     public function testCurateRejectedFromFinanceReportsDespiteLegacyReportView(): void
     {
@@ -1930,11 +1951,12 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
     }
 
     /**
-     * The fund/donation/expense/chart_of_accounts tables predate the
-     * migration stream (same fixture pattern as DonationCreationParishAdminTest).
+     * The fund/donation/expense/chart_of_accounts/parish_budget tables predate
+     * the migration stream (same fixture pattern as DonationCreationParishAdminTest).
      */
     private function ensureFinanceTables(): void
     {
+        CanonicalTestSchema::ensure($this->db);
         $forge = \Config\Database::forge();
 
         if (! $this->db->tableExists('chart_of_accounts')) {
@@ -1944,15 +1966,35 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
                 'name' => ['type' => 'VARCHAR', 'constraint' => 255],
                 'account_type' => ['type' => 'VARCHAR', 'constraint' => 20],
                 'category' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                'category_id' => ['type' => 'INTEGER', 'null' => true],
                 'description' => ['type' => 'TEXT', 'null' => true],
                 'allow_budget' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 1],
                 'is_active' => ['type' => 'INTEGER', 'constraint' => 1, 'default' => 1],
                 'sort_order' => ['type' => 'INTEGER', 'null' => false, 'default' => 0],
+                'scope_type' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => false, 'default' => 'system'],
+                'scope_id' => ['type' => 'INTEGER', 'null' => false, 'default' => 0],
+                'parent_account_id' => ['type' => 'INTEGER', 'null' => true],
                 'created_at' => ['type' => 'DATETIME', 'null' => true],
                 'updated_at' => ['type' => 'DATETIME', 'null' => true],
             ]);
             $forge->addKey('id', true);
             $forge->createTable('chart_of_accounts', true);
+        }
+
+        if (! $this->db->tableExists('parish_budget')) {
+            $forge->addField([
+                'id' => ['type' => 'INTEGER', 'auto_increment' => true],
+                'parish_id' => ['type' => 'INTEGER', 'null' => false],
+                'chart_account_id' => ['type' => 'INTEGER', 'null' => false],
+                'fiscal_year' => ['type' => 'INTEGER', 'null' => false],
+                'budget_amount' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                'created_by' => ['type' => 'INTEGER', 'null' => true],
+                'updated_by' => ['type' => 'INTEGER', 'null' => true],
+                'created_at' => ['type' => 'DATETIME', 'null' => true],
+                'updated_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addKey('id', true);
+            $forge->createTable('parish_budget', true);
         }
 
         if (! $this->db->tableExists('fund')) {
@@ -2007,6 +2049,52 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             $forge->addKey('id', true);
             $forge->createTable('expense', true);
         }
+    }
+
+    /**
+     * Seed one active, budgetable income account and one expense account that
+     * are visible to every parish through the system chart-of-accounts scope.
+     *
+     * @return array{income:int, expense:int}
+     */
+    private function seedBudgetableChartAccounts(int $parishId): array
+    {
+        $this->ensureFinanceTables();
+        $suffix = substr(uniqid(), -6);
+        $now = date('Y-m-d H:i:s');
+
+        $incomeId = $this->insertRow('chart_of_accounts', [
+            'code' => 'IN' . $suffix,
+            'name' => 'Budget Income P' . $parishId . ' ' . $suffix,
+            'account_type' => 'income',
+            'category' => 'income',
+            'category_id' => null,
+            'allow_budget' => 1,
+            'is_active' => 1,
+            'sort_order' => 10,
+            'scope_type' => 'system',
+            'scope_id' => 0,
+            'parent_account_id' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $expenseId = $this->insertRow('chart_of_accounts', [
+            'code' => 'EX' . $suffix,
+            'name' => 'Budget Expense P' . $parishId . ' ' . $suffix,
+            'account_type' => 'expense',
+            'category' => 'expense',
+            'category_id' => null,
+            'allow_budget' => 1,
+            'is_active' => 1,
+            'sort_order' => 20,
+            'scope_type' => 'system',
+            'scope_id' => 0,
+            'parent_account_id' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return ['income' => $incomeId, 'expense' => $expenseId];
     }
 
     private function ensureSacramentalParticipantTable(): void
