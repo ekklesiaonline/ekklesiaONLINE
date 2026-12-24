@@ -86,7 +86,9 @@ staff-contact assertion.
 ## 5. Promote to member (`POST /visitors/promote/{personId}`)
 
 One endpoint, three modes chosen in the confirmation modal
-(`visitor.edit`; `create_account` additionally requires `member.create`):
+(`parish.register.edit` through the scoped dual path — `parishadmin` or a
+verified parish clergy-in-charge office grant; `create_account` additionally
+requires `member.create`):
 
 | Mode               | Call                                                                                                                              |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,6 +106,8 @@ Success redirects to `/people/view/{profile_id}` (profile resolved from
 
 `POST /visitors/revert-conversion/{personId}` reverses it (status back to
 `visitor`, markers cleared) via `VisitorDirectoryService::revertConversion()`.
+Reverting is canonical register removal and therefore uses the same
+`parish.register.edit` dual path rather than generic `visitor.edit`.
 
 ## 6. Deletion guard
 
@@ -117,9 +121,10 @@ Converted/register members are managed from the People directory.
 | ------------------------------------ | ------------------------------------------------------------ |
 | `visitor.view`                       | list, detail, dashboard, exports                             |
 | `visitor.create`                     | store, CSV import, connection-card admin                     |
-| `visitor.edit`                       | update, promote-attender, demote, promote, revert-conversion |
+| `visitor.edit`                       | update, notes, promote-attender, demote                      |
+| `parish.register.edit`               | promote, revert-conversion — canonical register admission/removal through the scoped dual path |
 | `visitor.delete`                     | delete (with required reason)                                |
-| `member.create`                      | promote `create_account` mode only                           |
+| `member.create`                      | additional requirement for promote `create_account` mode only |
 | `followup.view` / `followup.manage`  | follow-up reads / mutations                                  |
 
 Canonical routes live under `/visitors/*`. Legacy `/guests/*` GETs redirect;
