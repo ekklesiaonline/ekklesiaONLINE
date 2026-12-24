@@ -68,8 +68,8 @@ Key files:
   `authorizedParishIdsForPermission()`, `CHARGE_ONLY_OFFICE_PERMISSIONS`.
 - `app/Services/ClergyReviewService.php` — `OFFICE_PERMISSIONS` (provisioning
   matrix), charge-only exclusion at office approval.
-- `app/Controllers/BaseController.php` — `resolveParishRegisterEditPath()`,
-  `resolveParishSacramentEditPath()`, `resolveFinanceOversightPath()`,
+- `app/Controllers/BaseController.php` — `resolveParishRegisterEditAuthority()`,
+  `resolveParishSacramentEditAuthority()`, `resolveFinanceOversightPath()`,
   `requireFinanceOversight()`, `authorizedOperationalParishes()`.
 - `app/Commands/ProvisionParishClergyGrants.php` —
   `php spark clergy:provision-parish-clergy-grants` backfill (dry-run by default).
@@ -96,7 +96,7 @@ Key files:
 | `GET /funds`, `funds/export` | `permission:finance.view,fund.view` + `requireFinanceOversight('fund.view')` |
 | `GET /funds/{id}` donor drilldown | **strictly `finance.view`** — donor names + decrypted amounts |
 | `/parish/finance` dashboard | unchanged `finance.view` |
-| Worship `/parochial-report` workflow | unchanged `report.parochial` — governance artifact; its own four-axis review is future work |
+| Worship `/parochial-report` workflow | unchanged mixed gate: reads/print/PDF export use `report.view`; save/email additionally route through `report.parochial` — governance artifact; its own four-axis review is future work |
 
 The `adminFinanceBoundary` filter independently hard-blocks province/diocese
 admins from all finance routes.
@@ -123,24 +123,24 @@ contrast, rely on directly-provisioned `auth_permissions_users` rows and
 2. Run `php spark clergy:provision-parish-clergy-grants` and review all five
    permission summaries against an independent inventory of approved in-charge
    offices. Dry-run is the default; there is no `--dry-run` option.
-3. Take a fresh verified backup; then run `php spark
-   clergy:provision-parish-clergy-grants --apply --actor <systemadmin-user-id>`
+3. Take a fresh verified backup; then run `php spark clergy:provision-parish-clergy-grants --apply --actor <systemadmin-user-id>`
    (provisions office-grant Shield rows + `clergy_access_grant` provenance for
    all five new permissions of every verified in-charge office holder).
 4. Run `php spark clergy:reconcile-grants`. Continue only when
    `stale_sources = 0`; otherwise stop and inspect the reported rows. After
    confirming they are genuinely stale and the backup requirement is satisfied,
    prune them with `php spark clergy:reconcile-grants --apply`.
-5. Run `php spark db:seed PermissionRoleSyncSeeder` at the next regular sync
-   (matrix → Shield rows are used for permission-based user queries; runtime
-   checks do not depend on them). This seeder does not provision office clergy:
-   the backfill in step 3 is what creates office-grant provenance.
+5. Run `php spark db:seed PermissionRoleSyncSeeder` after reconciliation as
+   part of the rollout (matrix → Shield rows are used for permission-based
+   user queries; runtime checks do not depend on them). This seeder does not
+   provision office clergy: the backfill in step 3 is what creates office-grant
+   provenance.
 
 The provisioning command is atomic **per permission**, not atomically across
 all five permissions. If it fails partway through, earlier permission batches
 may already be committed. Correct the cause and rerun the same command; it is
-idempotent and skips existing rows. Until step 3 completes, office clergy see
-403s on the re-gated surfaces. This mirrors the original
+idempotent and skips existing rows. Until step 3 completes, office clergy are
+denied or redirected on the re-gated surfaces. This mirrors the original
 `registration.moderate` rollout.
 
 ## 8. Deferred / out of scope
