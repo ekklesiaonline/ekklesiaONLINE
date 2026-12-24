@@ -48,7 +48,7 @@ This table defines the baseline least-privilege policy used by the canonical sid
 | Events | `event.view` | `parishadmin`, `clergy`, `volunteer_coordinator`, `worship_coordinator` |
 | Worship planning | `worship.view` | `parishadmin`, `clergy`, `volunteer_coordinator`, `worship_coordinator`, `worship_volunteer` |
 | Finance reports (`/reports*`) | `finance.report.view` OR `finance.view`; either path also requires scoped operational parish oversight | `parishadmin`, `finance` and verified parish clergy-in-charge read-only oversight; generic clergy `report.view` is insufficient |
-| Legacy/non-finance report surfaces, including the worship `/parochial-report` workflow | `report.view` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy`, `finance`, `vestry_secretary` |
+| Legacy/non-finance report surfaces, including the worship `/parochial-report` workflow | `report.view` for reads/print/PDF export; save/email additionally require `report.parochial` | `provinceadmin`, `dioceseadmin`, `parishadmin`, `clergy`, `finance`, `vestry_secretary` |
 | Parishes management | `parishes.edit` | `dioceseadmin` within the assigned diocese |
 
 The `adminFinanceBoundary` filter independently hard-blocks province and
