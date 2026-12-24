@@ -120,17 +120,28 @@ contrast, rely on directly-provisioned `auth_permissions_users` rows and
 `clergy_access_grant` provenance — both produced by the backfill:
 
 1. Deploy the code (parishadmin/finance users unaffected — matrix is live).
-2. Run `php spark clergy:provision-parish-clergy-grants --dry-run` and review.
-3. Backup; then run `php spark clergy:provision-parish-clergy-grants` (provisions
-   office-grant Shield rows + `clergy_access_grant` provenance for all five
-   new permissions of every verified in-charge office holder).
-4. Re-run reconciliation (the command reports unmatched/stale rows).
+2. Run `php spark clergy:provision-parish-clergy-grants` and review all five
+   permission summaries against an independent inventory of approved in-charge
+   offices. Dry-run is the default; there is no `--dry-run` option.
+3. Take a fresh verified backup; then run `php spark
+   clergy:provision-parish-clergy-grants --apply --actor <systemadmin-user-id>`
+   (provisions office-grant Shield rows + `clergy_access_grant` provenance for
+   all five new permissions of every verified in-charge office holder).
+4. Run `php spark clergy:reconcile-grants`. Continue only when
+   `stale_sources = 0`; otherwise stop and inspect the reported rows. After
+   confirming they are genuinely stale and the backup requirement is satisfied,
+   prune them with `php spark clergy:reconcile-grants --apply`.
 5. Run `php spark db:seed PermissionRoleSyncSeeder` at the next regular sync
    (matrix → Shield rows are used for permission-based user queries; runtime
-   checks do not depend on them).
+   checks do not depend on them). This seeder does not provision office clergy:
+   the backfill in step 3 is what creates office-grant provenance.
 
-Until step 3 completes, office clergy see 403s on the re-gated surfaces.
-This mirrors the original `registration.moderate` rollout.
+The provisioning command is atomic **per permission**, not atomically across
+all five permissions. If it fails partway through, earlier permission batches
+may already be committed. Correct the cause and rerun the same command; it is
+idempotent and skips existing rows. Until step 3 completes, office clergy see
+403s on the re-gated surfaces. This mirrors the original
+`registration.moderate` rollout.
 
 ## 8. Deferred / out of scope
 
