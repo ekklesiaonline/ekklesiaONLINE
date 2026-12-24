@@ -347,12 +347,14 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         }
     }
 
-    public function testClergyMySqlRollbackSkipIsClassifiedAndExecutedInCi(): void
+    public function testMySqlOnlySkipsAreClassifiedAndExecutedInCi(): void
     {
         $runbook = (string) file_get_contents(ROOTPATH . 'docs/DEPLOYMENT_RUNBOOK.md');
-        $this->assertStringContainsString('The current SQLite suite has twenty classified skips:', $runbook);
+        $this->assertStringContainsString('The current SQLite suite has twenty-four classified skips:', $runbook);
         $this->assertStringContainsString('One `ClergyMigrationRehearsalTest` case requires `DBDriver=MySQLi`', $runbook);
         $this->assertStringContainsString('clergy-transfer rollback protects populated intake/delivery data', $runbook);
+        $this->assertStringContainsString('Two `RegistrationModerationBackfillConcurrencyMySqlTest` cases require `DBDriver=MySQLi`', $runbook);
+        $this->assertStringContainsString('Two `RegistrationNotificationThrottleConcurrencyMySqlTest` cases require `DBDriver=MySQLi`', $runbook);
 
         $workflow = (string) file_get_contents(ROOTPATH . '.github/workflows/ci.yml');
         $this->assertStringContainsString("database.tests.database = 'ekklesia_hierarchy_upgrade_test'", $workflow);
@@ -371,10 +373,23 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $testPosition
         );
 
+        foreach ([
+            'tests/database/RegistrationModerationBackfillConcurrencyMySqlTest.php',
+            'tests/database/RegistrationNotificationThrottleConcurrencyMySqlTest.php',
+        ] as $mysqlFixtureTest) {
+            $this->assertStringContainsString(
+                'vendor/bin/phpunit --no-coverage --fail-on-skipped ' . $mysqlFixtureTest,
+                $workflow,
+                'CI must execute ' . $mysqlFixtureTest . ' against MySQL with skips disabled.'
+            );
+        }
+
         $releaseGate = (string) file_get_contents(ROOTPATH . '.devin/skills/deployment-release-gate/SKILL.md');
         $agentsReleaseGate = (string) file_get_contents(ROOTPATH . '.agents/skills/deployment-release-gate/SKILL.md');
         $this->assertSame($releaseGate, $agentsReleaseGate);
-        $this->assertStringContainsString('The eighteen documented SQLite skips', $releaseGate);
+        $this->assertStringContainsString('Documented SQLite skips are allowed only when they still match the current `docs/DEPLOYMENT_RUNBOOK.md` classifications', $releaseGate);
+        $this->assertStringNotContainsString('The eighteen documented SQLite skips', $releaseGate);
+        $this->assertStringNotContainsString('The twenty documented SQLite skips', $releaseGate);
         $this->assertStringNotContainsString('thirteen documented SQLite skips', $releaseGate);
     }
 

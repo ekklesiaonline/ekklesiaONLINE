@@ -82,7 +82,7 @@ A release is **no-go** if any item fails:
 
 ### Approved skip classifications
 
-The current SQLite suite has twenty classified skips:
+The current SQLite suite has twenty-four classified skips:
 
 - Four `ModuleCrudControllerPathsTest` cases target legacy plural-table fixtures (`parishes`) that are not part of the canonical singular-table SQLite schema. Production behavior is covered by canonical model/integration tests and the MySQL migration job.
 - `ModuleDemoDataSeederTest` targets an optional development fixture that is not shipped.
@@ -92,6 +92,8 @@ The current SQLite suite has twenty classified skips:
 - One `SusquehannaReunionMySqlUpgradeTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies `AlignSusquehannaDioceseReunion` upgrade, `ON DELETE RESTRICT` deletion enforcement, non-destructive rollback, and bundled 117-parish `directory:sync-ueid --apply --preserve-inactive` execution on MySQL 8 and is executed by the CI MySQL job with `--fail-on-skipped`.
 - Six `PrimaryAdminReassignmentConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB row-lock serialization and lock-wait behavior with separate connections across three province-scoped and three diocese-scoped variants; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
 - Two `CanonicalIdentityMergeConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB row-lock serialization between person merges and portal identity repair in both directions; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
+- Two `RegistrationModerationBackfillConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise InnoDB REPEATABLE READ snapshots and row-lock serialization between concurrent office revocation and the registration-moderation backfill; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
+- Two `RegistrationNotificationThrottleConcurrencyMySqlTest` cases require `DBDriver=MySQLi` because they exercise cross-connection InnoDB row-lock serialization for atomic throttle acquisition and window rollover; they are executed against the migrated MySQL 8 schema by the CI MySQL job with `--fail-on-skipped`.
 - One `ClergyMigrationRehearsalTest` case requires `DBDriver=MySQLi` against a disposable upgrade-rehearsal database (`*upgrade_test*`); it verifies that clergy-transfer rollback protects populated intake/delivery data and restores the required portal-user constraint on MySQL 8. The CI MySQL job executes that filtered case with `--fail-on-skipped`.
 
 Any additional skip is unclassified and blocks release. Schema/order failures and caught controller exceptions must not be converted into skips.
