@@ -22,6 +22,8 @@ use Tests\Support\Database\CanonicalTestSchema;
  *   POST /people/sacrament/{profileId}
  *   POST /visitors/promote/{personId}
  *   GET  /reports, GET /funds, GET /funds/{id}  (finance oversight)
+ *   GET  /budgets, GET /budgets/export-csv, GET /budgets/export-pdf
+ *   POST /budgets/save, POST /budgets/clone  (budget write boundary)
  *
  * Pins in particular:
  *  - a verified clergy-in-charge with a live office grant reaches the
@@ -37,7 +39,9 @@ use Tests\Support\Database\CanonicalTestSchema;
  *  - terminal transitions without a recorded reason fail validation;
  *  - non-incumbent clergy are rejected from finance /reports even though the
  *    clergy matrix still carries legacy report.view;
- *  - /funds/{id} donor drilldown stays closed to fund.view-only holders.
+ *  - /funds/{id} donor drilldown stays closed to fund.view-only holders;
+ *  - budget oversight is read-only: in-charge clergy may read/export budgets
+ *    but cannot save or clone them without finance.manage.
  *
  * @internal
  */
@@ -692,6 +696,131 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
 
         self::assertSame('income', $typesByAccount[$accounts['income']] ?? null, 'The income fixture must be active, budgetable, and visible to the parish.');
         self::assertSame('expense', $typesByAccount[$accounts['expense']] ?? null, 'The expense fixture must be active, budgetable, and visible to the parish.');
+    }
+
+    public function testOfficeClericReachesBudgetReadSurfacesThroughOversightGrant(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['budget.view']);
+        $accounts = $this->seedBudgetableChartAccounts($parishId);
+        $year = (int) date('Y');
+        $now = date('Y-m-d H:i:s');
+        $this->insertRow('parish_budget', [
+            'parish_id' => $parishId,
+            'chart_account_id' => $accounts['income'],
+            'fiscal_year' => $year,
+            'budget_amount' => 12500.00,
+            'created_by' => $clericId,
+            'updated_by' => $clericId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->insertRow('parish_budget', [
+            'parish_id' => $parishId,
+            'chart_account_id' => $accounts['expense'],
+            'fiscal_year' => $year,
+            'budget_amount' => 8300.00,
+            'created_by' => $clericId,
+            'updated_by' => $clericId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $accountRows = $this->db->table('chart_of_accounts')
+            ->whereIn('id', array_values($accounts))
+            ->get()
+            ->getResultArray();
+        $accountNames = array_column($accountRows, 'name');
+        $accountCodes = array_column($accountRows, 'code');
+        $this->injectRealAuth($clericId);
+
+        $response = $this->get('budgets');
+
+        self::assertSame(200, $response->response()->getStatusCode(), 'Clergy-in-charge must reach the budget read surface through budget.view: ' . $response->response()->getBody());
+        $body = (string) $response->response()->getBody();
+        foreach ($accountNames as $name) {
+            self::assertStringContainsString($name, $body);
+        }
+        self::assertStringContainsString('budgets/export-csv', $body);
+        self::assertStringContainsString('budgets/export-pdf', $body);
+        self::assertStringNotContainsString('name="budget_amounts[', $body, 'Oversight readers must not see editable budget amount inputs.');
+        self::assertStringNotContainsString('cloneBudgetModal', $body, 'Oversight readers must not see the clone-budget modal.');
+        self::assertStringNotContainsString(lang('Treasurer.saveBudget'), $body, 'Oversight readers must not see save controls.');
+
+        $csvResponse = $this->get('budgets/export-csv');
+        self::assertSame(200, $csvResponse->response()->getStatusCode());
+        self::assertStringContainsString('text/csv', (string) $csvResponse->response()->header('Content-Type'));
+        $csv = (string) $csvResponse->response()->getBody();
+        foreach ($accountNames as $name) {
+            self::assertStringContainsString($name, $csv);
+        }
+        foreach ($accountCodes as $code) {
+            self::assertStringContainsString($code, $csv);
+        }
+
+        $pdfResponse = $this->get('budgets/export-pdf');
+        self::assertSame(200, $pdfResponse->response()->getStatusCode());
+        self::assertStringContainsString('application/pdf', (string) $pdfResponse->response()->header('Content-Type'));
+        self::assertStringStartsWith('%PDF', (string) $pdfResponse->response()->getBody());
+    }
+
+    public function testOfficeClericCannotSaveOrCloneBudgetsThroughOversightGrant(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishId, ['budget.view']);
+        $accounts = $this->seedBudgetableChartAccounts($parishId);
+        $year = (int) date('Y');
+        $this->injectRealAuth($clericId);
+
+        $readResponse = $this->get('budgets');
+        self::assertSame(200, $readResponse->response()->getStatusCode(), 'The office cleric must pass the read gate before write denial is asserted.');
+
+        $saveResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('budgets/save', [
+                'fiscal_year' => (string) $year,
+                'budget_amounts' => [
+                    (string) $accounts['income'] => '1500.00',
+                    (string) $accounts['expense'] => '900.00',
+                ],
+            ]);
+
+        self::assertTrue(
+            $saveResponse->isRedirect() || $saveResponse->response()->getStatusCode() >= 400,
+            'budget.view oversight must never satisfy the finance.manage write gate.'
+        );
+        self::assertSame(0, $this->db->table('parish_budget')->countAllResults());
+
+        $cloneResponse = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('budgets/clone', [
+                'source_year' => (string) ($year - 1),
+                'target_year' => (string) $year,
+                'source_basis' => 'budget',
+                'adjustment_percent' => '3.0',
+            ]);
+
+        self::assertTrue(
+            $cloneResponse->isRedirect() || $cloneResponse->response()->getStatusCode() >= 400,
+            'budget.view oversight must never satisfy the finance.manage clone gate.'
+        );
+        self::assertSame(0, $this->db->table('parish_budget')->countAllResults());
+        self::assertSame(0, $this->db->table('audit_log')->where('action', 'budget.save')->countAllResults());
+        self::assertSame(0, $this->db->table('audit_log')->where('action', 'budget.cloned')->countAllResults());
+    }
+
+    public function testCurateWithoutBudgetOversightRejectedFromBudgets(): void
+    {
+        [$dioceseId, $parishId] = $this->seedHierarchy();
+        $curateId = $this->createPlainCleric($dioceseId, $parishId);
+        $this->injectRealAuth($curateId);
+
+        foreach (['budgets', 'budgets/export-csv', 'budgets/export-pdf'] as $path) {
+            $response = $this->get($path);
+            self::assertTrue(
+                $response->isRedirect() || $response->response()->getStatusCode() >= 400,
+                'A curate without an in-charge budget.view office grant must be rejected from ' . $path . '.'
+            );
+        }
     }
 
     public function testCurateRejectedFromFinanceReportsDespiteLegacyReportView(): void
