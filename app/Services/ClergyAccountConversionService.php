@@ -112,6 +112,9 @@ class ClergyAccountConversionService
         }
         $scopeGroup->groupEnd();
 
+        $builder->where("TRIM(COALESCE(p.first_name, '')) <> ''", null, false)
+            ->where("TRIM(COALESCE(p.last_name, '')) <> ''", null, false);
+
         $builder->groupStart()
             ->like('p.first_name', $q)
             ->orLike('p.last_name', $q)

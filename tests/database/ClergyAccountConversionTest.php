@@ -67,13 +67,15 @@ final class ClergyAccountConversionTest extends CIUnitTestCase
             'created_at' => date('Y-m-d H:i:s'),
         ]);
         $outsideUser = $this->seedLayMember($dioceseB, $parishOther, 'Other', 'Diocese', 'other.diocese@example.test');
+        $incompleteUser = $this->seedLayMember($dioceseA, $parishA, 'Samuel', 'Incomplete', 'samuel.incomplete@example.test');
+        $this->db->table('profile')->where('user_id', $incompleteUser['user_id'])->update(['last_name' => '']);
 
         $this->injectAuth($adminId, ['dioceseadmin'], ['diocese.admin', 'clergy.manage']);
 
         $searchResp = $this->get('diocese/clergy/account-search?q=samuel');
         self::assertSame(200, $searchResp->response()->getStatusCode(), 'Redirected to: ' . (string) $searchResp->getRedirectUrl() . ' | error: ' . (string) session('error'));
         $payload = json_decode((string) $searchResp->response()->getBody(), true);
-        self::assertCount(1, $payload['data']);
+        self::assertCount(1, $payload['data'], 'Profile-incomplete accounts must not appear in a picker for a conversion they cannot complete.');
         self::assertSame($layUser['user_id'], (int) $payload['data'][0]['id']);
         self::assertSame($parishA, (int) $payload['data'][0]['affiliations'][0]['parish_id']);
 
