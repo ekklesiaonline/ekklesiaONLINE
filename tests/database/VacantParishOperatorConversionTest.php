@@ -644,6 +644,20 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame(lang('App.errorForbidden'), session('error'), 'Local membership must not let promotion replace the legacy operational scope of a parish administrator whose home parish is elsewhere.');
         $assignment = $this->db->table('profile')->where('user_id', $foreignTargetId)->get()->getRowArray();
         self::assertSame(0, (int) ($assignment['administrative_parish_id'] ?? 0));
+
+        session()->remove('error');
+        $removeResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $parishId . '/staff/remove-role', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $foreignTargetId,
+            ]);
+        $removeResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'));
+        self::assertSame(1, $this->db->table('auth_groups_users')
+            ->where('user_id', $foreignTargetId)
+            ->where('group', 'parishadmin')
+            ->countAllResults(), 'Local membership must not authorize removal of a parish-admin role whose legacy operational scope is foreign.');
     }
 
     public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthorityAndFreesPrimarySlot(): void
