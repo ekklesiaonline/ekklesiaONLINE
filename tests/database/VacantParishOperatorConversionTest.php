@@ -181,6 +181,7 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
             'membership_status' => 'regular_attender',
             'is_primary' => 0,
             'start_date' => date('Y-m-d', strtotime('-3 months')),
+            'end_date' => date('Y-m-d', strtotime('-1 day')),
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
@@ -211,8 +212,25 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertTrue($hasGroup);
         $preservedAffiliation = $this->db->table('parish_affiliation')->where('linked_user_id', $applicantId)->where('parish_id', $parishConvertId)->get()->getRowArray();
         self::assertSame('regular_attender', $preservedAffiliation['membership_status'], 'Operator conversion must preserve the existing lifecycle state.');
+        self::assertNull($preservedAffiliation['end_date'], 'Operator conversion must reopen an ended non-register affiliation so profile parish scope is usable.');
         self::assertSame(0, (int) $preservedAffiliation['is_primary']);
         self::assertFalse((new ParishOperatorVacancyService($this->db))->isUnstaffed($parishConvertId));
+
+        $this->injectAuth($applicantId, ['parishadmin'], ['dashboard.view']);
+        $scopeProbe = new class () extends \App\Controllers\BaseController {
+            public function homeId(): ?int
+            {
+                return $this->getHomeparishId();
+            }
+
+            public function operationalId(): ?int
+            {
+                return $this->getOperationalParishId();
+            }
+        };
+        $scopeProbe->initController(\Config\Services::request(), \Config\Services::response(), \Config\Services::logger());
+        self::assertSame($parishConvertId, $scopeProbe->homeId());
+        self::assertSame($parishConvertId, $scopeProbe->operationalId());
     }
 
     public function testParishStaffAddStaffBlocksParishAdminOnPendingApplicantAndAllowsDioceseAdminConversion(): void

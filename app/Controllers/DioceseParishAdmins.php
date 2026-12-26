@@ -220,7 +220,21 @@ class DioceseParishAdmins extends BaseController
 
         $existing = $builder->get()->getRowArray();
         if (is_array($existing)) {
+            $status = \App\Services\MembershipStatusService::normalizeAffiliationStatus((string) ($existing['membership_status'] ?? 'visitor'));
+            if (in_array($status, ['transferred', 'deceased'], true)) {
+                return false;
+            }
+            if (in_array($status, ['member', 'inactive'], true)
+                && (string) ($existing['end_date'] ?? '') !== ''
+                && (string) $existing['end_date'] <= date('Y-m-d')) {
+                return false;
+            }
+
             $updates = [];
+            if ((string) ($existing['end_date'] ?? '') !== ''
+                && (string) $existing['end_date'] <= date('Y-m-d')) {
+                $updates['end_date'] = null;
+            }
             if ((int) ($existing['linked_user_id'] ?? 0) <= 0) {
                 $updates['linked_user_id'] = $userId;
             }
