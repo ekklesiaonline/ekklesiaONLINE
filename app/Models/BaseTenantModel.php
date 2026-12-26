@@ -97,9 +97,38 @@ class BaseTenantModel extends Model
         }
 
         if ($userId > 0) {
-            $homeParishId = $this->resolveHomeParishIdForUser($userId);
-            if ($homeParishId > 0) {
-                return $homeParishId;
+            $isClergy = $user !== null && $user->inGroup('clergy');
+            if ($isClergy) {
+                try {
+                    $clergyAuth = new \App\Services\ClergyAuthorizationService();
+                    $authorizedIds = $clergyAuth->authorizedParishIds($userId);
+                    $sessionOperational = (int) (session()->get('operational_parish_id') ?? 0);
+                    if ($sessionOperational > 0
+                        && in_array($sessionOperational, $authorizedIds, true)
+                        && $this->isActiveParish($sessionOperational)) {
+                        return $sessionOperational;
+                    }
+
+                    $appointedParishId = $clergyAuth->resolveAppointedParishId($userId);
+                    if ($appointedParishId !== null && $appointedParishId > 0 && $this->isActiveParish($appointedParishId)) {
+                        return $appointedParishId;
+                    }
+
+                    foreach ($authorizedIds as $grantedParishId) {
+                        if ($grantedParishId > 0 && $this->isActiveParish($grantedParishId)) {
+                            return $grantedParishId;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Fall through.
+                }
+            }
+
+            if (! $this->isCanonicalClergyOnlyAccount($user, $userId)) {
+                $homeParishId = $this->resolveHomeParishIdForUser($userId);
+                if ($homeParishId > 0) {
+                    return $homeParishId;
+                }
             }
 
             if ($isElevated) {
@@ -109,20 +138,47 @@ class BaseTenantModel extends Model
                     return (int) $defaultParishId;
                 }
             }
-
-            if ($user !== null && $user->inGroup('clergy')) {
-                try {
-                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
-                    if ($appointedParishId !== null && $appointedParishId > 0 && $this->isActiveParish($appointedParishId)) {
-                        return $appointedParishId;
-                    }
-                } catch (\Throwable $e) {
-                    // Fall through.
-                }
-            }
         }
 
         return 0;
+    }
+
+    private function isCanonicalClergyOnlyAccount($user, int $userId): bool
+    {
+        if ($user === null || $userId <= 0 || ! $user->inGroup('clergy')) {
+            return false;
+        }
+
+        if ($user->inGroup(
+            'parishadmin',
+            'finance',
+            'vestry_secretary',
+            'warden',
+            'vestry_member',
+            'volunteer_coordinator',
+            'followup_coordinator',
+            'worship_coordinator'
+        )) {
+            return false;
+        }
+
+        try {
+            $db = db_connect();
+            if ($db->tableExists('profile')) {
+                $profile = $db->table('profile')
+                    ->select('parish_id')
+                    ->where('user_id', $userId)
+                    ->where('deleted_at', null)
+                    ->get()
+                    ->getRowArray();
+
+                return (int) ($profile['parish_id'] ?? 0) <= 0;
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        return true;
     }
 
     private function resolveHomeParishIdForUser(int $userId): int

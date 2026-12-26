@@ -108,6 +108,11 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 </div>
             <?php endif; ?>
 
+            <div class="alert alert-info py-2 px-3 small mb-3" role="note">
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                <?= esc(lang('Auth.registerClergyNotice')) ?>
+            </div>
+
             <form action="<?= esc(url_to('register'), 'attr') ?>" method="post" id="selfRegisterForm">
                 <?= csrf_field() ?>
 

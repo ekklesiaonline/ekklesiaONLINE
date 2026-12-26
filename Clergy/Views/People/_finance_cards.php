@@ -1,9 +1,9 @@
 <?php /* Partial: donations + annual pledges cards. Required: $donations, $pledges, $userId */ ?>
-            <?php if (!empty($donations) || auth()->user()->can('donation.create')): ?>
+            <?php if (!empty($donations) || !empty($can_create_donation)): ?>
                 <div class="card mb-3">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><?= lang('Finance.donationsTitle') ?></h6>
-                        <?php if (auth()->user()->can('donation.create') && $userId > 0): ?>
+                        <?php if (!empty($can_create_donation) && $userId > 0): ?>
                             <button type="button" class="btn btn-sm btn-outline-primary" id="addDonationBtn">
                                 <i class="bi bi-plus-lg" aria-hidden="true"></i> <?= lang('Finance.recordDonation') ?>
                             </button>
@@ -27,14 +27,14 @@
                                             </div>
                                             <div class="d-flex gap-1 align-items-center">
                                                 <span class="fw-semibold"><?= esc(number_format((float) ($donation['amount'] ?? 0), 2)) ?></span>
-                                                <?php if (auth()->user()->can('donation.edit')): ?>
+                                                <?php if (!empty($can_edit_donation)): ?>
                                                     <button type="button" class="btn btn-sm btn-link p-0 edit-donation-btn"
                                                         data-donation="<?= esc(json_encode(array_intersect_key($donation, array_flip(['id', 'date', 'amount', 'fund_id', 'category', 'chart_account_id', 'payment_method', 'notes', 'is_restricted', 'restriction_purpose']))), 'attr') ?>"
                                                         title="<?= esc(lang('App.edit'), 'attr') ?>">
                                                         <i class="bi bi-pencil text-warning" aria-hidden="true"></i>
                                                     </button>
                                                 <?php endif; ?>
-                                                <?php if (auth()->user()->can('donation.delete')): ?>
+                                                <?php if (!empty($can_delete_donation)): ?>
                                                     <button type="button" class="btn btn-sm btn-link p-0 delete-donation-btn"
                                                         data-donation-id="<?= (int) ($donation['id'] ?? 0) ?>"
                                                         data-amount="<?= esc(number_format((float) ($donation['amount'] ?? 0), 2)) ?>"
@@ -58,11 +58,11 @@
                 </div>
             <?php endif; ?>
 
-            <?php if (!empty($pledges) || auth()->user()->can('annual_pledge.manage')): ?>
+            <?php if (!empty($pledges) || !empty($can_manage_pledges)): ?>
                 <div class="card mb-3">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><?= lang('Pledges.pageTitle') ?></h6>
-                        <?php if (auth()->user()->can('annual_pledge.manage') && $userId > 0): ?>
+                        <?php if (!empty($can_manage_pledges) && $userId > 0): ?>
                             <button type="button" class="btn btn-sm btn-outline-primary" id="addPledgeBtn">
                                 <i class="bi bi-plus-lg" aria-hidden="true"></i> <?= lang('Pledges.addAnnualPledge') ?>
                             </button>
@@ -99,7 +99,7 @@
                                             </div>
                                             <div class="d-flex gap-1 align-items-center">
                                                 <span class="badge bg-<?= esc($statusColorMap[$pledgeStatus] ?? 'info') ?>"><?= esc($statusLabelMap[$pledgeStatus] ?? $pledgeStatus) ?></span>
-                                                <?php if (auth()->user()->can('annual_pledge.manage')): ?>
+                                                <?php if (!empty($can_manage_pledges)): ?>
                                                     <button type="button" class="btn btn-sm btn-link p-0 edit-pledge-btn"
                                                         data-pledge="<?= esc(json_encode(array_intersect_key($pledge, array_flip(['id', 'pledge_year', 'pledged_amount', 'fulfilled_amount', 'fulfillment_status', 'pledged_at', 'notes']))), 'attr') ?>"
                                                         title="<?= esc(lang('App.edit'), 'attr') ?>">

@@ -84,4 +84,33 @@ class DiocesanMembershipBootstrapService
 
         return is_array($row) ? $row : null;
     }
+
+    /**
+     * Return aggregate counts of pending registration requests for a parish
+     * without exposing any applicant PII.
+     *
+     * @return array{pending_review: int, pending_profile: int}
+     */
+    public function pendingRegistrationCountsForParish(int $parishId): array
+    {
+        if ($parishId <= 0) {
+            return ['pending_review' => 0, 'pending_profile' => 0];
+        }
+
+        if (! $this->db->tableExists('user_registration_requests')
+            && ! $this->db->tableExists('user_registration_request')) {
+            return ['pending_review' => 0, 'pending_profile' => 0];
+        }
+
+        try {
+            $model = model('UserRegistrationRequestModel');
+
+            return [
+                'pending_review'  => $model->countPendingByParish($parishId),
+                'pending_profile' => $model->countIncompleteByParish($parishId),
+            ];
+        } catch (\Throwable $e) {
+            return ['pending_review' => 0, 'pending_profile' => 0];
+        }
+    }
 }

@@ -75,6 +75,10 @@ class RegistrationApprovalService
             return lang('Diocesan.registrationRequestMissingOrReviewed');
         }
 
+        if ((int) ($request['user_id'] ?? 0) === $actorUserId && ! $this->isTopTierAdmin($actorUserId)) {
+            return lang('Diocesan.registrationSelfApprovalDenied');
+        }
+
         if ($actorScope !== null && !$this->requestInParishScope($request, $actorScope)) {
             return lang('Diocesan.requestOutsideDioceseScope');
         }
@@ -199,6 +203,97 @@ class RegistrationApprovalService
     }
 
     /**
+     * Reconcile open registration requests when a diocesan/system operator
+     * converts an existing registrant into a parishadmin or clergy account.
+     *
+     * @return string|null Error string, or null on success.
+     */
+    public function completePendingForDiocesanConversion(
+        int $actorUserId,
+        int $targetUserId,
+        int $dioceseId,
+        ?int $parishId,
+        string $assignedRole
+    ): ?string {
+        if ($actorUserId <= 0 || $targetUserId <= 0 || $dioceseId <= 0) {
+            return lang('Diocesan.registrationUpdateFailed');
+        }
+
+        if ($code = $this->guardTargetUserMutation($targetUserId, false, $actorUserId)) {
+            return $this->hierarchyGuardMessage($code);
+        }
+
+        $requestModel = model('UserRegistrationRequestModel');
+        $openRequests = $requestModel
+            ->where('user_id', $targetUserId)
+            ->whereIn('status', ['pending_profile', 'pending_review'])
+            ->orderBy('id', 'DESC')
+            ->findAll();
+
+        if ($openRequests === []) {
+            return null;
+        }
+
+        $parishModel = model('ParishModel');
+        $resolvedParishIds = [];
+        foreach ($openRequests as $req) {
+            $reqParishId = (int) ($req['requested_parish_id'] ?? $req['parish_id'] ?? 0);
+            $reqDioceseId = (int) ($req['diocese_id'] ?? 0);
+            if ($reqDioceseId <= 0 && $reqParishId > 0) {
+                $pRow = $parishModel->findWithHierarchy($reqParishId);
+                $reqDioceseId = (int) ($pRow['diocese_id'] ?? 0);
+            }
+
+            if ($reqDioceseId !== $dioceseId) {
+                return lang('Diocesan.requestOutsideDioceseScope');
+            }
+
+            if ($parishId !== null && $parishId > 0 && $reqParishId > 0 && $reqParishId !== $parishId) {
+                return lang('Diocesan.requestOutsideDioceseScope');
+            }
+
+            $resolvedParishIds[(int) $req['id']] = $reqParishId > 0 ? $reqParishId : ($parishId ?: null);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $hasRequestedRole = $this->db->fieldExists('requested_role', $requestModel->getTableName());
+        $hasProfileCompletedAt = $this->db->fieldExists('profile_completed_at', $requestModel->getTableName());
+        foreach ($openRequests as $req) {
+            $reqId = (int) $req['id'];
+            $update = [
+                'status'      => 'approved',
+                'reviewed_by' => $actorUserId,
+                'reviewed_at' => $now,
+                'updated_at'  => $now,
+            ];
+            if ($hasRequestedRole) {
+                $update['requested_role'] = $assignedRole;
+            }
+            if ($hasProfileCompletedAt && empty($req['profile_completed_at'])) {
+                $update['profile_completed_at'] = $now;
+            }
+
+            $requestModel->builder()
+                ->where('id', $reqId)
+                ->whereIn('status', ['pending_profile', 'pending_review'])
+                ->update($update);
+
+            $auditParishId = $resolvedParishIds[$reqId] ?? null;
+            $this->logModerationAudit(
+                $auditParishId,
+                $actorUserId,
+                $targetUserId,
+                'registration_approved',
+                $assignedRole,
+                'Approved registration request via diocesan operator conversion.'
+                . $this->moderationPathSuffix('diocese_conversion', $actorUserId, (int) ($auditParishId ?? 0))
+            );
+        }
+
+        return null;
+    }
+
+    /**
      * Determine whether a user belongs to a top-tier admin group.
      */
     public function isTopTierAdmin(int $userId): bool
@@ -257,16 +352,20 @@ class RegistrationApprovalService
         // Atomically claim the request inside the transaction so a concurrent
         // moderation action (approve/dismiss/ban/escalate) cannot interleave
         // into an inconsistent state; rollback restores pending_review.
-        model('UserRegistrationRequestModel')->builder()
+        $reqModel = model('UserRegistrationRequestModel');
+        $claimUpdate = [
+            'status'      => 'approved',
+            'reviewed_by' => $actorUserId,
+            'reviewed_at' => date('Y-m-d H:i:s'),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ];
+        if ($this->db->fieldExists('requested_role', $reqModel->getTableName())) {
+            $claimUpdate['requested_role'] = $role;
+        }
+        $reqModel->builder()
             ->where('id', (int) $request['id'])
             ->where('status', 'pending_review')
-            ->update([
-                'status' => 'approved',
-                'requested_role' => $role,
-                'reviewed_by' => $actorUserId,
-                'reviewed_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            ->update($claimUpdate);
 
         if ($this->db->affectedRows() === 0) {
             $this->db->transRollback();
@@ -518,6 +617,10 @@ class RegistrationApprovalService
             return lang('Diocesan.registrationRequestMissingOrReviewed');
         }
 
+        if ((int) ($request['user_id'] ?? 0) === $actorUserId && ! $this->isTopTierAdmin($actorUserId)) {
+            return lang('Diocesan.registrationSelfApprovalDenied');
+        }
+
         if ($actorScope !== null && !$this->requestInParishScope($request, $actorScope)) {
             return lang('Diocesan.requestOutsideDioceseScope');
         }
@@ -589,6 +692,10 @@ class RegistrationApprovalService
             return ' actor_path=admin';
         }
 
+        if ($via === 'diocese_conversion') {
+            return ' actor_path=diocese_conversion';
+        }
+
         if ($via !== 'office' || $actorUserId <= 0 || $parishId <= 0) {
             return '';
         }
@@ -624,7 +731,7 @@ class RegistrationApprovalService
 
     private function logModerationAudit(?int $parishId, int $actorUserId, int $targetUserId, string $action, ?string $role, string $details): void
     {
-        if ($actorUserId <= 0 || $targetUserId <= 0) {
+        if ($actorUserId <= 0 || $targetUserId <= 0 || ! $this->db->tableExists('parish_role_audit_log')) {
             return;
         }
 

@@ -206,7 +206,7 @@ final class DashboardScopeResolverTest extends CIUnitTestCase
             'dashboard.view-only account'          => [[], ['dashboard.view'], false],
             'parish admin'                         => [['parishadmin'], ['dashboard.view'], true],
             'parish admin who is also a member'    => [['parishadmin', 'member'], ['dashboard.view'], true],
-            'finance officer'                      => [['finance'], ['dashboard.view'], true],
+            'finance officer'                      => [['finance'], ['dashboard.view', 'finance.view'], true],
             'system admin'                         => [['systemadmin'], ['system.admin', 'dashboard.view'], true],
         ];
     }

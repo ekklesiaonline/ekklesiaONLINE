@@ -773,7 +773,12 @@ class People extends BaseController
             : null;
         $data['can_assign_groups'] = auth()->user()->can('groups.assign');
 
-        $canViewDonations = auth()->user()->can('donation.view');
+        $canViewDonations = $this->canUsePermissionInOperationalParish('donation.view');
+        $canCreateDonation = $this->canUsePermissionInOperationalParish('donation.create');
+        $canEditDonation = $this->canUsePermissionInOperationalParish('donation.edit');
+        $canDeleteDonation = $this->canUsePermissionInOperationalParish('donation.delete');
+        $canManagePledges = $this->canUsePermissionInOperationalParish('annual_pledge.manage');
+        $canManageFinance = $this->canUsePermissionInOperationalParish('finance.manage');
         $donations = ($userId > 0 && $canViewDonations)
             ? (new \App\Models\DonationModel())->getMemberDonationsForParish($userId, $parishId)
             : [];
@@ -793,7 +798,7 @@ class People extends BaseController
         return view('Clergy\Views\People/view', array_merge($data, [
             'profile' => $profile,
             'donations' => $donations,
-            'pledges' => ($userId > 0 && (auth()->user()->can('finance.manage') || auth()->user()->can('annual_pledge.manage')))
+            'pledges' => ($userId > 0 && ($canManageFinance || $canManagePledges))
                 ? (new \App\Models\AnnualPledgeModel())->getMemberPledges($userId, $parishId)
                 : [],
             'sacraments' => $sacraments,
@@ -815,7 +820,7 @@ class People extends BaseController
                     ->getResultArray()
                 : [],
             'funds' => $funds,
-            'chart_accounts' => auth()->user()->can('donation.view')
+            'chart_accounts' => $canViewDonations
                 ? (new \App\Models\ChartOfAccountModel())->getGroupedActiveAccountsForType('income')
                 : [],
             'can_edit' => auth()->user()->can('member.edit'),
@@ -823,8 +828,13 @@ class People extends BaseController
             'can_edit_sacraments' => $canEditSacraments,
             'status_options' => \App\Services\MembershipStatusService::affiliationStatuses(),
             'can_delete' => auth()->user()->can('member.delete'),
-            'can_manage_donations' => auth()->user()->can('donation.create') && auth()->user()->can('donation.edit'),
-            'can_manage_pledges' => auth()->user()->can('annual_pledge.manage'),
+            'can_view_donations' => $canViewDonations || $canManageFinance,
+            'can_create_donation' => $canCreateDonation,
+            'can_edit_donation' => $canEditDonation,
+            'can_delete_donation' => $canDeleteDonation,
+            'can_view_pledges' => $canManageFinance || $canManagePledges,
+            'can_manage_donations' => $canCreateDonation && $canEditDonation,
+            'can_manage_pledges' => $canManagePledges,
         ]));
     }
 

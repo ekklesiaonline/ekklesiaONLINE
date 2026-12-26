@@ -263,6 +263,12 @@ class MembershipPathwayService
             return $this->result(false, 'update_failed', $classification, $from, $to, $affiliationId);
         }
 
+        if (in_array($to, self::TERMINAL_STATUSES, true) && $db->fieldExists('is_primary', 'parish_affiliation')) {
+            $db->table('parish_affiliation')
+                ->where('id', $affiliationId)
+                ->update(['is_primary' => 0]);
+        }
+
         if ($personId > 0) {
             $this->history->record(
                 $personId,

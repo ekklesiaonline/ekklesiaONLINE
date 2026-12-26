@@ -103,12 +103,12 @@
                             <a href="<?= base_url('leadership') ?>" class="btn btn-outline-secondary btn-sm">
                                 <i class="bi bi-person-badge" aria-hidden="true"></i> <?= lang('App.navLeadership') ?>
                             </a>
-                            <?php if (auth()->user()->can('donation.view') || auth()->user()->can('finance.manage')): ?>
+                            <?php if (!empty($can_view_donations)): ?>
                                 <a href="<?= base_url('donations') ?>" class="btn btn-outline-secondary btn-sm">
                                     <i class="bi bi-cash-coin" aria-hidden="true"></i> <?= lang('App.navDonations') ?>
                                 </a>
                             <?php endif; ?>
-                            <?php if (auth()->user()->can('finance.manage') || auth()->user()->can('annual_pledge.manage')): ?>
+                            <?php if (!empty($can_view_pledges)): ?>
                                 <a href="<?= base_url('pledges') ?>" class="btn btn-outline-secondary btn-sm">
                                     <i class="bi bi-calendar-check" aria-hidden="true"></i> <?= lang('App.navPledges') ?>
                                 </a>

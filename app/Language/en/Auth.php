@@ -211,4 +211,5 @@ return [
     'passwordChangedIntro'   => 'The password for your ekklesiaONLINE account was changed.',
     'passwordChangedAt'      => 'Time:',
     'passwordChangedNotYou'  => 'If you did not make this change, please <strong>change your password immediately</strong> and contact your parish administrator.',
+    'registerClergyNotice'   => 'This form is for parish newcomers and lay members. Ordained clergy should request a clergy portal invitation from their Diocesan Office.',
 ];

@@ -337,4 +337,9 @@ return [
     'noPermissionsData' => 'No permissions data available',
     'calendarView' => 'Calendar view',
     'manageCalendars' => 'Manage Calendars',
+    'adminInvitationOrConvertHelp' => 'An invitation email will be sent to set up a password. If this email already belongs to a pending registration for this parish, the account will be converted into the Parish Administrator.',
+    'parishAdminConvertedFromRegistration' => 'Existing account converted to Parish Administrator.',
+    'parishAdminConvertOutOfScope' => 'This email already belongs to an account associated with another parish.',
+    'parishAdminConvertAlreadyAdmin' => 'This email already belongs to an administrator or clergy account.',
+    'parishAdminConvertBlockedStatus' => 'This account has a dismissed or banned registration and cannot be converted.',
 ];

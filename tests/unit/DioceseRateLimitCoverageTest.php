@@ -80,6 +80,7 @@ final class DioceseRateLimitCoverageTest extends CIUnitTestCase
             'diocese/standing-committee/end/5',
             // diocese/clergy/*
             'diocese/clergy/store',
+            'diocese/clergy/convert',
             'diocese/clergy/5/edit',
             'diocese/clergy/5/deactivate',
             'diocese/clergy/5/resend-invitation',

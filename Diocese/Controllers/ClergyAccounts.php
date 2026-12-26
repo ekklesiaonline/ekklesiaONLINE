@@ -666,6 +666,77 @@ class ClergyAccounts extends BaseController
         return $this->jsonResponse(['success' => true, 'data' => $persons]);
     }
 
+    /**
+     * Diocese-scoped picker for existing non-clergy, non-admin portal accounts
+     * eligible to be enrolled/converted into the diocesan clergy roster.
+     */
+    public function accountSearch()
+    {
+        $dioceseId = $this->authorizedDiocese();
+        if ($dioceseId <= 0) {
+            return $this->jsonResponse($this->apiErrorPayload('Forbidden', 403, 'SCOPE_FORBIDDEN'), 403);
+        }
+
+        $q = trim((string) $this->request->getGet('q'));
+        $accounts = (new \App\Services\ClergyAccountConversionService())->searchConvertibleAccounts($dioceseId, $q);
+
+        return $this->jsonResponse(['success' => true, 'data' => $accounts]);
+    }
+
+    /**
+     * Convert an existing registered lay account into a diocesan clergy account.
+     */
+    public function convert()
+    {
+        $dioceseId = $this->authorizedDiocese();
+        if ($dioceseId <= 0) {
+            return $this->denyOrRedirect();
+        }
+
+        $rules = [
+            'user_id'                 => 'required|is_natural_no_zero|is_not_unique[users.id]',
+            'expected_order'          => 'required|in_list[deacon,priest,bishop]',
+            'affiliation_disposition' => 'required|in_list[close_transferred,retain_historical_personal]',
+            'disposition_reason'      => 'permit_empty|max_length[500]',
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        $targetUserId = (int) $this->request->getPost('user_id');
+        $expectedOrder = (string) $this->request->getPost('expected_order');
+        $disposition = (string) $this->request->getPost('affiliation_disposition');
+        $reason = (string) ($this->request->getPost('disposition_reason') ?? '');
+
+        $result = (new \App\Services\ClergyAccountConversionService())->convertToClergy(
+            (int) auth()->id(),
+            $dioceseId,
+            $targetUserId,
+            $expectedOrder,
+            $disposition,
+            $reason
+        );
+
+        if (! ($result['ok'] ?? false)) {
+            return redirect()->back()->withInput()->with('error', (string) ($result['message'] ?? lang('Clergy.convertFailed')));
+        }
+
+        $this->audit()->log('clergy.account.converted_from_lay', [
+            'diocese_id'  => $dioceseId,
+            'entity_type' => 'user',
+            'entity_id'   => $targetUserId,
+            'new_values'  => [
+                'role'                    => 'clergy',
+                'linked_person_id'        => $result['person_id'],
+                'expected_order'          => $expectedOrder,
+                'affiliation_disposition' => $disposition,
+                'affected_parish_ids'     => $result['affected_parish_ids'],
+            ],
+        ]);
+
+        return redirect()->to('/diocese/clergy/' . $targetUserId)->with('success', lang('Clergy.convertSuccess'));
+    }
+
     public function show(int $id)
     {
         $dioceseId = $this->authorizedDiocese();

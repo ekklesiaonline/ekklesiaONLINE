@@ -63,8 +63,8 @@ class Funds extends BaseController
             'totals'        => $totals,
             'status'        => $status,
             'readiness'     => (new FinanceReadinessService())->readinessForParish($parishId),
-            'canManage'     => auth()->user()->can('finance.manage'),
-            'canViewLedger' => auth()->user()->can('finance.view'),
+            'canManage'     => $this->canUsePermissionInOperationalParish('finance.manage'),
+            'canViewLedger' => $this->canUsePermissionInOperationalParish('finance.view'),
         ]));
     }
 
@@ -119,7 +119,7 @@ class Funds extends BaseController
             'fund'      => $fund,
             'donations' => $donations,
             'expenses'  => $expenses,
-            'canManage' => auth()->user()->can('finance.manage'),
+            'canManage' => $this->canUsePermissionInOperationalParish('finance.manage'),
         ]));
     }
 

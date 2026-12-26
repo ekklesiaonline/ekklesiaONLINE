@@ -289,4 +289,12 @@ return [
     'membershipBootstrapAffiliationNotFound' => 'Affiliation not found in this parish.',
     'membershipBootstrapAccessDenied' => 'Access denied. Diocesan membership bootstrap capability is required.',
     'membershipBootstrapPersonFallback' => 'Person #{0}',
+    'registrationSelfApprovalDenied' => 'You cannot approve your own registration request.',
+    'approvePendingRegistrationFirst' => 'This user has a pending registration request. Approve them in the parish registration queue first.',
+    'membershipBootstrapPendingNotice' => '{0} registration request(s) are pending local moderation. A vacant parish cannot approve registrations until a Parish Administrator or verified Pastor-in-Charge is installed.',
+    'membershipBootstrapPendingWithIncompleteNotice' => '{0} registration request(s) are pending local moderation and {1} account(s) have incomplete profiles. A vacant parish cannot approve registrations until a Parish Administrator or verified Pastor-in-Charge is installed.',
+    'membershipBootstrapNoApprovedAffiliations' => 'No approved parish affiliations exist yet. Pending registration requests cannot be approved through this bootstrap workflow under current authority rules.',
+    'membershipBootstrapInviteParishAdmin' => 'Invite or Convert Parish Administrator',
+    'membershipBootstrapInviteClergy' => 'Invite or Convert Diocesan Clergy',
+    'membershipBootstrapPrimaryAdminNote' => 'Contact your Primary Diocesan Administrator to invite or convert the first Parish Administrator.',
 ];

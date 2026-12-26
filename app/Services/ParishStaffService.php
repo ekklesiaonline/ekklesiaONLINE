@@ -220,7 +220,7 @@ class ParishStaffService
         ?string $role = null,
         ?string $details = null
     ): void {
-        if ($actorUserId <= 0 || $targetUserId <= 0) {
+        if ($actorUserId <= 0 || $targetUserId <= 0 || ! db_connect()->tableExists('parish_role_audit_log')) {
             return;
         }
 

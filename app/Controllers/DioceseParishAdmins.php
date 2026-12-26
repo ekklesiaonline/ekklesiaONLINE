@@ -6,6 +6,7 @@ use App\Libraries\DataEncryption;
 
 class DioceseParishAdmins extends BaseController
 {
+    use AdminHierarchyGuard;
     public function index()
     {
         $scope = $this->requirePrimaryDiocese();
@@ -51,14 +52,21 @@ class DioceseParishAdmins extends BaseController
             ->get()
             ->getResultArray();
 
+        $requestedParishId = max(0, (int) ($this->request->getGet('parish_id') ?? 0));
+        $validParishIds = array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $parishes);
+        $preselectParishId = ($requestedParishId > 0 && in_array($requestedParishId, $validParishIds, true))
+            ? $requestedParishId
+            : 0;
+
         return view('Diocese\Views\parish_admins', array_merge(
             $this->getCommonViewData(lang('System.sectionParishAdmins')),
             [
-                'admins' => $admins,
-                'parishes' => $parishes,
-                'search' => $search,
-                'status' => $status,
-                'diocese_id' => $scope['diocese_id'],
+                'admins'              => $admins,
+                'parishes'            => $parishes,
+                'search'              => $search,
+                'status'              => $status,
+                'diocese_id'          => $scope['diocese_id'],
+                'preselect_parish_id' => $preselectParishId,
             ]
         ));
     }
@@ -80,22 +88,41 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
-        $email = filter_var(trim((string) $this->request->getPost('email')), FILTER_SANITIZE_EMAIL);
-        if (!$email) {
+        $email = $this->normalizeEmail((string) $this->request->getPost('email'));
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return redirect()->back()->withInput()->with('error', lang('System.invalidEmailAddress'));
         }
 
+        $sanitizedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+        if (strlen($sanitizedPhone) > 25) {
+            return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
+        }
+
         $parishId = (int) $this->request->getPost('parish_id');
-        $parish = db_connect()->table('parish')->select('id, name, diocese_id')->where('id', $parishId)->get()->getRowArray();
-        if (!$parish || (int) $parish['diocese_id'] !== $scope['diocese_id']) {
+        $parish = model('ParishModel')->findWithHierarchy($parishId);
+        if (!$parish || (int) ($parish['diocese_id'] ?? 0) !== $scope['diocese_id']) {
             return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
         }
 
         $db = db_connect();
-        if ($db->table('auth_identities')->where('type', 'email_password')->where('secret', $email)->limit(1)->get()->getRow() !== null) {
-            return redirect()->back()->withInput()->with('error', lang('System.adminUserCreateFailed'));
+        $existingIdentity = $db->table('auth_identities')
+            ->where('type', 'email_password')
+            ->where('secret', $email)
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if ($existingIdentity !== null) {
+            return $this->convertExistingUserToParishAdmin(
+                $db,
+                $existingIdentity,
+                $parish,
+                $scope,
+                $email
+            );
         }
 
+        $db->resetTransStatus();
         $db->transStart();
         try {
             $users = auth()->getProvider();
@@ -126,14 +153,27 @@ class DioceseParishAdmins extends BaseController
                 ->get()
                 ->getRow();
 
-            model('ProfileModel')->insert([
-                'user_id'         => (int) $created->id,
-                'parish_id'       => $parishId,
-                'diocese_id'      => (int) $parish['diocese_id'],
-                'first_name'      => trim((string) $this->request->getPost('first_name')),
-                'last_name'       => trim((string) $this->request->getPost('last_name')),
-                'phone'           => preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
-            ]);
+            $profileData = [
+                'user_id'     => (int) $created->id,
+                'parish_id'   => $parishId,
+                'diocese_id'  => (int) $parish['diocese_id'],
+                'province_id' => ! empty($parish['province_id']) ? (int) $parish['province_id'] : null,
+                'first_name'  => trim((string) $this->request->getPost('first_name')),
+                'last_name'   => trim((string) $this->request->getPost('last_name')),
+                'phone'       => $sanitizedPhone,
+            ];
+            if ($db->fieldExists('portal_access', 'profile')) {
+                $profileData['portal_access'] = 'invited';
+            }
+            $profileId = (int) model('ProfileModel')->insert($profileData, true);
+            if ($profileId <= 0) {
+                throw new \RuntimeException('Failed to create parish admin profile');
+            }
+            $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
+
+            if (! $this->ensureParishAdminAffiliation((int) $created->id, $parishId, $personId)) {
+                throw new \RuntimeException('Failed to attach parish admin affiliation');
+            }
 
             if (! $existingPrimary && ! model('ParishAdminPrimaryModel')->setPrimary($parishId, (int) $created->id, (int) auth()->id())) {
                 throw new \RuntimeException('Failed to set parish primary admin');
@@ -160,6 +200,237 @@ class DioceseParishAdmins extends BaseController
         }
     }
 
+    /**
+     * Ensure an operator has an affiliation row for their assigned parish
+     * without making a canonical membership decision. Existing lifecycle
+     * state is preserved exactly; a new row starts as a non-primary visitor.
+     */
+    private function ensureParishAdminAffiliation(int $userId, int $parishId, ?int $personId): bool
+    {
+        $db = db_connect();
+        $builder = $db->table('parish_affiliation')
+            ->where('parish_id', $parishId)
+            ->where('deleted_at', null)
+            ->groupStart()
+                ->where('linked_user_id', $userId);
+        if ((int) ($personId ?? 0) > 0) {
+            $builder->orWhere('person_id', (int) $personId);
+        }
+        $builder->groupEnd();
+
+        $existing = $builder->get()->getRowArray();
+        if (is_array($existing)) {
+            $status = \App\Services\MembershipStatusService::normalizeAffiliationStatus((string) ($existing['membership_status'] ?? 'visitor'));
+            if (in_array($status, ['transferred', 'deceased'], true)) {
+                return false;
+            }
+            if (in_array($status, ['member', 'inactive'], true)
+                && (string) ($existing['end_date'] ?? '') !== ''
+                && (string) $existing['end_date'] <= date('Y-m-d')) {
+                return false;
+            }
+
+            $updates = [];
+            if ((string) ($existing['end_date'] ?? '') !== ''
+                && (string) $existing['end_date'] <= date('Y-m-d')) {
+                $updates['end_date'] = null;
+            }
+            if ((int) ($existing['linked_user_id'] ?? 0) <= 0) {
+                $updates['linked_user_id'] = $userId;
+            }
+            if ((int) ($existing['person_id'] ?? 0) <= 0 && (int) ($personId ?? 0) > 0) {
+                $updates['person_id'] = (int) $personId;
+            }
+            if ($updates === []) {
+                return true;
+            }
+
+            $updates['updated_at'] = date('Y-m-d H:i:s');
+
+            return $db->table('parish_affiliation')
+                ->where('id', (int) $existing['id'])
+                ->update($updates) !== false;
+        }
+
+        return model('MemberParishAffiliationModel')->attachToParish($userId, $parishId, false, 'visitor', $personId);
+    }
+
+    /**
+     * Convert an existing pending-registration (or unaffiliated lay) account
+     * into the parish administrator for $parish without duplicating the user.
+     *
+     * @param array<string, mixed> $existingIdentity
+     * @param array<string, mixed> $parish
+     * @param array<string, mixed> $scope
+     */
+    private function convertExistingUserToParishAdmin(
+        \CodeIgniter\Database\BaseConnection $db,
+        array $existingIdentity,
+        array $parish,
+        array $scope,
+        string $email
+    ) {
+        $existingUserId = (int) ($existingIdentity['user_id'] ?? 0);
+        $parishId = (int) ($parish['id'] ?? 0);
+        $actorId = (int) auth()->id();
+
+        if ($existingUserId <= 0) {
+            return redirect()->back()->withInput()->with('error', lang('System.adminUserCreateFailed'));
+        }
+
+        if ($code = $this->guardTargetUserMutation($existingUserId, false, $actorId)) {
+            return redirect()->back()->withInput()->with('error', $this->hierarchyGuardMessage($code));
+        }
+
+        $blockedGroups = ['parishadmin', 'clergy', 'systemadmin', 'provinceadmin', 'dioceseadmin'];
+        $hasBlockedGroup = $db->table('auth_groups_users')
+            ->where('user_id', $existingUserId)
+            ->whereIn('group', $blockedGroups)
+            ->countAllResults() > 0;
+        if ($hasBlockedGroup) {
+            return redirect()->back()->withInput()->with('error', lang('System.parishAdminConvertAlreadyAdmin'));
+        }
+
+        try {
+            $latestReg = model('UserRegistrationRequestModel')
+                ->where('user_id', $existingUserId)
+                ->orderBy('id', 'DESC')
+                ->first();
+            if (is_array($latestReg) && in_array((string) ($latestReg['status'] ?? ''), ['banned', 'dismissed'], true)) {
+                return redirect()->back()->withInput()->with('error', lang('System.parishAdminConvertBlockedStatus'));
+            }
+
+            $openRegs = model('UserRegistrationRequestModel')
+                ->where('user_id', $existingUserId)
+                ->whereIn('status', ['pending_profile', 'pending_review'])
+                ->findAll();
+            $hasOpenForParish = false;
+            foreach ($openRegs as $reg) {
+                $regParishId = (int) ($reg['requested_parish_id'] ?? $reg['parish_id'] ?? 0);
+                if ($regParishId > 0 && $regParishId !== $parishId) {
+                    return redirect()->back()->withInput()->with('error', lang('System.parishAdminConvertOutOfScope'));
+                }
+                if ($regParishId === $parishId) {
+                    $hasOpenForParish = true;
+                }
+            }
+        } catch (\Throwable $e) {
+            $hasOpenForParish = false;
+        }
+
+        $existingProfile = model('ProfileModel')->where('user_id', $existingUserId)->first();
+        if (is_array($existingProfile) && ! empty($existingProfile['parish_id']) && (int) $existingProfile['parish_id'] !== $parishId) {
+            return redirect()->back()->withInput()->with('error', lang('System.parishAdminConvertOutOfScope'));
+        }
+
+        $today = date('Y-m-d');
+        $otherAffiliations = $db->table('parish_affiliation')
+            ->where('linked_user_id', $existingUserId)
+            ->where('parish_id !=', $parishId)
+            ->where('deleted_at', null)
+            ->whereNotIn('membership_status', ['transferred', 'deceased'])
+            ->groupStart()->where('end_date', null)->orWhere('end_date >=', $today)->groupEnd()
+            ->countAllResults();
+        if ($otherAffiliations > 0 && ! $hasOpenForParish) {
+            return redirect()->back()->withInput()->with('error', lang('System.parishAdminConvertOutOfScope'));
+        }
+
+        $needsPasswordSetup = (int) ($existingIdentity['force_reset'] ?? 0) === 1;
+        $now = date('Y-m-d H:i:s');
+
+        $db->resetTransStatus();
+        $db->transStart();
+        try {
+            $db->table('users')->where('id', $existingUserId)->update([
+                'active'     => 1,
+                'updated_at' => $now,
+            ]);
+
+            $profilePayload = [
+                'parish_id'   => $parishId,
+                'diocese_id'  => (int) $parish['diocese_id'],
+                'province_id' => ! empty($parish['province_id']) ? (int) $parish['province_id'] : null,
+                'first_name'  => trim((string) $this->request->getPost('first_name')),
+                'last_name'   => trim((string) $this->request->getPost('last_name')),
+            ];
+            $postedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+            if ($postedPhone !== '') {
+                $profilePayload['phone'] = $postedPhone;
+            }
+            if ($db->fieldExists('portal_access', 'profile')) {
+                $profilePayload['portal_access'] = $needsPasswordSetup ? 'invited' : 'enabled';
+            }
+
+            if (is_array($existingProfile)) {
+                if (! model('ProfileModel')->update((int) $existingProfile['id'], $profilePayload)) {
+                    throw new \RuntimeException('Failed to update parish admin profile');
+                }
+                $profileId = (int) $existingProfile['id'];
+            } else {
+                $profilePayload['user_id'] = $existingUserId;
+                $profileId = (int) model('ProfileModel')->insert($profilePayload, true);
+                if ($profileId <= 0) {
+                    throw new \RuntimeException('Failed to create parish admin profile');
+                }
+            }
+
+            if ($db->table('auth_groups_users')->where('user_id', $existingUserId)->where('group', 'parishadmin')->countAllResults() === 0) {
+                $db->table('auth_groups_users')->insert([
+                    'user_id'    => $existingUserId,
+                    'group'      => 'parishadmin',
+                    'created_at' => $now,
+                ]);
+            }
+
+            $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
+
+            if (! $this->ensureParishAdminAffiliation($existingUserId, $parishId, $personId)) {
+                throw new \RuntimeException('Failed to attach parish admin affiliation');
+            }
+
+            $conversionError = (new \App\Services\RegistrationApprovalService())->completePendingForDiocesanConversion(
+                $actorId,
+                $existingUserId,
+                (int) $scope['diocese_id'],
+                $parishId,
+                'parishadmin'
+            );
+            if ($conversionError !== null) {
+                $db->transRollback();
+                return redirect()->back()->withInput()->with('error', $conversionError);
+            }
+
+            $existingPrimary = $db->table('parish_admin_primary')
+                ->where('parish_id', $parishId)
+                ->get()
+                ->getRow();
+            if (! $existingPrimary && ! model('ParishAdminPrimaryModel')->setPrimary($parishId, $existingUserId, $actorId)) {
+                throw new \RuntimeException('Failed to set parish primary admin');
+            }
+
+            $db->transComplete();
+            if (! $db->transStatus()) {
+                throw new \RuntimeException('Transaction failed');
+            }
+
+            if ($needsPasswordSetup) {
+                (new \App\Services\AdminInvitationService())->send($email, $existingUserId);
+            }
+
+            $this->audit()->log('diocese.parish_admin.converted_from_registration', [
+                'user_id'     => $actorId,
+                'entity_type' => 'admin_user',
+                'entity_id'   => $existingUserId,
+                'new_values'  => ['role_group' => 'parishadmin', 'parish_id' => $parishId, 'diocese_id' => $scope['diocese_id']],
+            ]);
+
+            return redirect()->to(base_url('diocese/parish-admins'))->with('success', lang('System.parishAdminConvertedFromRegistration'));
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            return $this->safeRedirectError(lang('System.adminUserCreateFailed'), $e);
+        }
+    }
+
     public function update(int $userId)
     {
         $scope = $this->requirePrimaryDiocese();
@@ -180,6 +451,11 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
+        $sanitizedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+        if (strlen($sanitizedPhone) > 25) {
+            return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
+        }
+
         $parishId = (int) $this->request->getPost('parish_id');
         $parish = db_connect()->table('parish')->select('id, diocese_id')->where('id', $parishId)->get()->getRowArray();
         if (!$parish || (int) $parish['diocese_id'] !== $scope['diocese_id']) {
@@ -191,7 +467,7 @@ class DioceseParishAdmins extends BaseController
             'diocese_id'  => (int) $parish['diocese_id'],
             'first_name'  => trim((string) $this->request->getPost('first_name')),
             'last_name'   => trim((string) $this->request->getPost('last_name')),
-            'phone'       => preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
+            'phone'       => $sanitizedPhone,
         ]);
 
         $this->audit()->log('diocese.parish_admin.updated', [

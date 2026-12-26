@@ -811,6 +811,71 @@ class MemberParishAffiliationModel extends BaseTenantModel
     }
 
     /**
+     * Close a specific parish_affiliation row as transferred, clear is_primary,
+     * stamp end_date, and record status history.
+     */
+    public function closeAffiliationAsTransferred(
+        int $affiliationId,
+        int $parishId,
+        ?int $personId,
+        ?string $fromStatus,
+        string $endDate,
+        ?int $actorUserId,
+        string $notes
+    ): bool {
+        if ($affiliationId <= 0 || $parishId <= 0) {
+            return false;
+        }
+
+        $payload = MembershipStatusService::fieldsForStatus('transferred') + [
+            'end_date'   => $endDate,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ];
+        if ($this->db->fieldExists('is_primary', $this->table)) {
+            $payload['is_primary'] = 0;
+        }
+
+        $updated = $this->db->table($this->table)
+            ->where('id', $affiliationId)
+            ->where('parish_id', $parishId)
+            ->update($payload) !== false;
+
+        if ($updated && $personId !== null && $personId > 0 && $fromStatus !== 'transferred'
+            && $this->db->tableExists('person_status_history')) {
+            $this->history->record(
+                $personId,
+                'affiliation',
+                $fromStatus,
+                'transferred',
+                $parishId,
+                $actorUserId,
+                $notes
+            );
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Clear the is_primary flag on an existing affiliation row without changing
+     * its lifecycle membership_status.
+     */
+    public function clearPrimaryFlagForAffiliation(int $affiliationId, int $parishId): bool
+    {
+        if ($affiliationId <= 0 || $parishId <= 0 || ! $this->db->fieldExists('is_primary', $this->table)) {
+            return false;
+        }
+
+        return $this->db->table($this->table)
+            ->where('id', $affiliationId)
+            ->where('parish_id', $parishId)
+            ->update([
+                'is_primary' => 0,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]) !== false;
+    }
+
+    /**
      * Reopen an ended visitor-pipeline affiliation (e.g. a detached member
      * returning via visitor intake) without granting membership.
      *

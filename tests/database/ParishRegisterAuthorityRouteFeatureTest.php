@@ -50,7 +50,9 @@ use Tests\Support\Database\CanonicalTestSchema;
  *    register transition endpoint without running any backfill command;
  *  - the same verified vicar remains outside legacy member/finance surfaces
  *    that require member.edit, donation/expense access, finance.view, or
- *    finance.manage rather than the new office oversight capabilities.
+ *    finance.manage rather than the new office oversight capabilities;
+ *  - a home-parish finance role does not follow a clergy appointment into
+ *    another parish for oversight, dashboard, or bookkeeper write access.
  *
  * @internal
  */
@@ -697,6 +699,112 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
     // ------------------------------------------------------------------
     // Finance oversight boundary
     // ------------------------------------------------------------------
+
+    public function testLayFinanceAccessDoesNotFollowClergyAppointmentIntoAnotherParish(): void
+    {
+        [$dioceseId, $parishA] = $this->seedHierarchy();
+        $parishB = $this->insertRow('parish', [
+            'diocese_id' => $dioceseId,
+            'name' => 'St. Mark Appointed Cure',
+            'congregation_type' => 'parish',
+        ]);
+
+        [$clericId] = $this->createOfficeCleric($dioceseId, $parishB, []);
+        $userPerson = $this->db->table('user_person')
+            ->select('person_id')
+            ->where('user_id', $clericId)
+            ->orderBy('is_primary', 'DESC')
+            ->get()
+            ->getRowArray();
+        $personId = (int) ($userPerson['person_id'] ?? 0);
+        $this->db->table('profile')->where('user_id', $clericId)->update(['parish_id' => $parishA]);
+        $this->insertRow('parish_affiliation', [
+            'person_id' => $personId,
+            'parish_id' => $parishA,
+            'linked_user_id' => $clericId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d', strtotime('-1 year')),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->insertRow('auth_groups_users', [
+            'user_id' => $clericId,
+            'group' => 'finance',
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->seedBudgetableChartAccounts($parishA);
+        $this->injectRealAuth($clericId);
+
+        $probe = new class () extends \App\Controllers\BaseController {
+            public function operationalId(): ?int
+            {
+                return $this->getOperationalParishId();
+            }
+        };
+        $probe->initController(Services::request(), Services::response(), Services::logger());
+        self::assertSame($parishB, $probe->operationalId(), 'Fixture must reproduce the appointed-parish operational default.');
+
+        $this->get('/')->assertRedirectTo('/parish/worship');
+
+        $appointedParishResponse = $this->get('budgets');
+        self::assertTrue(
+            $appointedParishResponse->isRedirect() || $appointedParishResponse->response()->getStatusCode() >= 400,
+            'A lay finance role in the home parish must not expand into an appointed clergy parish without a scoped oversight grant.'
+        );
+
+        $financeDashboardResponse = $this->get('parish/finance');
+        self::assertTrue(
+            $financeDashboardResponse->isRedirect() || $financeDashboardResponse->response()->getStatusCode() >= 400,
+            'The finance dashboard must not expose the appointed parish through a home-parish finance role.'
+        );
+
+        $targetPersonId = $this->insertRow('person', ['first_name' => 'Finance', 'last_name' => 'Boundary']);
+        $targetProfileId = $this->insertRow('profile', [
+            'user_id' => null,
+            'person_id' => $targetPersonId,
+            'parish_id' => $parishB,
+            'first_name' => 'Finance',
+            'last_name' => 'Boundary',
+        ]);
+        $this->insertRow('parish_affiliation', [
+            'person_id' => $targetPersonId,
+            'parish_id' => $parishB,
+            'linked_user_id' => null,
+            'membership_status' => 'member',
+            'start_date' => date('Y-m-d', strtotime('-6 months')),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $profileResponse = $this->get('people/view/' . $targetProfileId);
+        self::assertSame(200, $profileResponse->response()->getStatusCode(), 'The clergy office must still permit pastoral profile access: ' . $profileResponse->response()->getBody());
+        $profileBody = (string) $profileResponse->response()->getBody();
+        self::assertStringNotContainsString('id="addDonationBtn"', $profileBody, 'Home-parish donation controls must not render in the appointed parish.');
+        self::assertStringNotContainsString('id="donationModal"', $profileBody, 'The donation modal must not render without usable scoped funds.');
+        self::assertStringNotContainsString('id="addPledgeBtn"', $profileBody, 'Home-parish pledge controls must not render in the appointed parish.');
+
+        $accounts = $this->seedBudgetableChartAccounts($parishB);
+        $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('budgets/save', [
+                'fiscal_year' => (string) ((int) date('Y') + 1),
+                'budget_amounts' => [
+                    (string) $accounts['income'] => '1500.00',
+                ],
+            ]);
+        self::assertSame(
+            0,
+            $this->db->table('parish_budget')->where('parish_id', $parishB)->countAllResults(),
+            'The appointed clergy parish must not inherit bookkeeper writes from the home-parish finance role.'
+        );
+
+        $homeParishResponse = $this->withSession(['operational_parish_id' => $parishA])->get('budgets');
+        self::assertSame(
+            200,
+            $homeParishResponse->response()->getStatusCode(),
+            'The same finance officer must retain ordinary access in their home parish: ' . $homeParishResponse->response()->getBody()
+        );
+    }
 
     public function testBudgetFixtureExposesSystemScopedBudgetableAccountsToParish(): void
     {

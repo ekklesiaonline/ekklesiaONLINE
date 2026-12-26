@@ -290,4 +290,12 @@ return [
     'membershipBootstrapAffiliationNotFound' => 'Affiliation introuvable dans cette paroisse.',
     'membershipBootstrapAccessDenied' => 'Accès refusé. La capacité diocésaine d’amorçage des membres est requise.',
     'membershipBootstrapPersonFallback' => 'Personne n°{0}',
+    'registrationSelfApprovalDenied' => 'Vous ne pouvez pas approuver votre propre demande d’inscription.',
+    'approvePendingRegistrationFirst' => 'Cet utilisateur a une demande d’inscription en attente. Approuvez-le d’abord dans la file d’attente des inscriptions paroissiales.',
+    'membershipBootstrapPendingNotice' => '{0} demande(s) d’inscription attendent une modération locale. Une paroisse vacante ne peut pas approuver les inscriptions tant qu’un administrateur paroissial ou un clerc responsable vérifié n’est pas installé.',
+    'membershipBootstrapPendingWithIncompleteNotice' => '{0} demande(s) d’inscription attendent une modération locale et {1} compte(s) ont un profil incomplet. Une paroisse vacante ne peut pas approuver les inscriptions tant qu’un administrateur paroissial ou un clerc responsable vérifié n’est pas installé.',
+    'membershipBootstrapNoApprovedAffiliations' => 'Aucune affiliation paroissiale approuvée n’existe encore. Les demandes d’inscription en attente ne peuvent pas être approuvées via ce processus selon les règles d’autorité actuelles.',
+    'membershipBootstrapInviteParishAdmin' => 'Inviter ou convertir un administrateur paroissial',
+    'membershipBootstrapInviteClergy' => 'Inviter ou convertir du clergé diocésain',
+    'membershipBootstrapPrimaryAdminNote' => 'Contactez votre administrateur diocésain principal pour inviter ou convertir le premier administrateur paroissial.',
 ];

@@ -26,6 +26,22 @@ abstract class BaseController extends Controller
     public const ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT = 'operational_default';
     public const ATTRIBUTION_POLICY_HOME_DEFAULT = 'home_default';
 
+    private const HOME_SCOPED_FINANCE_PERMISSIONS = [
+        'finance.view',
+        'finance.manage',
+        'donation.view',
+        'donation.create',
+        'donation.edit',
+        'donation.delete',
+        'expense.view',
+        'expense.create',
+        'expense.edit',
+        'expense.delete',
+        'expense.approve',
+        'budget.manage',
+        'annual_pledge.manage',
+    ];
+
     private const ECCLESIASTICAL_OFFICE_PRIORITY = [
         'diocesan_bishop' => 100,
         'coadjutor_bishop' => 95,
@@ -756,7 +772,8 @@ abstract class BaseController extends Controller
      * Resolve how the current user is authorized for read-only finance
      * oversight of $parishId (finance.report.view / budget.view / fund.view):
      * - 'finance' : actor holds finance.view (treasurer/finance officer,
-     *   parishadmin) — full bookkeeper access already verified elsewhere
+     *   parishadmin) in their home parish — the coarse lay finance role never
+     *   follows a clergy appointment or office grant into another parish
      * - 'office'  : four-axis-verified clergy-in-charge holding a live scoped
      *   office grant for $parishId
      * - null      : not authorized
@@ -784,7 +801,10 @@ abstract class BaseController extends Controller
             return null;
         }
 
-        if ($user->can('finance.view') && $resolvedParishId === $operationalParishId) {
+        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+        if ($user->can('finance.view')
+            && $resolvedParishId === $operationalParishId
+            && $resolvedParishId === $homeParishId) {
             return 'finance';
         }
 
@@ -836,6 +856,30 @@ abstract class BaseController extends Controller
      * own scoped selector. Membership in this set is re-validated on every
      * request, so a revoked or expired office silently drops the option.
      */
+    protected function isCanonicalClergyOnlyAccount($user): bool
+    {
+        if ($user === null || ! $user->inGroup('clergy')) {
+            return false;
+        }
+
+        if ($user->inGroup(
+            'parishadmin',
+            'finance',
+            'vestry_secretary',
+            'warden',
+            'vestry_member',
+            'volunteer_coordinator',
+            'followup_coordinator',
+            'worship_coordinator'
+        )) {
+            return false;
+        }
+
+        $profile = $this->getProfile();
+
+        return (int) ($profile['parish_id'] ?? 0) <= 0;
+    }
+
     protected function authorizedOperationalParishes(): array
     {
         $user = auth()->user() ?? $this->user;
@@ -844,9 +888,11 @@ abstract class BaseController extends Controller
         }
 
         $parishIds = [];
-        $homeParishId = $this->getHomeparishId();
-        if ($homeParishId !== null && $homeParishId > 0) {
-            $parishIds[(int) $homeParishId] = true;
+        if (! $this->isCanonicalClergyOnlyAccount($user)) {
+            $homeParishId = $this->getHomeparishId();
+            if ($homeParishId !== null && $homeParishId > 0) {
+                $parishIds[(int) $homeParishId] = true;
+            }
         }
 
         if ($user->inGroup('clergy')) {
@@ -996,22 +1042,35 @@ abstract class BaseController extends Controller
             session()->remove('operational_parish_id');
         }
 
-        $homeParishId = $this->getHomeparishId();
-        if ($homeParishId === null && auth()->loggedIn() && auth()->user()?->inGroup('clergy')) {
-            $userId = (int) (auth()->id() ?? 0);
+        $user = auth()->user() ?? $this->user;
+        if ($user !== null && $user->inGroup('clergy')) {
+            $userId = (int) ($user->id ?? 0);
             if ($userId > 0) {
                 try {
-                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                    $authz = new \App\Services\ClergyAuthorizationService();
+                    $appointedParishId = $authz->resolveAppointedParishId($userId);
                     if ($appointedParishId !== null && $appointedParishId > 0) {
                         $this->operationalParishResolved = true;
                         return $this->operationalParishId = $appointedParishId;
                     }
+
+                    $grantedParishes = $authz->authorizedParishIds($userId);
+                    if ($grantedParishes !== []) {
+                        $this->operationalParishResolved = true;
+                        return $this->operationalParishId = (int) $grantedParishes[0];
+                    }
                 } catch (\Throwable $e) {
-                    // Fall through to null operational parish.
+                    // Fall through to canonical clergy-only guard / home parish.
                 }
+            }
+
+            if ($this->isCanonicalClergyOnlyAccount($user)) {
+                $this->operationalParishResolved = true;
+                return $this->operationalParishId = null;
             }
         }
 
+        $homeParishId = $this->getHomeparishId();
         $this->operationalParishResolved = true;
         return $this->operationalParishId = $homeParishId;
     }
@@ -1260,7 +1319,7 @@ abstract class BaseController extends Controller
      */
     protected function requirePermission(string $permission)
     {
-        if (!$this->checkPermission($permission)) {
+        if (! $this->canUsePermissionInOperationalParish($permission)) {
             $this->audit()->logAuthorizationDenial(
                 'permission.denied',
                 'PERMISSION_DENIED',
@@ -1275,6 +1334,60 @@ abstract class BaseController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Check a Shield permission together with any operational-parish
+     * restriction attached to that permission class.
+     */
+    protected function canUsePermissionInOperationalParish(string $permission): bool
+    {
+        return $this->checkPermission($permission)
+            && $this->isPermissionValidInOperationalParish($permission);
+    }
+
+    /**
+     * Evaluate a scoped permission for the user whose landing path is being
+     * resolved. Unit callers may supply a synthetic user before authentication
+     * has initialized; production requests resolve this against the same
+     * authenticated user and therefore apply the parish boundary.
+     */
+    private function canUsePermissionForUserInOperationalParish($user, string $permission): bool
+    {
+        if (! $user->can($permission)) {
+            return false;
+        }
+
+        if (! in_array($permission, self::HOME_SCOPED_FINANCE_PERMISSIONS, true)) {
+            return true;
+        }
+
+        $contextUser = $this->user ?? auth()->user();
+        if ($contextUser === null
+            || (int) ($contextUser->id ?? 0) <= 0
+            || (int) ($user->id ?? 0) <= 0
+            || (int) ($contextUser->id ?? 0) !== (int) ($user->id ?? 0)) {
+            return true;
+        }
+
+        return $this->isPermissionValidInOperationalParish($permission);
+    }
+
+    /**
+     * Coarse lay finance permissions are anchored to the operator's home
+     * parish. They must not become portable merely because a clergy office
+     * makes another parish the operational context.
+     */
+    private function isPermissionValidInOperationalParish(string $permission): bool
+    {
+        if (! in_array($permission, self::HOME_SCOPED_FINANCE_PERMISSIONS, true)) {
+            return true;
+        }
+
+        $operationalParishId = (int) ($this->getOperationalparishId() ?? 0);
+        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+
+        return $operationalParishId > 0 && $operationalParishId === $homeParishId;
     }
 
     /**
@@ -1562,8 +1675,9 @@ abstract class BaseController extends Controller
             return ['tier' => 'parish', 'scope_id' => $this->getOperationalParishId() ?: null, 'role' => 'parishadmin', 'route' => '/parish/dashboard'];
         }
 
-        // Tier 4: Parish — finance officer
-        if ($user->inGroup('finance')) {
+        // Tier 4: Parish — finance officer. A clergy appointment elsewhere
+        // must not turn the coarse finance role into the landing dashboard.
+        if ($user->inGroup('finance') && $this->canUsePermissionForUserInOperationalParish($user, 'finance.view')) {
             return ['tier' => 'parish', 'scope_id' => $this->getOperationalParishId() ?: null, 'role' => 'finance', 'route' => '/parish/finance'];
         }
 

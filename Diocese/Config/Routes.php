@@ -76,6 +76,8 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('create', '\\Diocese\\Controllers\\ClergyAccounts::create');
         $routes->post('store', '\\Diocese\\Controllers\\ClergyAccounts::store');
         $routes->get('person-search', '\\Diocese\\Controllers\\ClergyAccounts::personSearch');
+        $routes->get('account-search', '\\Diocese\\Controllers\\ClergyAccounts::accountSearch');
+        $routes->post('convert', '\\Diocese\\Controllers\\ClergyAccounts::convert');
         $routes->get('(:num)', '\\Diocese\\Controllers\\ClergyAccounts::show/$1');
         $routes->get('(:num)/edit', '\\Diocese\\Controllers\\ClergyAccounts::edit/$1');
         $routes->post('(:num)/edit', '\\Diocese\\Controllers\\ClergyAccounts::update/$1');

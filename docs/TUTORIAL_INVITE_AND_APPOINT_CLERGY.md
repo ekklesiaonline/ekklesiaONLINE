@@ -157,6 +157,21 @@ In `/diocese/clergy` (**Actions** menu) and `/diocese/clergy/{id}` (**Account Ac
 
 ---
 
+## Converting an Existing Registered Account to Clergy
+
+If a person in your diocese already self-registered as a lay user (or is an approved parish member) and is entering diocesan clergy review:
+
+1. Open **Clergy → Invite Clergy** (`/diocese/clergy/create`) and scroll to **Convert Existing Registered Account to Clergy**.
+2. Search for the existing account by name, username, or email.
+3. Choose the **Expected Order** (`deacon`, `priest`, or `bishop`) and select how to dispose of any active lay parish affiliation(s):
+   - **Close as Transferred (Recommended):** Closes active lay affiliations with `end_date = today` and records a `person_status_history` entry with the required reason.
+   - **Retain as personal/historical only:** Preserves the affiliation for personal `/me` history while keeping `profile.parish_id = NULL` and conferring **zero** clergy operational access in that parish.
+4. Submit to enroll the account into `clergy` and stage an unverified `pending` ordination expectation, then proceed with **Step 3 (Verify Ordination)**, **Step 4 (Record Standing)**, and **Steps 5–6 (Appoint & Approve Office)**.
+
+> **Operational Scope Precedence:** Once appointed to a parish office (e.g., Rector or Vicar of Parish B), the appointed cure (`Parish B`) is always the cleric's default operational parish—never a prior registration parish (`Parish A`).
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause | Resolution |

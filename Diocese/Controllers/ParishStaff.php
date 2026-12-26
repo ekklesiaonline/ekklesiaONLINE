@@ -121,6 +121,37 @@ class ParishStaff extends Parishes
                     $user->addGroup($role);
                 }
 
+                $hasOpenRegistration = false;
+                try {
+                    $hasOpenRegistration = model('UserRegistrationRequestModel')
+                        ->where('user_id', $userId)
+                        ->whereIn('status', ['pending_profile', 'pending_review'])
+                        ->countAllResults() > 0;
+                } catch (\Throwable $e) {
+                    $hasOpenRegistration = false;
+                }
+
+                if ($hasOpenRegistration) {
+                    if ($this->isParishAdminOnly()) {
+                        $db->transRollback();
+                        return redirect()->back()->withInput()->with('error', lang('Diocesan.approvePendingRegistrationFirst'));
+                    }
+
+                    if ($this->isDioceseAdmin() || $this->isSystemAdmin()) {
+                        $conversionError = (new \App\Services\RegistrationApprovalService())->completePendingForDiocesanConversion(
+                            (int) ($this->user->id ?? 0),
+                            $userId,
+                            (int) ($parishScope['diocese_id'] ?? 0),
+                            $parishId,
+                            $role
+                        );
+                        if ($conversionError !== null) {
+                            $db->transRollback();
+                            return redirect()->back()->withInput()->with('error', $conversionError);
+                        }
+                    }
+                }
+
                 $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'promoted', $role, 'Assigned role to existing user');
                 $db->transComplete();
                 if ($db->transStatus() === false) {

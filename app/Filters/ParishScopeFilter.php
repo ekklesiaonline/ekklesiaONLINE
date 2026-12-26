@@ -32,6 +32,69 @@ class ParishScopeFilter implements FilterInterface
             return null;
         }
 
+        if ($user->inGroup(AuthGroups::CLERGY)) {
+            $userId = (int) auth()->id();
+            $authz = new \App\Services\ClergyAuthorizationService();
+            $grantedParishes = $authz->authorizedParishIds($userId);
+
+            $operationalParishId = (int) (session()->get('operational_parish_id') ?? 0);
+            if ($operationalParishId > 0 && in_array($operationalParishId, $grantedParishes, true)
+                && model('ParishModel')->find($operationalParishId)) {
+                return null;
+            }
+
+            $appointedParishId = $authz->resolveAppointedParishId($userId);
+            if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
+                return null;
+            }
+
+            if ($grantedParishes !== [] && model('ParishModel')->find((int) $grantedParishes[0])) {
+                return null;
+            }
+
+            $hasLayOperatorGroup = $user->inGroup(
+                AuthGroups::PARISH_ADMIN,
+                AuthGroups::FINANCE,
+                AuthGroups::VESTRY_SECRETARY,
+                AuthGroups::WARDEN,
+                AuthGroups::VESTRY_MEMBER,
+                AuthGroups::VOLUNTEER_COORDINATOR,
+                AuthGroups::FOLLOWUP_COORDINATOR,
+                AuthGroups::WORSHIP_COORDINATOR
+            );
+            $profile = model('ProfileModel')->where('user_id', $userId)->first();
+            $parishId = (int) ($profile['parish_id'] ?? 0);
+
+            if (! $hasLayOperatorGroup && $parishId <= 0) {
+                session()->remove('selected_parish_id');
+                service('audit')->logAuthorizationDenial(
+                    'scope.denied',
+                    'PARISH_SCOPE_REQUIRED',
+                    ['filter' => self::class, 'scope' => 'parish']
+                );
+
+                if ($incoming->isAJAX() || str_contains((string) $incoming->getHeaderLine('Accept'), 'application/json')) {
+                    return service('response')
+                        ->setStatusCode(403)
+                        ->setJSON([
+                            'success' => false,
+                            'status'  => 'error',
+                            'message' => 'No parish scope is assigned to your account.',
+                            'error'   => [
+                                'code'    => 'PARISH_SCOPE_REQUIRED',
+                                'message' => 'No parish scope is assigned to your account.',
+                            ],
+                            'meta'    => [
+                                'http_status' => 403,
+                                'ts'          => date('c'),
+                            ],
+                        ]);
+                }
+
+                return redirect()->to('/dashboard')->with('error', 'No parish scope is assigned to your account.');
+            }
+        }
+
         $selectedParishId = (int) (session()->get('selected_parish_id') ?? 0);
         if ($selectedParishId > 0 && model('ParishModel')->find($selectedParishId)) {
             return null;
@@ -46,13 +109,6 @@ class ParishScopeFilter implements FilterInterface
             session()->set('selected_parish_id', $parishId);
 
             return null;
-        }
-
-        if ($user->inGroup(AuthGroups::CLERGY)) {
-            $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId((int) auth()->id());
-            if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
-                return null;
-            }
         }
 
         service('audit')->logAuthorizationDenial(
