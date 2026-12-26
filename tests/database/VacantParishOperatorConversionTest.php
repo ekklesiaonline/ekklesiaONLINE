@@ -549,6 +549,27 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
             'created_at' => $now,
         ]);
 
+        $peerId = $this->seedPendingApplicant($dioceseId, $assignedParishId, 'Peer', 'Admin', 'peer.admin@example.test');
+        $this->db->table('profile')->where('user_id', $peerId)->update([
+            'parish_id' => $assignedParishId,
+            'administrative_parish_id' => $assignedParishId,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $peerId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+        $this->injectAuth($peerId, ['parishadmin'], ['parish.edit', 'staff.manage']);
+        session()->set('selected_parish_id', $assignedParishId);
+        $peerResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $assignedParishId . '/staff/demote', [
+                'user_id' => (string) $targetId,
+            ]);
+        $peerResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'));
+        self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults(), 'A parish administrator must not demote a peer through the assignment-only path.');
+
         $actorId = $this->seedDioceseAdmin($dioceseId, 'assignment.only.actor', true);
         $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
         session()->set('selected_parish_id', $assignedParishId);

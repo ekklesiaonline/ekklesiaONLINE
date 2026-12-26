@@ -346,9 +346,13 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.cannotDemoteOwnAccount'));
         }
 
-        $rolesToRemove = $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId)
-            ? ['parishadmin']
-            : $this->allowedAssignableRoles();
+        $assignmentOnly = $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId);
+        $assignableRoles = $this->allowedAssignableRoles();
+        if ($assignmentOnly && ! in_array('parishadmin', $assignableRoles, true)) {
+            return redirect()->back()->with('error', lang('App.errorForbidden'));
+        }
+
+        $rolesToRemove = $assignmentOnly ? ['parishadmin'] : $assignableRoles;
         if ($this->staffTargetHasExternalParishAdminAssignment($userId, $parishId)) {
             $rolesToRemove = array_values(array_diff($rolesToRemove, ['parishadmin']));
         }
