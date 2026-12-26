@@ -7,6 +7,10 @@ $parishId = (int) ($parish['id'] ?? 0);
 $isAvailable = (bool) ($bootstrapAvailable ?? false);
 $rows = is_array($affiliations ?? null) ? $affiliations : [];
 $options = is_array($statusOptions ?? null) ? $statusOptions : [];
+$pendingReviewCount = (int) ($pendingReviewCount ?? 0);
+$pendingProfileCount = (int) ($pendingProfileCount ?? 0);
+$canManageParishAdmins = (bool) ($canManageParishAdmins ?? false);
+$canManageClergy = (bool) ($canManageClergy ?? false);
 ?>
 
 <div class="d-flex justify-content-start align-items-center mb-3">
@@ -26,6 +30,17 @@ $options = is_array($statusOptions ?? null) ? $statusOptions : [];
         <?= esc(lang('Diocesan.membershipBootstrapUnavailable')) ?>
     </div>
 <?php else: ?>
+    <?php if ($pendingReviewCount > 0 || $pendingProfileCount > 0): ?>
+        <div class="alert alert-warning" role="status">
+            <i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>
+            <?php if ($pendingProfileCount > 0): ?>
+                <?= esc(lang('Diocesan.membershipBootstrapPendingWithIncompleteNotice', [$pendingReviewCount, $pendingProfileCount])) ?>
+            <?php else: ?>
+                <?= esc(lang('Diocesan.membershipBootstrapPendingNotice', [$pendingReviewCount])) ?>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
     <div class="card mb-4">
         <div class="card-header">
             <h5 class="mb-0"><?= esc((string) ($parish['name'] ?? '')) ?></h5>
@@ -33,7 +48,30 @@ $options = is_array($statusOptions ?? null) ? $statusOptions : [];
         </div>
         <div class="card-body p-0">
             <?php if ($rows === []): ?>
-                <div class="p-4 text-muted"><?= esc(lang('Diocesan.membershipBootstrapNoAffiliations')) ?></div>
+                <div class="p-4">
+                    <p class="text-muted mb-2">
+                        <?= esc(($pendingReviewCount > 0 || $pendingProfileCount > 0)
+                            ? lang('Diocesan.membershipBootstrapNoApprovedAffiliations')
+                            : lang('Diocesan.membershipBootstrapNoAffiliations')) ?>
+                    </p>
+                    <?php if ($canManageParishAdmins || $canManageClergy): ?>
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <?php if ($canManageParishAdmins): ?>
+                                <a href="<?= base_url('diocese/parish-admins?parish_id=' . $parishId) ?>" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-person-plus me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteParishAdmin')) ?>
+                                </a>
+                            <?php endif; ?>
+                            <?php if ($canManageClergy): ?>
+                                <a href="<?= base_url('diocese/clergy/create') ?>" class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-person-badge me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteClergy')) ?>
+                                </a>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (! $canManageParishAdmins): ?>
+                        <p class="small text-muted mt-2 mb-0"><?= esc(lang('Diocesan.membershipBootstrapPrimaryAdminNote')) ?></p>
+                    <?php endif; ?>
+                </div>
             <?php else: ?>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">

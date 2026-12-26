@@ -135,10 +135,20 @@ class ClergyScopeFilter implements FilterInterface
                 session()->remove('operational_parish_id');
             }
 
-            if ($homeParishId <= 0 && $user !== null && $user->inGroup('clergy')) {
-                $appointedParishId = (new ClergyAuthorizationService())->resolveAppointedParishId($userId);
+            if ($user !== null && $user->inGroup('clergy')) {
+                $authz = new ClergyAuthorizationService();
+                $appointedParishId = $authz->resolveAppointedParishId($userId);
                 if ($appointedParishId !== null && $appointedParishId > 0 && model('ParishModel')->find($appointedParishId)) {
                     return $appointedParishId;
+                }
+
+                $grantedParishes = $authz->authorizedParishIds($userId);
+                if ($grantedParishes !== [] && model('ParishModel')->find((int) $grantedParishes[0])) {
+                    return (int) $grantedParishes[0];
+                }
+
+                if ($this->isCanonicalClergyOnlyAccount($userId, $user)) {
+                    return 0;
                 }
             }
 
@@ -193,13 +203,37 @@ class ClergyScopeFilter implements FilterInterface
         }
     }
 
+    private function isCanonicalClergyOnlyAccount(int $userId, $user): bool
+    {
+        if ($user === null || ! $user->inGroup('clergy')) {
+            return false;
+        }
+
+        if ($user->inGroup(
+            'parishadmin',
+            'finance',
+            'vestry_secretary',
+            'warden',
+            'vestry_member',
+            'volunteer_coordinator',
+            'followup_coordinator',
+            'worship_coordinator'
+        )) {
+            return false;
+        }
+
+        $profile = model('ProfileModel')->where('user_id', $userId)->first();
+
+        return (int) ($profile['parish_id'] ?? 0) <= 0;
+    }
+
     private function isAuthorizedOperationalParish(int $userId, int $parishId, int $homeParishId, $user): bool
     {
         if ($parishId <= 0 || ! model('ParishModel')->find($parishId)) {
             return false;
         }
 
-        if ($homeParishId > 0 && $parishId === $homeParishId) {
+        if ($homeParishId > 0 && $parishId === $homeParishId && ! $this->isCanonicalClergyOnlyAccount($userId, $user)) {
             return true;
         }
 
@@ -225,17 +259,44 @@ class ClergyScopeFilter implements FilterInterface
     private function resolveHomeParishId(int $userId): int
     {
         try {
-            $affiliation = db_connect()->table('parish_affiliation')
-                ->select('parish_id')
-                ->where('linked_user_id', $userId)
-                ->where('deleted_at IS NULL', null, false)
-                ->orderBy('is_primary', 'DESC')
-                ->orderBy('updated_at', 'DESC')
-                ->get()
-                ->getRowArray();
-            $parishId = (int) ($affiliation['parish_id'] ?? 0);
-            if ($parishId > 0) {
-                return $parishId;
+            $db = db_connect();
+            if ($db->tableExists('parish_affiliation')) {
+                $today = date('Y-m-d');
+                $builder = $db->table('parish_affiliation')
+                    ->select('parish_id')
+                    ->where('linked_user_id', $userId)
+                    ->where('deleted_at IS NULL', null, false);
+
+                if ($db->fieldExists('end_date', 'parish_affiliation')) {
+                    $builder->groupStart()
+                        ->where('end_date IS NULL', null, false)
+                        ->orWhere('end_date >', $today)
+                        ->groupEnd();
+                }
+
+                if ($db->fieldExists('is_member', 'parish_affiliation')) {
+                    $builder->groupStart()
+                        ->where('is_primary', 1)
+                        ->orWhere('is_member', 1)
+                        ->groupEnd();
+                } elseif ($db->fieldExists('membership_status', 'parish_affiliation')) {
+                    $builder->groupStart()
+                        ->where('is_primary', 1)
+                        ->orWhereIn('membership_status', ['member', 'inactive'])
+                        ->groupEnd();
+                } else {
+                    $builder->where('is_primary', 1);
+                }
+
+                $affiliation = $builder
+                    ->orderBy('is_primary', 'DESC')
+                    ->orderBy('updated_at', 'DESC')
+                    ->get()
+                    ->getRowArray();
+                $parishId = (int) ($affiliation['parish_id'] ?? 0);
+                if ($parishId > 0) {
+                    return $parishId;
+                }
             }
         } catch (\Throwable $e) {
             // Fall through to profile home parish.

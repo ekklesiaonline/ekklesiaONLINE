@@ -189,4 +189,5 @@ return [
     'passwordChangedIntro'   => 'Le mot de passe de votre compte ekklesiaONLINE a été modifié.',
     'passwordChangedAt'      => 'Heure :',
     'passwordChangedNotYou'  => 'Si vous n’êtes pas à l’origine de ce changement, veuillez <strong>changer immédiatement votre mot de passe</strong> et contacter l’administrateur de votre paroisse.',
+    'registerClergyNotice'   => 'Ce formulaire est destiné aux nouveaux arrivants et aux membres laïcs de la paroisse. Le clergé ordonné doit demander une invitation au portail du clergé auprès de son bureau diocésain.',
 ];

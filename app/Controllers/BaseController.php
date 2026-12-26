@@ -836,6 +836,30 @@ abstract class BaseController extends Controller
      * own scoped selector. Membership in this set is re-validated on every
      * request, so a revoked or expired office silently drops the option.
      */
+    protected function isCanonicalClergyOnlyAccount($user): bool
+    {
+        if ($user === null || ! $user->inGroup('clergy')) {
+            return false;
+        }
+
+        if ($user->inGroup(
+            'parishadmin',
+            'finance',
+            'vestry_secretary',
+            'warden',
+            'vestry_member',
+            'volunteer_coordinator',
+            'followup_coordinator',
+            'worship_coordinator'
+        )) {
+            return false;
+        }
+
+        $profile = $this->getProfile();
+
+        return (int) ($profile['parish_id'] ?? 0) <= 0;
+    }
+
     protected function authorizedOperationalParishes(): array
     {
         $user = auth()->user() ?? $this->user;
@@ -844,9 +868,11 @@ abstract class BaseController extends Controller
         }
 
         $parishIds = [];
-        $homeParishId = $this->getHomeparishId();
-        if ($homeParishId !== null && $homeParishId > 0) {
-            $parishIds[(int) $homeParishId] = true;
+        if (! $this->isCanonicalClergyOnlyAccount($user)) {
+            $homeParishId = $this->getHomeparishId();
+            if ($homeParishId !== null && $homeParishId > 0) {
+                $parishIds[(int) $homeParishId] = true;
+            }
         }
 
         if ($user->inGroup('clergy')) {
@@ -996,22 +1022,35 @@ abstract class BaseController extends Controller
             session()->remove('operational_parish_id');
         }
 
-        $homeParishId = $this->getHomeparishId();
-        if ($homeParishId === null && auth()->loggedIn() && auth()->user()?->inGroup('clergy')) {
-            $userId = (int) (auth()->id() ?? 0);
+        $user = auth()->user() ?? $this->user;
+        if ($user !== null && $user->inGroup('clergy')) {
+            $userId = (int) ($user->id ?? 0);
             if ($userId > 0) {
                 try {
-                    $appointedParishId = (new \App\Services\ClergyAuthorizationService())->resolveAppointedParishId($userId);
+                    $authz = new \App\Services\ClergyAuthorizationService();
+                    $appointedParishId = $authz->resolveAppointedParishId($userId);
                     if ($appointedParishId !== null && $appointedParishId > 0) {
                         $this->operationalParishResolved = true;
                         return $this->operationalParishId = $appointedParishId;
                     }
+
+                    $grantedParishes = $authz->authorizedParishIds($userId);
+                    if ($grantedParishes !== []) {
+                        $this->operationalParishResolved = true;
+                        return $this->operationalParishId = (int) $grantedParishes[0];
+                    }
                 } catch (\Throwable $e) {
-                    // Fall through to null operational parish.
+                    // Fall through to canonical clergy-only guard / home parish.
                 }
+            }
+
+            if ($this->isCanonicalClergyOnlyAccount($user)) {
+                $this->operationalParishResolved = true;
+                return $this->operationalParishId = null;
             }
         }
 
+        $homeParishId = $this->getHomeparishId();
         $this->operationalParishResolved = true;
         return $this->operationalParishId = $homeParishId;
     }

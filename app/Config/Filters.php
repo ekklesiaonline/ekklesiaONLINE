@@ -643,6 +643,7 @@ class Filters extends BaseFilters
                 // Diocese: clergy account writes, invitation resends, and the
                 // ordinary/delegation review queue.
                 'diocese/clergy/store',
+                'diocese/clergy/convert',
                 'diocese/clergy/*/edit',
                 'diocese/clergy/*/deactivate',
                 'diocese/clergy/*/reactivate',

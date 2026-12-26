@@ -290,4 +290,12 @@ return [
     'membershipBootstrapAffiliationNotFound' => 'Afiliación no encontrada en esta parroquia.',
     'membershipBootstrapAccessDenied' => 'Acceso denegado. Se requiere capacidad diocesana de actualización de membresía.',
     'membershipBootstrapPersonFallback' => 'Persona #{0}',
+    'registrationSelfApprovalDenied' => 'No puedes aprobar tu propia solicitud de registro.',
+    'approvePendingRegistrationFirst' => 'Este usuario tiene una solicitud de registro pendiente. Apruébalo primero en la cola de registros de la parroquia.',
+    'membershipBootstrapPendingNotice' => '{0} solicitud(es) de registro esperan moderación local. Una parroquia vacante no puede aprobar registros hasta que se instale un Administrador Parroquial o un Clérigo a Cargo verificado.',
+    'membershipBootstrapPendingWithIncompleteNotice' => '{0} solicitud(es) de registro esperan moderación local y {1} cuenta(s) tienen perfiles incompletos. Una parroquia vacante no puede aprobar registros hasta que se instale un Administrador Parroquial o un Clérigo a Cargo verificado.',
+    'membershipBootstrapNoApprovedAffiliations' => 'Aún no existen afiliaciones parroquiales aprobadas. Las solicitudes de registro pendientes no pueden aprobarse mediante este flujo de inicio bajo las reglas de autoridad vigentes.',
+    'membershipBootstrapInviteParishAdmin' => 'Invitar o convertir Administrador Parroquial',
+    'membershipBootstrapInviteClergy' => 'Invitar o convertir Clero Diocesano',
+    'membershipBootstrapPrimaryAdminNote' => 'Comuníquese con el Administrador Diocesano Principal para invitar o convertir al primer Administrador Parroquial.',
 ];

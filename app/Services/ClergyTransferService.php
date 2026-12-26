@@ -2782,6 +2782,45 @@ final class ClergyTransferService
             $this->db->table('profile')->where('id', (int) $profile['id'])->update($profileUpdate);
         }
 
+        // 6b. Close open sending-diocese parish affiliations so home-parish resolution
+        //     never continues pointing to the sending diocese after transfer.
+        if ($this->db->tableExists('parish_affiliation')) {
+            $affBuilder = $this->db->table('parish_affiliation pa')
+                ->select('pa.id, pa.parish_id, pa.membership_status')
+                ->join('parish p', 'p.id = pa.parish_id', 'inner')
+                ->where('p.diocese_id', $fromDioceseId)
+                ->whereNotIn('pa.membership_status', ['transferred', 'deceased'])
+                ->groupStart()->where('pa.end_date IS NULL', null, false)->orWhere('pa.end_date >=', $acceptDate)->groupEnd();
+
+            if ($this->db->fieldExists('deleted_at', 'parish_affiliation')) {
+                $affBuilder->where('pa.deleted_at IS NULL', null, false);
+            }
+
+            $affBuilder->groupStart()->where('pa.person_id', $personId);
+            if ($effectiveUserId > 0) {
+                $affBuilder->orWhere('pa.linked_user_id', $effectiveUserId);
+            }
+            $affBuilder->groupEnd();
+
+            $openSendingAffs = $affBuilder->get()->getResultArray();
+            if ($openSendingAffs !== []) {
+                /** @var \App\Models\MemberParishAffiliationModel $affiliationModel */
+                $affiliationModel = model('MemberParishAffiliationModel');
+
+                foreach ($openSendingAffs as $affRow) {
+                    $affiliationModel->closeAffiliationAsTransferred(
+                        (int) $affRow['id'],
+                        (int) $affRow['parish_id'],
+                        $personId > 0 ? $personId : null,
+                        (string) ($affRow['membership_status'] ?? 'visitor'),
+                        $acceptDate,
+                        $acceptedByUserId,
+                        $cascadeNote
+                    );
+                }
+            }
+        }
+
         // 7. Mark transfer accepted; Canon III.9.4.e Certificate of Transfer is issued explicitly post-acceptance.
         $acceptBy = $transfer['accept_by'];
         if (empty($acceptBy) && ! empty($transfer['called_to_cure'])) {
