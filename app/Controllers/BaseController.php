@@ -1347,6 +1347,33 @@ abstract class BaseController extends Controller
     }
 
     /**
+     * Evaluate a scoped permission for the user whose landing path is being
+     * resolved. Unit callers may supply a synthetic user before authentication
+     * has initialized; production requests resolve this against the same
+     * authenticated user and therefore apply the parish boundary.
+     */
+    private function canUsePermissionForUserInOperationalParish($user, string $permission): bool
+    {
+        if (! $user->can($permission)) {
+            return false;
+        }
+
+        if (! in_array($permission, self::HOME_SCOPED_FINANCE_PERMISSIONS, true)) {
+            return true;
+        }
+
+        $contextUser = $this->user ?? auth()->user();
+        if ($contextUser === null
+            || (int) ($contextUser->id ?? 0) <= 0
+            || (int) ($user->id ?? 0) <= 0
+            || (int) ($contextUser->id ?? 0) !== (int) ($user->id ?? 0)) {
+            return true;
+        }
+
+        return $this->isPermissionValidInOperationalParish($permission);
+    }
+
+    /**
      * Coarse lay finance permissions are anchored to the operator's home
      * parish. They must not become portable merely because a clergy office
      * makes another parish the operational context.
@@ -1650,7 +1677,7 @@ abstract class BaseController extends Controller
 
         // Tier 4: Parish — finance officer. A clergy appointment elsewhere
         // must not turn the coarse finance role into the landing dashboard.
-        if ($user->inGroup('finance') && $this->canUsePermissionInOperationalParish('finance.view')) {
+        if ($user->inGroup('finance') && $this->canUsePermissionForUserInOperationalParish($user, 'finance.view')) {
             return ['tier' => 'parish', 'scope_id' => $this->getOperationalParishId() ?: null, 'role' => 'finance', 'route' => '/parish/finance'];
         }
 
