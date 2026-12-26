@@ -171,7 +171,7 @@ class DioceseParishAdmins extends BaseController
             }
             $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
-            if (! model('MemberParishAffiliationModel')->attachToParish((int) $created->id, $parishId, true, 'member', $personId)) {
+            if (! $this->ensureParishAdminAffiliation((int) $created->id, $parishId, $personId)) {
                 throw new \RuntimeException('Failed to attach parish admin affiliation');
             }
 
@@ -198,6 +198,47 @@ class DioceseParishAdmins extends BaseController
             $db->transRollback();
             return $this->safeRedirectError(lang('System.adminUserCreateFailed'), $e);
         }
+    }
+
+    /**
+     * Ensure an operator has an affiliation row for their assigned parish
+     * without making a canonical membership decision. Existing lifecycle
+     * state is preserved exactly; a new row starts as a non-primary visitor.
+     */
+    private function ensureParishAdminAffiliation(int $userId, int $parishId, ?int $personId): bool
+    {
+        $db = db_connect();
+        $builder = $db->table('parish_affiliation')
+            ->where('parish_id', $parishId)
+            ->where('deleted_at', null)
+            ->groupStart()
+                ->where('linked_user_id', $userId);
+        if ((int) ($personId ?? 0) > 0) {
+            $builder->orWhere('person_id', (int) $personId);
+        }
+        $builder->groupEnd();
+
+        $existing = $builder->get()->getRowArray();
+        if (is_array($existing)) {
+            $updates = [];
+            if ((int) ($existing['linked_user_id'] ?? 0) <= 0) {
+                $updates['linked_user_id'] = $userId;
+            }
+            if ((int) ($existing['person_id'] ?? 0) <= 0 && (int) ($personId ?? 0) > 0) {
+                $updates['person_id'] = (int) $personId;
+            }
+            if ($updates === []) {
+                return true;
+            }
+
+            $updates['updated_at'] = date('Y-m-d H:i:s');
+
+            return $db->table('parish_affiliation')
+                ->where('id', (int) $existing['id'])
+                ->update($updates) !== false;
+        }
+
+        return model('MemberParishAffiliationModel')->attachToParish($userId, $parishId, false, 'visitor', $personId);
     }
 
     /**
@@ -329,7 +370,7 @@ class DioceseParishAdmins extends BaseController
 
             $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
-            if (! model('MemberParishAffiliationModel')->attachToParish($existingUserId, $parishId, true, 'member', $personId)) {
+            if (! $this->ensureParishAdminAffiliation($existingUserId, $parishId, $personId)) {
                 throw new \RuntimeException('Failed to attach parish admin affiliation');
             }
 

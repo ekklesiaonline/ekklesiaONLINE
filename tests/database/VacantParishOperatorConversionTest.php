@@ -155,7 +155,10 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         $newProfile = $this->db->table('profile')->where('user_id', $newUserId)->get()->getRowArray();
         self::assertSame('invited', $newProfile['portal_access']);
         self::assertGreaterThan(0, (int) ($newProfile['person_id'] ?? 0));
-        self::assertGreaterThan(0, $this->db->table('parish_affiliation')->where('linked_user_id', $newUserId)->where('parish_id', $parishNewId)->countAllResults());
+        $newAffiliation = $this->db->table('parish_affiliation')->where('linked_user_id', $newUserId)->where('parish_id', $parishNewId)->get()->getRowArray();
+        self::assertNotNull($newAffiliation);
+        self::assertSame('visitor', $newAffiliation['membership_status'], 'Operator provisioning must not make a canonical membership decision.');
+        self::assertSame(0, (int) $newAffiliation['is_primary']);
     }
 
     public function testDioceseParishAdminStoreConvertsPendingApplicantWithoutPasswordClobbering(): void
@@ -168,6 +171,19 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
 
         // Existing pending_review applicant is converted without clobbering password or leaving pending_review.
         $applicantId = $this->seedPendingApplicant($dioceseId, $parishConvertId, 'Pending', 'Warden', 'pending.warden@example.test');
+        $applicantProfile = $this->db->table('profile')->where('user_id', $applicantId)->get()->getRowArray();
+        $applicantPersonId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $applicantProfile['id']);
+        self::assertNotNull($applicantPersonId);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $applicantPersonId,
+            'parish_id' => $parishConvertId,
+            'linked_user_id' => $applicantId,
+            'membership_status' => 'regular_attender',
+            'is_primary' => 0,
+            'start_date' => date('Y-m-d', strtotime('-3 months')),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
         $originalSecret2 = $this->db->table('auth_identities')->where('user_id', $applicantId)->where('type', 'email_password')->get()->getRowArray()['secret2'];
         self::assertTrue((new ParishOperatorVacancyService($this->db))->isUnstaffed($parishConvertId));
 
@@ -193,6 +209,9 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
 
         $hasGroup = $this->db->table('auth_groups_users')->where('user_id', $applicantId)->where('group', 'parishadmin')->countAllResults() > 0;
         self::assertTrue($hasGroup);
+        $preservedAffiliation = $this->db->table('parish_affiliation')->where('linked_user_id', $applicantId)->where('parish_id', $parishConvertId)->get()->getRowArray();
+        self::assertSame('regular_attender', $preservedAffiliation['membership_status'], 'Operator conversion must preserve the existing lifecycle state.');
+        self::assertSame(0, (int) $preservedAffiliation['is_primary']);
         self::assertFalse((new ParishOperatorVacancyService($this->db))->isUnstaffed($parishConvertId));
     }
 
