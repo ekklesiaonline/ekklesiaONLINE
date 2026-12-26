@@ -21,6 +21,10 @@ class FinanceDashboard extends BaseController
             return redirect()->to('/login');
         }
 
+        if ($redirect = $this->requirePermission('finance.view')) {
+            return $redirect;
+        }
+
         $parishId = $this->getOperationalParishId();
 
         if (!$parishId) {

@@ -773,7 +773,7 @@ class People extends BaseController
             : null;
         $data['can_assign_groups'] = auth()->user()->can('groups.assign');
 
-        $canViewDonations = auth()->user()->can('donation.view');
+        $canViewDonations = $this->canUsePermissionInOperationalParish('donation.view');
         $donations = ($userId > 0 && $canViewDonations)
             ? (new \App\Models\DonationModel())->getMemberDonationsForParish($userId, $parishId)
             : [];
@@ -793,7 +793,10 @@ class People extends BaseController
         return view('Clergy\Views\People/view', array_merge($data, [
             'profile' => $profile,
             'donations' => $donations,
-            'pledges' => ($userId > 0 && (auth()->user()->can('finance.manage') || auth()->user()->can('annual_pledge.manage')))
+            'pledges' => ($userId > 0 && (
+                $this->canUsePermissionInOperationalParish('finance.manage')
+                || $this->canUsePermissionInOperationalParish('annual_pledge.manage')
+            ))
                 ? (new \App\Models\AnnualPledgeModel())->getMemberPledges($userId, $parishId)
                 : [],
             'sacraments' => $sacraments,
@@ -815,7 +818,7 @@ class People extends BaseController
                     ->getResultArray()
                 : [],
             'funds' => $funds,
-            'chart_accounts' => auth()->user()->can('donation.view')
+            'chart_accounts' => $canViewDonations
                 ? (new \App\Models\ChartOfAccountModel())->getGroupedActiveAccountsForType('income')
                 : [],
             'can_edit' => auth()->user()->can('member.edit'),
@@ -823,8 +826,9 @@ class People extends BaseController
             'can_edit_sacraments' => $canEditSacraments,
             'status_options' => \App\Services\MembershipStatusService::affiliationStatuses(),
             'can_delete' => auth()->user()->can('member.delete'),
-            'can_manage_donations' => auth()->user()->can('donation.create') && auth()->user()->can('donation.edit'),
-            'can_manage_pledges' => auth()->user()->can('annual_pledge.manage'),
+            'can_manage_donations' => $this->canUsePermissionInOperationalParish('donation.create')
+                && $this->canUsePermissionInOperationalParish('donation.edit'),
+            'can_manage_pledges' => $this->canUsePermissionInOperationalParish('annual_pledge.manage'),
         ]));
     }
 

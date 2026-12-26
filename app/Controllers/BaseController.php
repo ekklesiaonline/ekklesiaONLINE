@@ -26,6 +26,22 @@ abstract class BaseController extends Controller
     public const ATTRIBUTION_POLICY_OPERATIONAL_DEFAULT = 'operational_default';
     public const ATTRIBUTION_POLICY_HOME_DEFAULT = 'home_default';
 
+    private const HOME_SCOPED_FINANCE_PERMISSIONS = [
+        'finance.view',
+        'finance.manage',
+        'donation.view',
+        'donation.create',
+        'donation.edit',
+        'donation.delete',
+        'expense.view',
+        'expense.create',
+        'expense.edit',
+        'expense.delete',
+        'expense.approve',
+        'budget.manage',
+        'annual_pledge.manage',
+    ];
+
     private const ECCLESIASTICAL_OFFICE_PRIORITY = [
         'diocesan_bishop' => 100,
         'coadjutor_bishop' => 95,
@@ -756,7 +772,8 @@ abstract class BaseController extends Controller
      * Resolve how the current user is authorized for read-only finance
      * oversight of $parishId (finance.report.view / budget.view / fund.view):
      * - 'finance' : actor holds finance.view (treasurer/finance officer,
-     *   parishadmin) — full bookkeeper access already verified elsewhere
+     *   parishadmin) in their home parish — the coarse lay finance role never
+     *   follows a clergy appointment or office grant into another parish
      * - 'office'  : four-axis-verified clergy-in-charge holding a live scoped
      *   office grant for $parishId
      * - null      : not authorized
@@ -784,7 +801,10 @@ abstract class BaseController extends Controller
             return null;
         }
 
-        if ($user->can('finance.view') && $resolvedParishId === $operationalParishId) {
+        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+        if ($user->can('finance.view')
+            && $resolvedParishId === $operationalParishId
+            && $resolvedParishId === $homeParishId) {
             return 'finance';
         }
 
@@ -1299,7 +1319,7 @@ abstract class BaseController extends Controller
      */
     protected function requirePermission(string $permission)
     {
-        if (!$this->checkPermission($permission)) {
+        if (! $this->canUsePermissionInOperationalParish($permission)) {
             $this->audit()->logAuthorizationDenial(
                 'permission.denied',
                 'PERMISSION_DENIED',
@@ -1314,6 +1334,33 @@ abstract class BaseController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Check a Shield permission together with any operational-parish
+     * restriction attached to that permission class.
+     */
+    protected function canUsePermissionInOperationalParish(string $permission): bool
+    {
+        return $this->checkPermission($permission)
+            && $this->isPermissionValidInOperationalParish($permission);
+    }
+
+    /**
+     * Coarse lay finance permissions are anchored to the operator's home
+     * parish. They must not become portable merely because a clergy office
+     * makes another parish the operational context.
+     */
+    private function isPermissionValidInOperationalParish(string $permission): bool
+    {
+        if (! in_array($permission, self::HOME_SCOPED_FINANCE_PERMISSIONS, true)) {
+            return true;
+        }
+
+        $operationalParishId = (int) ($this->getOperationalparishId() ?? 0);
+        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+
+        return $operationalParishId > 0 && $operationalParishId === $homeParishId;
     }
 
     /**
