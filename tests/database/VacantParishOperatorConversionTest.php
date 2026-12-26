@@ -366,6 +366,41 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertNull($clearedProfile['administrative_parish_id'], 'Removing the parishadmin role from the assigned parish must clear its administrative assignment.');
     }
 
+    public function testInactiveParishAdminDoesNotFillVacantPrimarySlotOnUpdate(): void
+    {
+        $dioceseId = $this->seedDiocese('Inactive Primary Diocese');
+        $oldParishId = $this->seedParish($dioceseId, 'Inactive Former Parish');
+        $newParishId = $this->seedParish($dioceseId, 'Inactive Target Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $targetId = $this->seedPendingApplicant($dioceseId, $oldParishId, 'Inactive', 'Operator', 'inactive.operator@example.test');
+        $this->db->table('users')->where('id', $targetId)->update(['active' => 0]);
+        $this->db->table('profile')->where('user_id', $targetId)->update([
+            'parish_id' => $oldParishId,
+            'administrative_parish_id' => $oldParishId,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $targetId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+
+        $actorId = $this->seedDioceseAdmin($dioceseId, 'inactive.primary', true);
+        $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary']);
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('diocese/parish-admins/update/' . $targetId, [
+                'first_name' => 'Inactive',
+                'last_name' => 'Operator',
+                'parish_id' => (string) $newParishId,
+                'phone' => '',
+            ]);
+
+        $response->assertRedirect();
+        self::assertNull(session('error'), 'Inactive admin update error: ' . (string) session('error'));
+        self::assertSame(0, $this->db->table('parish_admin_primary')->where('parish_id', $newParishId)->where('user_id', $targetId)->countAllResults(), 'An inactive account must not be placed in the vacant primary-admin slot.');
+    }
+
     public function testParishAdminReassignmentCannotMutateHigherTierAdminAccount(): void
     {
         $dioceseId = $this->seedDiocese('Hierarchy Reassignment Diocese');

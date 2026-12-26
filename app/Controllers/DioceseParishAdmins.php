@@ -496,7 +496,9 @@ class DioceseParishAdmins extends BaseController
             $primaryModel = model('ParishAdminPrimaryModel');
             $primaryModel->removeUserPrimariesExcept($userId, $parishId);
 
-            if ($primaryModel->getByParish($parishId) === null
+            $targetIsActive = (int) ($db->table('users')->select('active')->where('id', $userId)->get()->getRowArray()['active'] ?? 0) === 1;
+            if ($targetIsActive
+                && $primaryModel->getByParish($parishId) === null
                 && ! $primaryModel->setPrimary($parishId, $userId, (int) auth()->id())) {
                 throw new \RuntimeException('Failed to assign parish primary admin');
             }
