@@ -111,6 +111,13 @@ class SystemAdminUserService
      */
     public function adminScopeForUser(int $userId, array $groups, string $column): ?int
     {
+        if ($column === 'parish_id' && in_array('parishadmin', $groups, true)) {
+            $assignedParishId = (new ParishAdminAssignmentService($this->db))->assignedParishIdForUser($userId);
+            if ($assignedParishId > 0) {
+                return $assignedParishId;
+            }
+        }
+
         $row = $this->db->table('auth_groups_users agu')
             ->select('p.' . $column)
             ->join('profile p', 'p.user_id = agu.user_id', 'inner')

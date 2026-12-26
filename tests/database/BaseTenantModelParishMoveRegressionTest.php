@@ -282,6 +282,7 @@ final class BaseTenantModelParishMoveRegressionTest extends CIUnitTestCase
         // Case B: sole parish admin detached via MemberAffiliationService::detachFromParish()
         $soleUserId = $this->insertUser('sole.detached.admin');
         $this->insertProfile($soleUserId, $parishA, $dioceseId, 'Sole', 'Detached');
+        $this->db->table('profile')->where('user_id', $soleUserId)->update(['administrative_parish_id' => $parishA]);
         $profileRow = $this->db->table('profile')->where('user_id', $soleUserId)->get()->getRowArray();
         $profileId  = (int) ($profileRow['id'] ?? 0);
 

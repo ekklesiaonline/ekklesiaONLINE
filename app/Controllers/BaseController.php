@@ -801,10 +801,13 @@ abstract class BaseController extends Controller
             return null;
         }
 
-        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+        $assignedParishId = $this->parishAdminAssignmentValue($user);
+        $financeHomeParishId = $assignedParishId > 0
+            ? $assignedParishId
+            : (int) ($this->getHomeparishId() ?? 0);
         if ($user->can('finance.view')
             && $resolvedParishId === $operationalParishId
-            && $resolvedParishId === $homeParishId) {
+            && $resolvedParishId === $financeHomeParishId) {
             return 'finance';
         }
 
@@ -846,12 +849,57 @@ abstract class BaseController extends Controller
     }
 
     /**
+     * Parish-admin authority is a scoped administrative assignment, separate
+     * from canonical/home affiliation. Positive values are authoritative even
+     * when membership history still points at a former parish. Rows without
+     * an explicit assignment use the legacy affiliation fallback for
+     * compatibility until they are provisioned through an admin path.
+     */
+    private function isOperationallyScopedParishAdmin($user): bool
+    {
+        return $user !== null
+            && $user->inGroup('parishadmin')
+            && ! $user->inGroup('systemadmin', 'provinceadmin', 'dioceseadmin');
+    }
+
+    private function parishAdminAssignmentValue($user): int
+    {
+        if (! $this->isOperationallyScopedParishAdmin($user)) {
+            return 0;
+        }
+
+        return (new \App\Services\ParishAdminAssignmentService())
+            ->assignedParishIdForUser((int) ($user->id ?? 0));
+    }
+
+    private function activeOperationalParishOrZero(int $parishId): int
+    {
+        if ($parishId <= 0) {
+            return 0;
+        }
+
+        try {
+            $parish = db_connect()->table('parish')
+                ->select('id')
+                ->where('id', $parishId)
+                ->where('deleted_at', null)
+                ->get()
+                ->getRowArray();
+        } catch (\Throwable $e) {
+            return 0;
+        }
+
+        return is_array($parish) ? $parishId : 0;
+    }
+
+    /**
      * Parishes the current user may deliberately select as their operational
      * working context, keyed [parish_id => parish_name].
      *
-     * The set always contains the user's home parish (when any). For users in
-     * the clergy group it is extended with every parish where they hold a
-     * live, four-axis-verified office grant for any parish-target capability.
+     * The set contains the user's home parish (when any) unless an explicit
+     * parish-admin assignment replaces it. For users in the clergy group it is
+     * extended with every parish where they hold a live, four-axis-verified
+     * office grant for any parish-target capability.
      * Elevated admins (system/province/diocese) are excluded — they use their
      * own scoped selector. Membership in this set is re-validated on every
      * request, so a revoked or expired office silently drops the option.
@@ -888,10 +936,18 @@ abstract class BaseController extends Controller
         }
 
         $parishIds = [];
-        if (! $this->isCanonicalClergyOnlyAccount($user)) {
-            $homeParishId = $this->getHomeparishId();
-            if ($homeParishId !== null && $homeParishId > 0) {
-                $parishIds[(int) $homeParishId] = true;
+        $assignedParishId = $this->parishAdminAssignmentValue($user);
+        if ($assignedParishId > 0) {
+            $activeAssignedParishId = $this->activeOperationalParishOrZero($assignedParishId);
+            if ($activeAssignedParishId > 0) {
+                $parishIds[$activeAssignedParishId] = true;
+            }
+        } else {
+            if (! $this->isCanonicalClergyOnlyAccount($user)) {
+                $homeParishId = $this->getHomeparishId();
+                if ($homeParishId !== null && $homeParishId > 0) {
+                    $parishIds[(int) $homeParishId] = true;
+                }
             }
         }
 
@@ -1043,6 +1099,13 @@ abstract class BaseController extends Controller
         }
 
         $user = auth()->user() ?? $this->user;
+        $assignedParishId = $this->parishAdminAssignmentValue($user);
+        if ($assignedParishId > 0) {
+            $activeAssignedParishId = $this->activeOperationalParishOrZero($assignedParishId);
+            $this->operationalParishResolved = true;
+            return $this->operationalParishId = $activeAssignedParishId > 0 ? $activeAssignedParishId : null;
+        }
+
         if ($user !== null && $user->inGroup('clergy')) {
             $userId = (int) ($user->id ?? 0);
             if ($userId > 0) {
@@ -1385,6 +1448,12 @@ abstract class BaseController extends Controller
         }
 
         $operationalParishId = (int) ($this->getOperationalparishId() ?? 0);
+        $user = $this->user ?? auth()->user();
+        $assignedParishId = $this->parishAdminAssignmentValue($user);
+        if ($assignedParishId > 0) {
+            return $operationalParishId > 0 && $operationalParishId === $assignedParishId;
+        }
+
         $homeParishId = (int) ($this->getHomeparishId() ?? 0);
 
         return $operationalParishId > 0 && $operationalParishId === $homeParishId;

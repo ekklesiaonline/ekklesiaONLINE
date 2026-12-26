@@ -143,6 +143,38 @@ class ParishStaffService
         ]);
     }
 
+    public function parishAdminAssignment(int $userId): int
+    {
+        return (new ParishAdminAssignmentService($this->db))->assignedParishIdForUser($userId);
+    }
+
+    public function legacyParishAdminHomeParishId(int $userId): int
+    {
+        return (new ParishAdminAssignmentService($this->db))->legacyHomeParishIdForUser($userId);
+    }
+
+    public function setParishAdminAssignment(int $userId, int $parishId): bool
+    {
+        return (new ParishAdminAssignmentService($this->db))->assign($userId, $parishId);
+    }
+
+    public function clearParishAdminAssignment(int $userId, int $parishId): bool
+    {
+        return (new ParishAdminAssignmentService($this->db))->clear($userId, $parishId);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function removeParishPrimaryAssignment(int $userId, int $parishId): ?array
+    {
+        if (! $this->db->tableExists('parish_admin_primary')) {
+            return null;
+        }
+
+        return model('ParishAdminPrimaryModel')->removePrimaryForUserParish($userId, $parishId);
+    }
+
     public function attachToParish(int $userId, int $parishId): bool
     {
         return $this->affiliations->attachToParish($userId, $parishId, false, 'member');
@@ -155,7 +187,7 @@ class ParishStaffService
 
     public function isUserInParish(int $userId, int $parishId): bool
     {
-        return $this->affiliations->isUserAffiliatedWithParish($userId, $parishId, true);
+        return $this->affiliations->withoutTenantScope()->isUserAffiliatedWithParish($userId, $parishId, true);
     }
 
     public function userHasGroup(int $userId, string $group): bool

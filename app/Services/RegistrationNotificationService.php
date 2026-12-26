@@ -462,8 +462,15 @@ class RegistrationNotificationService
             ->join($profileTable . ' p', 'p.user_id = u.id', 'left')
             ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'inner')
             ->where('agu.group', $group)
-            ->where('u.active', 1)
-            ->where('p.' . $profileColumn, $scopeId);
+            ->where('u.active', 1);
+
+        if ($group === AuthGroups::PARISH_ADMIN
+            && $profileColumn === 'parish_id'
+            && $this->db->fieldExists('administrative_parish_id', 'profile')) {
+            $builder->where('COALESCE(p.administrative_parish_id, p.parish_id) = ' . (int) $scopeId, null, false);
+        } else {
+            $builder->where('p.' . $profileColumn, $scopeId);
+        }
 
         if ($excludeProvinceAdmin) {
             $authGroupsTable = $this->db->protectIdentifiers('auth_groups_users', true, false);

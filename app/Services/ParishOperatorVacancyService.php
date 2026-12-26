@@ -61,10 +61,10 @@ class ParishOperatorVacancyService
 
     /**
      * Whether an active parishadmin account is assigned to the parish through
-     * its profile parish, the primary-admin slot, or an on-register parish
-     * affiliation. This is deliberately conservative: an invited or otherwise
-     * incompletely onboarded active account still closes the elevated
-     * bootstrap exception until the assignment is removed or deactivated.
+     * its explicit administrative assignment (falling back to the legacy
+     * profile parish mirror), the primary-admin slot, or a legacy on-register
+     * affiliation. Affiliation is not an authority source, but remains
+     * conservative legacy staffing evidence so bootstrap access fails closed.
      */
     public function hasActiveParishOperatorAccount(int $parishId): bool
     {
@@ -97,9 +97,6 @@ class ParishOperatorVacancyService
             );
         }
 
-        // Staff promotion can make an existing on-register parish member a
-        // parishadmin without changing profile.parish_id or the primary slot.
-        // Treat that operational affiliation as staffing evidence too.
         $affiliationJoin = 'pa.linked_user_id = u.id AND pa.parish_id = ' . (int) $parishId;
         if ($this->db->fieldExists('deleted_at', 'parish_affiliation')) {
             $affiliationJoin .= ' AND pa.deleted_at IS NULL';
@@ -116,8 +113,13 @@ class ParishOperatorVacancyService
             $builder->where('u.deleted_at', null);
         }
 
+        $assignedParishSql = 'p.parish_id';
+        if ($this->db->fieldExists('administrative_parish_id', 'profile')) {
+            $assignedParishSql = 'COALESCE(p.administrative_parish_id, p.parish_id)';
+        }
+
         $builder->groupStart()
-            ->where('p.parish_id', $parishId)
+            ->where($assignedParishSql . ' = ' . (int) $parishId, null, false)
             ->orWhere('pa.id IS NOT NULL', null, false);
         if ($hasPrimaryTable) {
             $builder->orWhere('pap.parish_id', $parishId);

@@ -223,6 +223,7 @@ final class CanonicalTestSchema
             'person_id'          => 'INTEGER',
             'profile_picture'    => 'TEXT',
             'parish_id'          => 'INTEGER',
+            'administrative_parish_id' => 'INTEGER',
             'province_id'        => 'INTEGER',
             'diocese_id'         => 'INTEGER',
             'first_name'         => 'TEXT',

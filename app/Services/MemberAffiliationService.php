@@ -189,6 +189,11 @@ class MemberAffiliationService
             return 'sync';
         }
 
+        if (! (new ParishAdminAssignmentService($this->db))->clear($userId, $parishId)) {
+            $this->db->transRollback();
+            return 'sync';
+        }
+
         $this->db->transComplete();
         if ($this->db->transStatus() === false) {
             return 'transaction';

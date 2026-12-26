@@ -92,6 +92,12 @@ class ParishStaff extends Parishes
                     return redirect()->back()->withInput()->with('error', lang('Diocesan.userNotFound'));
                 }
 
+                if ($role === 'parishadmin'
+                    && $this->parishAdminScopeConflict($userId, $parishId)) {
+                    $db->transRollback();
+                    return redirect()->back()->withInput()->with('error', lang('App.errorForbidden'));
+                }
+
                 $profile = $this->staffService->profileForUser($userId);
                 if ($profile && !empty($profile['parish_id']) && (int) $profile['parish_id'] !== $parishId) {
                     $db->transRollback();
@@ -119,6 +125,10 @@ class ParishStaff extends Parishes
 
                 if (!$this->staffService->userHasGroup($userId, $role)) {
                     $user->addGroup($role);
+                }
+                if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment($userId, $parishId)) {
+                    $db->transRollback();
+                    return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAccountCreateFailed'));
                 }
 
                 $hasOpenRegistration = false;
@@ -182,6 +192,11 @@ class ParishStaff extends Parishes
                 (string) $this->request->getPost('phone')
             );
 
+            if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment((int) $user->id, $parishId)) {
+                $db->transRollback();
+                return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAccountCreateFailed'));
+            }
+
             if (!$this->staffService->attachToParish((int) $user->id, $parishId)) {
                 $db->transRollback();
                 return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAffiliationCreateFailed'));
@@ -232,12 +247,20 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.memberNotInParish'));
         }
 
+        if ($role === 'parishadmin'
+            && $this->parishAdminScopeConflict($userId, $parishId)) {
+            return redirect()->back()->with('error', lang('App.errorForbidden'));
+        }
+
         $users = auth()->getProvider();
         $user = $users->findById($userId);
         if (!$user) {
             return redirect()->back()->with('error', lang('Diocesan.userNotFound'));
         }
 
+        if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment($userId, $parishId)) {
+            return redirect()->back()->with('error', lang('Diocesan.staffAccountCreateFailed'));
+        }
         $user->addGroup($role);
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'promoted', $role, 'Assigned role to existing member');
@@ -269,8 +292,13 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', $this->hierarchyGuardMessage($code));
         }
 
-        if (!$this->staffService->isUserInParish($userId, $parishId)) {
+        if (!$this->staffTargetHasParishPresence($userId, $parishId)) {
             return redirect()->back()->with('error', lang('Diocesan.userNotInParish'));
+        }
+
+        if (($role !== 'parishadmin' && $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId))
+            || ($role === 'parishadmin' && $this->staffTargetHasExternalParishAdminScope($userId, $parishId))) {
+            return redirect()->back()->with('error', lang('App.errorForbidden'));
         }
 
         if ($this->isCurrentUser($userId) && $role === 'parishadmin' && !$this->isProvinceAdmin()) {
@@ -282,6 +310,9 @@ class ParishStaff extends Parishes
         }
 
         $this->staffService->removeGroup($userId, $role);
+        if ($role === 'parishadmin') {
+            $this->clearParishAdminOperationalAccess($userId, $parishId);
+        }
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'role_removed', $role, 'Removed single role from user');
 
@@ -311,7 +342,7 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', $this->hierarchyGuardMessage($code));
         }
 
-        if (!$this->staffService->isUserInParish($userId, $parishId)) {
+        if (!$this->staffTargetHasParishPresence($userId, $parishId)) {
             return redirect()->back()->with('error', lang('Diocesan.userNotInParish'));
         }
 
@@ -319,10 +350,24 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.cannotDemoteOwnAccount'));
         }
 
+        $assignmentOnly = $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId);
+        $assignableRoles = $this->allowedAssignableRoles();
+        if ($assignmentOnly && ! in_array('parishadmin', $assignableRoles, true)) {
+            return redirect()->back()->with('error', lang('App.errorForbidden'));
+        }
+
+        $rolesToRemove = $assignmentOnly ? ['parishadmin'] : $assignableRoles;
+        if ($this->staffTargetHasExternalParishAdminScope($userId, $parishId)) {
+            $rolesToRemove = array_values(array_diff($rolesToRemove, ['parishadmin']));
+        }
+
         $rolesRemoved = 0;
-        foreach ($this->allowedAssignableRoles() as $role) {
+        foreach ($rolesToRemove as $role) {
             if ($this->staffService->userHasGroup($userId, $role)) {
                 $this->staffService->removeGroup($userId, $role);
+                if ($role === 'parishadmin') {
+                    $this->clearParishAdminOperationalAccess($userId, $parishId);
+                }
                 $rolesRemoved++;
                 $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'demoted', $role, 'Demotion removed role');
             }
@@ -335,5 +380,65 @@ class ParishStaff extends Parishes
         }
 
         return redirect()->to('/parish_list/' . $parishId . '/staff')->with('success', lang('Diocesan.userDemotedToMember'));
+    }
+
+    private function clearParishAdminOperationalAccess(int $userId, int $parishId): void
+    {
+        $this->staffService->clearParishAdminAssignment($userId, $parishId);
+        $removedPrimary = $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
+
+        if ($removedPrimary === null) {
+            return;
+        }
+
+        $this->audit()->log('parish.primary_admin.revoked', [
+            'user_id'     => (int) ($this->user->id ?? 0),
+            'parish_id'   => $parishId,
+            'entity_type' => 'admin_user',
+            'entity_id'   => $userId,
+            'old_values'  => ['parish_primary' => true],
+            'new_values'  => ['parish_primary' => false],
+            'meta'        => [
+                'target_user_id'      => $userId,
+                'removed_primary_id'  => (int) ($removedPrimary['id'] ?? 0),
+            ],
+        ]);
+    }
+
+    private function parishAdminScopeConflict(int $userId, int $parishId): bool
+    {
+        if (! $this->staffService->userHasGroup($userId, 'parishadmin')) {
+            return false;
+        }
+
+        $assignedParishId = $this->staffService->parishAdminAssignment($userId);
+        if ($assignedParishId > 0) {
+            return $assignedParishId !== $parishId;
+        }
+
+        $legacyParishId = $this->staffService->legacyParishAdminHomeParishId($userId);
+
+        return $legacyParishId > 0 && $legacyParishId !== $parishId;
+    }
+
+    private function staffTargetHasParishPresence(int $userId, int $parishId): bool
+    {
+        if ($this->staffService->isUserInParish($userId, $parishId)) {
+            return true;
+        }
+
+        return $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId);
+    }
+
+    private function staffTargetHasAssignmentOnlyPresence(int $userId, int $parishId): bool
+    {
+        return ! $this->staffService->isUserInParish($userId, $parishId)
+            && $this->staffService->userHasGroup($userId, 'parishadmin')
+            && $this->staffService->parishAdminAssignment($userId) === $parishId;
+    }
+
+    private function staffTargetHasExternalParishAdminScope(int $userId, int $parishId): bool
+    {
+        return $this->parishAdminScopeConflict($userId, $parishId);
     }
 }

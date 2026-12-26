@@ -97,6 +97,12 @@ class BaseTenantModel extends Model
         }
 
         if ($userId > 0) {
+            $assignedParishId = 0;
+            if ($user !== null && $user->inGroup('parishadmin') && ! $isElevated) {
+                $assignedParishId = (new \App\Services\ParishAdminAssignmentService($this->db))
+                    ->assignedParishIdForUser($userId);
+            }
+
             $isClergy = $user !== null && $user->inGroup('clergy');
             if ($isClergy) {
                 try {
@@ -107,6 +113,10 @@ class BaseTenantModel extends Model
                         && in_array($sessionOperational, $authorizedIds, true)
                         && $this->isActiveParish($sessionOperational)) {
                         return $sessionOperational;
+                    }
+
+                    if ($assignedParishId > 0) {
+                        return $this->isActiveParish($assignedParishId) ? $assignedParishId : 0;
                     }
 
                     $appointedParishId = $clergyAuth->resolveAppointedParishId($userId);
@@ -122,6 +132,10 @@ class BaseTenantModel extends Model
                 } catch (\Throwable $e) {
                     // Fall through.
                 }
+            }
+
+            if ($assignedParishId > 0) {
+                return $this->isActiveParish($assignedParishId) ? $assignedParishId : 0;
             }
 
             if (! $this->isCanonicalClergyOnlyAccount($user, $userId)) {

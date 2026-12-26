@@ -21,11 +21,15 @@ class DioceseParishAdmins extends BaseController
             $status = 'all';
         }
 
+        $assignedParishSql = $db->fieldExists('administrative_parish_id', 'profile')
+            ? 'COALESCE(p.administrative_parish_id, p.parish_id)'
+            : 'p.parish_id';
+
         $builder = $db->table('auth_groups_users agu')
-            ->select('agu.user_id, u.active, ai.secret AS email, ai.force_reset, p.first_name, p.last_name, p.phone, p.parish_id, c.name AS parish_name, pap.user_id AS primary_user_id')
+            ->select('agu.user_id, u.active, ai.secret AS email, ai.force_reset, p.first_name, p.last_name, p.phone, ' . $assignedParishSql . ' AS parish_id, c.name AS parish_name, pap.user_id AS primary_user_id')
             ->join('users u', 'u.id = agu.user_id')
             ->join('profile p', 'p.user_id = agu.user_id', 'left')
-            ->join('parish c', 'c.id = p.parish_id', 'inner')
+            ->join('parish c', 'c.id = ' . $assignedParishSql, 'inner')
             ->join('auth_identities ai', 'ai.user_id = agu.user_id AND ai.type = "email_password"', 'left')
             ->join('parish_admin_primary pap', 'pap.user_id = agu.user_id', 'left')
             ->where('agu.group', 'parishadmin')
@@ -169,6 +173,10 @@ class DioceseParishAdmins extends BaseController
             if ($profileId <= 0) {
                 throw new \RuntimeException('Failed to create parish admin profile');
             }
+            if (! (new \App\Services\ParishAdminAssignmentService($db))->assign((int) $created->id, $parishId)) {
+                throw new \RuntimeException('Failed to assign parish admin scope');
+            }
+
             $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
             if (! $this->ensureParishAdminAffiliation((int) $created->id, $parishId, $personId)) {
@@ -382,6 +390,10 @@ class DioceseParishAdmins extends BaseController
                 ]);
             }
 
+            if (! (new \App\Services\ParishAdminAssignmentService($db))->assign($existingUserId, $parishId)) {
+                throw new \RuntimeException('Failed to assign parish admin scope');
+            }
+
             $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
             if (! $this->ensureParishAdminAffiliation($existingUserId, $parishId, $personId)) {
@@ -442,6 +454,10 @@ class DioceseParishAdmins extends BaseController
             return redirect()->to(base_url('diocese/parish-admins'))->with('error', lang('App.errorForbidden'));
         }
 
+        if ($code = $this->guardTargetUserMutation($userId)) {
+            return redirect()->to(base_url('diocese/parish-admins'))->with('error', $this->hierarchyGuardMessage($code));
+        }
+
         if (!$this->validate([
             'first_name' => 'required|min_length[2]|max_length[100]',
             'last_name'  => 'required|min_length[2]|max_length[100]',
@@ -462,13 +478,39 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
         }
 
-        model('ProfileModel')->where('user_id', $userId)->update(null, [
-            'parish_id'   => $parishId,
-            'diocese_id'  => (int) $parish['diocese_id'],
-            'first_name'  => trim((string) $this->request->getPost('first_name')),
-            'last_name'   => trim((string) $this->request->getPost('last_name')),
-            'phone'       => $sanitizedPhone,
-        ]);
+        $db = db_connect();
+        $db->transStart();
+        try {
+            if (! model('ProfileModel')->where('user_id', $userId)->update(null, [
+                'first_name'  => trim((string) $this->request->getPost('first_name')),
+                'last_name'   => trim((string) $this->request->getPost('last_name')),
+                'phone'       => $sanitizedPhone,
+            ])) {
+                throw new \RuntimeException('Failed to update parish admin profile');
+            }
+
+            if (! (new \App\Services\ParishAdminAssignmentService($db))->assign($userId, $parishId)) {
+                throw new \RuntimeException('Failed to assign parish admin scope');
+            }
+
+            $primaryModel = model('ParishAdminPrimaryModel');
+            $primaryModel->removeUserPrimariesExcept($userId, $parishId);
+
+            $targetIsActive = (int) ($db->table('users')->select('active')->where('id', $userId)->get()->getRowArray()['active'] ?? 0) === 1;
+            if ($targetIsActive
+                && $primaryModel->getByParish($parishId) === null
+                && ! $primaryModel->setPrimary($parishId, $userId, (int) auth()->id())) {
+                throw new \RuntimeException('Failed to assign parish primary admin');
+            }
+
+            $db->transComplete();
+            if (! $db->transStatus()) {
+                throw new \RuntimeException('Transaction failed');
+            }
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            return $this->safeRedirectError(lang('System.adminUserUpdateFailed'), $e);
+        }
 
         $this->audit()->log('diocese.parish_admin.updated', [
             'user_id'     => (int) auth()->id(),
@@ -680,9 +722,14 @@ class DioceseParishAdmins extends BaseController
 
     private function targetIsInDiocese(int $userId, int $dioceseId): bool
     {
-        return db_connect()->table('auth_groups_users agu')
+        $db = db_connect();
+        $assignedParishSql = $db->fieldExists('administrative_parish_id', 'profile')
+            ? 'COALESCE(p.administrative_parish_id, p.parish_id)'
+            : 'p.parish_id';
+
+        return $db->table('auth_groups_users agu')
             ->join('profile p', 'p.user_id = agu.user_id', 'inner')
-            ->join('parish c', 'c.id = p.parish_id', 'inner')
+            ->join('parish c', 'c.id = ' . $assignedParishSql, 'inner')
             ->where('agu.user_id', $userId)
             ->where('agu.group', 'parishadmin')
             ->where('c.diocese_id', $dioceseId)
