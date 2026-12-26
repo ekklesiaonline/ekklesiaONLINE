@@ -801,10 +801,13 @@ abstract class BaseController extends Controller
             return null;
         }
 
-        $homeParishId = (int) ($this->getHomeparishId() ?? 0);
+        $assignedParishId = $this->parishAdminAssignmentValue($user);
+        $financeHomeParishId = $assignedParishId > 0
+            ? $assignedParishId
+            : (int) ($this->getHomeparishId() ?? 0);
         if ($user->can('finance.view')
             && $resolvedParishId === $operationalParishId
-            && $resolvedParishId === $homeParishId) {
+            && $resolvedParishId === $financeHomeParishId) {
             return 'finance';
         }
 

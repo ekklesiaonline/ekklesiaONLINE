@@ -314,6 +314,11 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
             {
                 return $this->canUsePermissionInOperationalParish('finance.view');
             }
+
+            public function financeOversightPath(): ?string
+            {
+                return $this->resolveFinanceOversightPath('finance.view');
+            }
         };
         $scopeProbe->initController(\Config\Services::request(), \Config\Services::response(), \Config\Services::logger());
 
@@ -321,6 +326,7 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($newParishId, $scopeProbe->operationalId(), 'Parish-admin operational scope must follow the reassigned administrative parish.');
         self::assertSame([$newParishId], $scopeProbe->authorizedIds(), 'The former parish must not remain selectable through membership or a stale primary row.');
         self::assertTrue($scopeProbe->canUseFinanceHere(), 'Parish-admin finance authority must follow the administrative assignment, not home membership.');
+        self::assertSame('finance', $scopeProbe->financeOversightPath(), 'Finance oversight must remain available in the assigned operational parish.');
 
         $tenantProbe = new class () extends \App\Models\BaseTenantModel {
             protected $table = 'parish';
