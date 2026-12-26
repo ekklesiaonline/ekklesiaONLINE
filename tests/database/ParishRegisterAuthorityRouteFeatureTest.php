@@ -759,6 +759,30 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
             'The finance dashboard must not expose the appointed parish through a home-parish finance role.'
         );
 
+        $targetPersonId = $this->insertRow('person', ['first_name' => 'Finance', 'last_name' => 'Boundary']);
+        $targetProfileId = $this->insertRow('profile', [
+            'user_id' => null,
+            'person_id' => $targetPersonId,
+            'parish_id' => $parishB,
+            'first_name' => 'Finance',
+            'last_name' => 'Boundary',
+        ]);
+        $this->insertRow('parish_affiliation', [
+            'person_id' => $targetPersonId,
+            'parish_id' => $parishB,
+            'linked_user_id' => null,
+            'membership_status' => 'member',
+            'start_date' => date('Y-m-d', strtotime('-6 months')),
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $profileResponse = $this->get('people/view/' . $targetProfileId);
+        self::assertSame(200, $profileResponse->response()->getStatusCode(), 'The clergy office must still permit pastoral profile access: ' . $profileResponse->response()->getBody());
+        $profileBody = (string) $profileResponse->response()->getBody();
+        self::assertStringNotContainsString('id="addDonationBtn"', $profileBody, 'Home-parish donation controls must not render in the appointed parish.');
+        self::assertStringNotContainsString('id="donationModal"', $profileBody, 'The donation modal must not render without usable scoped funds.');
+        self::assertStringNotContainsString('id="addPledgeBtn"', $profileBody, 'Home-parish pledge controls must not render in the appointed parish.');
+
         $accounts = $this->seedBudgetableChartAccounts($parishB);
         $this->withHeaders([csrf_header() => csrf_hash()])
             ->withBodyFormat('form')

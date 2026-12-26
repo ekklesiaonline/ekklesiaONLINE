@@ -36,7 +36,7 @@ class Budgets extends BaseController
             'summary' => $this->summarizeBudgetLines($budgetLines),
             'selected_year' => $year,
             'year_options' => range(date('Y') - 1, date('Y') + 2),
-            'canManageBudget' => auth()->user()->can('finance.manage'),
+            'canManageBudget' => $this->canUsePermissionInOperationalParish('finance.manage'),
         ]));
     }
 

@@ -1,5 +1,5 @@
 <?php /* Partial: donation + pledge modals. Required: $profileId, $userId, $funds, $chart_accounts */ ?>
-<?php if (auth()->user()->can('donation.create') && $profileId > 0 && $userId > 0): ?>
+<?php if (!empty($can_create_donation) && $profileId > 0 && $userId > 0): ?>
 <div class="modal fade" id="donationModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -96,7 +96,7 @@
 </div>
 <?php endif; ?>
 
-<?php if (auth()->user()->can('annual_pledge.manage') && $profileId > 0 && $userId > 0): ?>
+<?php if (!empty($can_manage_pledges) && $profileId > 0 && $userId > 0): ?>
 <div class="modal fade" id="pledgeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
