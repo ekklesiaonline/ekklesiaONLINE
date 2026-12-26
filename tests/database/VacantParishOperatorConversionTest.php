@@ -595,6 +595,55 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame(lang('Diocesan.roleAssigned'), session('success'));
         $assignment = $this->db->table('profile')->where('user_id', $promoteTargetId)->get()->getRowArray();
         self::assertSame($parishId, (int) $assignment['administrative_parish_id']);
+
+        $foreignDioceseId = $this->seedDiocese('Missing Foreign Assignment Diocese');
+        $foreignParishId = $this->seedParish($foreignDioceseId, 'Missing Foreign Assignment Parish');
+        $foreignTargetId = $this->seedPendingApplicant($dioceseId, $parishId, 'Foreign', 'Missing', 'foreign.missing@example.test');
+        $profile = $this->db->table('profile')->where('user_id', $foreignTargetId)->get()->getRowArray();
+        $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id']);
+        self::assertNotNull($personId);
+        $this->db->table('profile')->where('user_id', $foreignTargetId)->update([
+            'parish_id' => $foreignParishId,
+            'administrative_parish_id' => null,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $foreignTargetId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $foreignParishId,
+            'linked_user_id' => $foreignTargetId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d'),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $parishId,
+            'linked_user_id' => $foreignTargetId,
+            'membership_status' => 'member',
+            'is_primary' => 0,
+            'start_date' => date('Y-m-d'),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        session()->remove('success');
+        session()->remove('error');
+        $foreignResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $parishId . '/staff/promote', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $foreignTargetId,
+            ]);
+        $foreignResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'), 'Local membership must not let promotion replace the legacy operational scope of a parish administrator whose home parish is elsewhere.');
+        $assignment = $this->db->table('profile')->where('user_id', $foreignTargetId)->get()->getRowArray();
+        self::assertSame(0, (int) ($assignment['administrative_parish_id'] ?? 0));
     }
 
     public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthorityAndFreesPrimarySlot(): void

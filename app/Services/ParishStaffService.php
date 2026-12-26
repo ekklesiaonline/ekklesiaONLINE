@@ -148,6 +148,11 @@ class ParishStaffService
         return (new ParishAdminAssignmentService($this->db))->assignedParishIdForUser($userId);
     }
 
+    public function legacyParishAdminHomeParishId(int $userId): int
+    {
+        return (new ParishAdminAssignmentService($this->db))->legacyHomeParishIdForUser($userId);
+    }
+
     public function setParishAdminAssignment(int $userId, int $parishId): bool
     {
         return (new ParishAdminAssignmentService($this->db))->assign($userId, $parishId);

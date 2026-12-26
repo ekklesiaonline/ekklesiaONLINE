@@ -92,11 +92,8 @@ class ParishStaff extends Parishes
                     return redirect()->back()->withInput()->with('error', lang('Diocesan.userNotFound'));
                 }
 
-                $assignedParishId = $this->staffService->parishAdminAssignment($userId);
                 if ($role === 'parishadmin'
-                    && $this->staffService->userHasGroup($userId, 'parishadmin')
-                    && $assignedParishId > 0
-                    && $assignedParishId !== $parishId) {
+                    && $this->parishAdminScopeConflict($userId, $parishId)) {
                     $db->transRollback();
                     return redirect()->back()->withInput()->with('error', lang('App.errorForbidden'));
                 }
@@ -250,11 +247,8 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.memberNotInParish'));
         }
 
-        $assignedParishId = $this->staffService->parishAdminAssignment($userId);
         if ($role === 'parishadmin'
-            && $this->staffService->userHasGroup($userId, 'parishadmin')
-            && $assignedParishId > 0
-            && $assignedParishId !== $parishId) {
+            && $this->parishAdminScopeConflict($userId, $parishId)) {
             return redirect()->back()->with('error', lang('App.errorForbidden'));
         }
 
@@ -409,6 +403,22 @@ class ParishStaff extends Parishes
                 'removed_primary_id'  => (int) ($removedPrimary['id'] ?? 0),
             ],
         ]);
+    }
+
+    private function parishAdminScopeConflict(int $userId, int $parishId): bool
+    {
+        if (! $this->staffService->userHasGroup($userId, 'parishadmin')) {
+            return false;
+        }
+
+        $assignedParishId = $this->staffService->parishAdminAssignment($userId);
+        if ($assignedParishId > 0) {
+            return $assignedParishId !== $parishId;
+        }
+
+        $legacyParishId = $this->staffService->legacyParishAdminHomeParishId($userId);
+
+        return $legacyParishId > 0 && $legacyParishId !== $parishId;
     }
 
     private function staffTargetHasParishPresence(int $userId, int $parishId): bool
