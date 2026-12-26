@@ -233,16 +233,21 @@ class ParishModel extends Model
     {
         $staffRoles = ['parishadmin', 'clergy', 'finance', 'vestry_secretary', 'volunteer_coordinator', 'followup_coordinator', 'worship_coordinator'];
 
+        $staffParishSql = 'p.parish_id';
+        if ($this->db->fieldExists('administrative_parish_id', 'profile')) {
+            $staffParishSql = "CASE WHEN `agu`.`group` = 'parishadmin' THEN COALESCE(p.administrative_parish_id, p.parish_id) ELSE p.parish_id END";
+        }
+
         $rows = $this->db->table('profile p')
             ->select('p.user_id, COALESCE(p.nickname, p.first_name) AS first_name, p.last_name, p.phone, ai.secret as email, agu.group as role')
             ->join('auth_groups_users agu', 'agu.user_id = p.user_id')
             ->join('users u', 'u.id = p.user_id')
             ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'left')
             ->join('auth_groups_users agu_super', 'agu_super.user_id = p.user_id AND agu_super.group IN ("provinceadmin","dioceseadmin")', 'left')
-            ->join('parish c', 'c.id = p.parish_id', 'inner')
+            ->join('parish c', 'c.id = ' . $staffParishSql, 'inner')
             ->where('c.deleted_at', null)
             ->where('p.deleted_at', null)
-            ->where('p.parish_id', $parishId)
+            ->where($staffParishSql . ' = ' . (int) $parishId, null, false)
             ->whereIn('agu.group', $staffRoles)
             ->where('agu_super.id IS NULL') // Exclude province/diocesan admin users
             ->orderBy('agu.group', 'ASC')

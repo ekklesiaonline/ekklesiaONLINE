@@ -340,6 +340,30 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
             }
         };
         self::assertSame($newParishId, $tenantProbe->exposedCurrentParishId(), 'Tenant-scoped models must use the same administrative assignment boundary.');
+
+        $newStaffRows = model('ParishModel')->getParishStaff($newParishId);
+        $oldStaffRows = model('ParishModel')->getParishStaff($oldParishId);
+        self::assertTrue(
+            count(array_filter($newStaffRows, static fn(array $row): bool => (int) $row['user_id'] === $userId && $row['role'] === 'parishadmin')) === 1,
+            'The assigned parish must list the reassigned parish administrator as staff.'
+        );
+        self::assertFalse(
+            (bool) array_filter($oldStaffRows, static fn(array $row): bool => (int) $row['user_id'] === $userId && $row['role'] === 'parishadmin'),
+            'The former parish must not retain the reassigned parish administrator as operational staff merely through canonical membership.'
+        );
+
+        $this->injectAuth($primaryAdminId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
+        $removeResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $newParishId . '/staff/remove-role', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $userId,
+            ]);
+        $removeResp->assertRedirect();
+        self::assertNull(session('error'), 'Assigned-parish staff removal error: ' . (string) session('error'));
+        self::assertSame(0, $this->db->table('auth_groups_users')->where('user_id', $userId)->where('group', 'parishadmin')->countAllResults());
+        $clearedProfile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
+        self::assertNull($clearedProfile['administrative_parish_id'], 'Removing the parishadmin role from the assigned parish must clear its administrative assignment.');
     }
 
     public function testParishAdminReassignmentCannotMutateHigherTierAdminAccount(): void

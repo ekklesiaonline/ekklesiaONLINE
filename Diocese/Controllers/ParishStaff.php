@@ -287,7 +287,7 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', $this->hierarchyGuardMessage($code));
         }
 
-        if (!$this->staffService->isUserInParish($userId, $parishId)) {
+        if (!$this->staffTargetHasParishPresence($userId, $parishId)) {
             return redirect()->back()->with('error', lang('Diocesan.userNotInParish'));
         }
 
@@ -332,7 +332,7 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', $this->hierarchyGuardMessage($code));
         }
 
-        if (!$this->staffService->isUserInParish($userId, $parishId)) {
+        if (!$this->staffTargetHasParishPresence($userId, $parishId)) {
             return redirect()->back()->with('error', lang('Diocesan.userNotInParish'));
         }
 
@@ -359,5 +359,15 @@ class ParishStaff extends Parishes
         }
 
         return redirect()->to('/parish_list/' . $parishId . '/staff')->with('success', lang('Diocesan.userDemotedToMember'));
+    }
+
+    private function staffTargetHasParishPresence(int $userId, int $parishId): bool
+    {
+        if ($this->staffService->isUserInParish($userId, $parishId)) {
+            return true;
+        }
+
+        return $this->staffService->userHasGroup($userId, 'parishadmin')
+            && $this->staffService->parishAdminAssignment($userId) === $parishId;
     }
 }
