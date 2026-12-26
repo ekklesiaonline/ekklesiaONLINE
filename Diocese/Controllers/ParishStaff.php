@@ -306,6 +306,7 @@ class ParishStaff extends Parishes
         $this->staffService->removeGroup($userId, $role);
         if ($role === 'parishadmin') {
             $this->staffService->clearParishAdminAssignment($userId, $parishId);
+            $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
         }
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'role_removed', $role, 'Removed single role from user');
@@ -354,6 +355,7 @@ class ParishStaff extends Parishes
                 $this->staffService->removeGroup($userId, $role);
                 if ($role === 'parishadmin') {
                     $this->staffService->clearParishAdminAssignment($userId, $parishId);
+                    $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
                 }
                 $rolesRemoved++;
                 $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'demoted', $role, 'Demotion removed role');

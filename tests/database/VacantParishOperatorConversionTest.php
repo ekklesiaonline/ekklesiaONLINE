@@ -362,6 +362,8 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         $removeResp->assertRedirect();
         self::assertNull(session('error'), 'Assigned-parish staff removal error: ' . (string) session('error'));
         self::assertSame(0, $this->db->table('auth_groups_users')->where('user_id', $userId)->where('group', 'parishadmin')->countAllResults());
+        self::assertSame(0, $this->db->table('parish_admin_primary')->where('user_id', $userId)->countAllResults(), 'Removing the parishadmin role must free the parish primary-admin slot.');
+        self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $userId)->where('permission', 'parish.primary')->countAllResults(), 'Removing the final primary-admin slot must revoke direct primary permissions.');
         $clearedProfile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
         self::assertNull($clearedProfile['administrative_parish_id'], 'Removing the parishadmin role from the assigned parish must clear its administrative assignment.');
     }
@@ -490,7 +492,7 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($otherParishId, (int) $assignment['administrative_parish_id'], 'A local staff promotion must not overwrite an administrative assignment in another diocese.');
     }
 
-    public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthority(): void
+    public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthorityAndFreesPrimarySlot(): void
     {
         $dioceseId = $this->seedDiocese('Assignment Only Demotion Diocese');
         $homeParishId = $this->seedParish($dioceseId, 'Assignment Home Parish');
@@ -522,6 +524,17 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
             'created_at' => $now,
             'updated_at' => $now,
         ]);
+        $this->db->table('parish_admin_primary')->insert([
+            'parish_id' => $assignedParishId,
+            'user_id' => $targetId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('auth_permissions_users')->insert([
+            'user_id' => $targetId,
+            'permission' => 'parish.primary',
+            'created_at' => $now,
+        ]);
 
         $actorId = $this->seedDioceseAdmin($dioceseId, 'assignment.only.actor', true);
         $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
@@ -548,6 +561,8 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertNull(session('error'), 'Assignment-only demotion error: ' . (string) session('error'));
         self::assertSame(0, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults(), 'Demotion must remove the parish-admin authority exercised in the assigned parish.');
         self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'volunteer_coordinator')->countAllResults(), 'Assignment-only demotion must not remove roles that are not scoped to the assigned parish.');
+        self::assertSame(0, $this->db->table('parish_admin_primary')->where('parish_id', $assignedParishId)->where('user_id', $targetId)->countAllResults(), 'Demotion must free the assigned parish primary slot.');
+        self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $targetId)->where('permission', 'parish.primary')->countAllResults());
         $clearedProfile = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
         self::assertNull($clearedProfile['administrative_parish_id']);
     }

@@ -158,6 +158,15 @@ class ParishStaffService
         return (new ParishAdminAssignmentService($this->db))->clear($userId, $parishId);
     }
 
+    public function removeParishPrimaryAssignment(int $userId, int $parishId): void
+    {
+        if (! $this->db->tableExists('parish_admin_primary')) {
+            return;
+        }
+
+        model('ParishAdminPrimaryModel')->removePrimaryForUserParish($userId, $parishId);
+    }
+
     public function attachToParish(int $userId, int $parishId): bool
     {
         return $this->affiliations->attachToParish($userId, $parishId, false, 'member');
