@@ -92,9 +92,11 @@ class ParishStaff extends Parishes
                     return redirect()->back()->withInput()->with('error', lang('Diocesan.userNotFound'));
                 }
 
+                $assignedParishId = $this->staffService->parishAdminAssignment($userId);
                 if ($role === 'parishadmin'
                     && $this->staffService->userHasGroup($userId, 'parishadmin')
-                    && $this->staffService->parishAdminAssignment($userId) !== $parishId) {
+                    && $assignedParishId > 0
+                    && $assignedParishId !== $parishId) {
                     $db->transRollback();
                     return redirect()->back()->withInput()->with('error', lang('App.errorForbidden'));
                 }
@@ -248,9 +250,11 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.memberNotInParish'));
         }
 
+        $assignedParishId = $this->staffService->parishAdminAssignment($userId);
         if ($role === 'parishadmin'
             && $this->staffService->userHasGroup($userId, 'parishadmin')
-            && $this->staffService->parishAdminAssignment($userId) !== $parishId) {
+            && $assignedParishId > 0
+            && $assignedParishId !== $parishId) {
             return redirect()->back()->with('error', lang('App.errorForbidden'));
         }
 

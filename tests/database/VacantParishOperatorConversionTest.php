@@ -526,6 +526,77 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($otherParishId, (int) $assignment['administrative_parish_id']);
     }
 
+    public function testMissingParishAdminAssignmentDoesNotBlockLocalStaffProvisioning(): void
+    {
+        $dioceseId = $this->seedDiocese('Missing Assignment Diocese');
+        $parishId = $this->seedParish($dioceseId, 'Missing Assignment Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $addTargetId = $this->seedPendingApplicant($dioceseId, $parishId, 'Missing', 'Assignment', 'missing.assignment@example.test');
+        $this->db->table('profile')->where('user_id', $addTargetId)->update([
+            'parish_id' => $parishId,
+            'administrative_parish_id' => null,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $addTargetId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+
+        $actorId = $this->seedDioceseAdmin($dioceseId, 'missing.assignment', true);
+        $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
+        session()->set('selected_parish_id', $parishId);
+
+        $addResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $parishId . '/staff/add', [
+                'role' => 'parishadmin',
+                'email' => 'missing.assignment@example.test',
+                'first_name' => 'Missing',
+                'last_name' => 'Assignment',
+            ]);
+        $addResp->assertRedirect();
+        self::assertSame(lang('Diocesan.staffExistingUserAssigned'), session('success'), 'An unset assignment in the administrator\'s own parish must be provisioned rather than treated as a foreign assignment conflict.');
+        $assignment = $this->db->table('profile')->where('user_id', $addTargetId)->get()->getRowArray();
+        self::assertSame($parishId, (int) $assignment['administrative_parish_id']);
+
+        $promoteTargetId = $this->seedPendingApplicant($dioceseId, $parishId, 'Promote', 'Missing', 'promote.missing@example.test');
+        $profile = $this->db->table('profile')->where('user_id', $promoteTargetId)->get()->getRowArray();
+        $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id']);
+        self::assertNotNull($personId);
+        $this->db->table('profile')->where('user_id', $promoteTargetId)->update([
+            'parish_id' => $parishId,
+            'administrative_parish_id' => null,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $promoteTargetId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $parishId,
+            'linked_user_id' => $promoteTargetId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d'),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        session()->remove('success');
+        $promoteResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $parishId . '/staff/promote', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $promoteTargetId,
+            ]);
+        $promoteResp->assertRedirect();
+        self::assertSame(lang('Diocesan.roleAssigned'), session('success'));
+        $assignment = $this->db->table('profile')->where('user_id', $promoteTargetId)->get()->getRowArray();
+        self::assertSame($parishId, (int) $assignment['administrative_parish_id']);
+    }
+
     public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthorityAndFreesPrimarySlot(): void
     {
         $dioceseId = $this->seedDiocese('Assignment Only Demotion Diocese');
