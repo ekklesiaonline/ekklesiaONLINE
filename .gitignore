@@ -32,6 +32,8 @@ composer.phar
 /writable/*.db
 /writable/*.sqlite
 /writable/*.sqlite3
+/writable/routes_after_rollout.txt
+/writable/release-builds/
 
 # User-generated public uploads
 /public/uploads/
