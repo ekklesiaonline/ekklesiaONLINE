@@ -291,7 +291,8 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.userNotInParish'));
         }
 
-        if ($role !== 'parishadmin' && $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId)) {
+        if (($role !== 'parishadmin' && $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId))
+            || ($role === 'parishadmin' && $this->staffTargetHasExternalParishAdminAssignment($userId, $parishId))) {
             return redirect()->back()->with('error', lang('App.errorForbidden'));
         }
 
@@ -348,6 +349,9 @@ class ParishStaff extends Parishes
         $rolesToRemove = $this->staffTargetHasAssignmentOnlyPresence($userId, $parishId)
             ? ['parishadmin']
             : $this->allowedAssignableRoles();
+        if ($this->staffTargetHasExternalParishAdminAssignment($userId, $parishId)) {
+            $rolesToRemove = array_values(array_diff($rolesToRemove, ['parishadmin']));
+        }
 
         $rolesRemoved = 0;
         foreach ($rolesToRemove as $role) {
@@ -385,5 +389,14 @@ class ParishStaff extends Parishes
         return ! $this->staffService->isUserInParish($userId, $parishId)
             && $this->staffService->userHasGroup($userId, 'parishadmin')
             && $this->staffService->parishAdminAssignment($userId) === $parishId;
+    }
+
+    private function staffTargetHasExternalParishAdminAssignment(int $userId, int $parishId): bool
+    {
+        $assignedParishId = $this->staffService->parishAdminAssignment($userId);
+
+        return $assignedParishId > 0
+            && $assignedParishId !== $parishId
+            && $this->staffService->userHasGroup($userId, 'parishadmin');
     }
 }

@@ -490,6 +490,19 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame(lang('App.errorForbidden'), session('error'));
         $assignment = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
         self::assertSame($otherParishId, (int) $assignment['administrative_parish_id'], 'A local staff promotion must not overwrite an administrative assignment in another diocese.');
+
+        session()->remove('error');
+        $removeResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $localParishId . '/staff/remove-role', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $targetId,
+            ]);
+        $removeResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'));
+        self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults(), 'Local membership must not authorize removal of a parish-admin role explicitly assigned in another diocese.');
+        $assignment = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        self::assertSame($otherParishId, (int) $assignment['administrative_parish_id']);
     }
 
     public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthorityAndFreesPrimarySlot(): void
