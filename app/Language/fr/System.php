@@ -338,4 +338,9 @@ return [
     'permissionDeniedCreateProvinceAdmin' => 'Vous n\'avez pas la permission de créer des comptes d\'administrateur de province.',
     'permissionDeniedCreateDioceseAdmin' => 'Vous n\'avez pas la permission de créer des comptes d\'administrateur de diocèse.',
     'selectDiocese' => 'Sélectionner un diocèse',
+    'adminInvitationOrConvertHelp' => 'Un courriel d\'invitation sera envoyé pour définir un mot de passe. Si cette adresse appartient déjà à une inscription en attente pour cette paroisse, le compte sera converti en administrateur paroissial.',
+    'parishAdminConvertedFromRegistration' => 'Compte existant converti en administrateur paroissial.',
+    'parishAdminConvertOutOfScope' => 'Cette adresse appartient déjà à un compte associé à une autre paroisse.',
+    'parishAdminConvertAlreadyAdmin' => 'Cette adresse appartient déjà à un compte administrateur ou clergé.',
+    'parishAdminConvertBlockedStatus' => 'Ce compte possède une inscription refusée ou bannie et ne peut pas être converti.',
 ];

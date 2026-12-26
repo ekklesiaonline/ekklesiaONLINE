@@ -7,6 +7,7 @@ $admins = $admins ?? [];
 $parishes = $parishes ?? [];
 $search = $search ?? '';
 $status = $status ?? 'all';
+$preselectParishId = (int) ($preselect_parish_id ?? 0);
 ?>
 
 <div class="card">
@@ -57,47 +58,73 @@ $status = $status ?? 'all';
                                 <td>
                                     <?= esc(trim((string) ($admin['first_name'] ?? '') . ' ' . (string) ($admin['last_name'] ?? ''))) ?>
                                     <?php if ($isPrimary): ?>
-                                        <span class="badge bg-success ms-1"><?= lang('System.primaryLabel') ?></span>
+                                        <span class="badge border border-success text-success fw-normal ms-1"><?= lang('System.primaryLabel') ?></span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="d-none d-md-table-cell"><?= esc((string) ($admin['email'] ?? '')) ?></td>
                                 <td><?= esc((string) ($admin['parish_name'] ?? '')) ?></td>
                                 <td>
-                                    <?php if (!empty($admin['active']) && !empty($admin['force_reset'])): ?>
-                                        <span class="badge text-bg-warning"><?= lang('System.adminInvitationPending') ?></span>
-                                    <?php elseif (!empty($admin['active'])): ?>
-                                        <span class="badge text-bg-success"><?= lang('System.adminStatus_active') ?></span>
-                                    <?php else: ?>
-                                        <span class="badge text-bg-secondary"><?= lang('System.adminStatus_disabled') ?></span>
-                                    <?php endif; ?>
+                                    <?php
+                                    if (!empty($admin['active']) && !empty($admin['force_reset'])) {
+                                        $statusBadgeColor = 'warning';
+                                        $statusBadgeText = lang('System.adminInvitationPending');
+                                    } elseif (!empty($admin['active'])) {
+                                        $statusBadgeColor = 'success';
+                                        $statusBadgeText = lang('System.adminStatus_active');
+                                    } else {
+                                        $statusBadgeColor = 'secondary';
+                                        $statusBadgeText = lang('System.adminStatus_disabled');
+                                    }
+                                    ?>
+                                    <span class="badge border border-<?= $statusBadgeColor ?> text-<?= $statusBadgeColor ?> fw-normal"><?= $statusBadgeText ?></span>
                                 </td>
                                 <td class="text-end">
-                                    <button type="button" class="btn btn-sm btn-outline-primary me-1" data-bs-toggle="modal" data-bs-target="#editParishAdminModal"
-                                        data-id="<?= (int) $admin['user_id'] ?>" data-first-name="<?= esc((string) ($admin['first_name'] ?? ''), 'attr') ?>"
-                                        data-last-name="<?= esc((string) ($admin['last_name'] ?? ''), 'attr') ?>" data-email="<?= esc((string) ($admin['email'] ?? ''), 'attr') ?>"
-                                        data-phone="<?= esc((string) ($admin['phone'] ?? ''), 'attr') ?>" data-parish-id="<?= (int) ($admin['parish_id'] ?? 0) ?>">
-                                        <?= lang('App.edit') ?>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary me-1" data-bs-toggle="modal" data-bs-target="#resetPasswordModal"
-                                        data-id="<?= (int) $admin['user_id'] ?>">
-                                        <?= lang('System.resetPasswordBtn') ?>
-                                    </button>
-                                    <?php if (!empty($admin['active'])): ?>
-                                        <form action="<?= base_url('diocese/parish-admins/deactivate/' . (int) $admin['user_id']) ?>" method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-warning me-1"><?= lang('System.deactivateAdminUser') ?></button>
-                                        </form>
-                                    <?php else: ?>
-                                        <form action="<?= base_url('diocese/parish-admins/reactivate/' . (int) $admin['user_id']) ?>" method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-success me-1"><?= lang('System.reactivateAdminUser') ?></button>
-                                        </form>
-                                    <?php endif; ?>
                                     <?php $adminFullName = trim((string) ($admin['first_name'] ?? '') . ' ' . (string) ($admin['last_name'] ?? '')); ?>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteParishAdminModal"
-                                        data-id="<?= (int) $admin['user_id'] ?>" data-name="<?= esc($adminFullName, 'attr') ?>">
-                                        <?= lang('App.delete') ?>
-                                    </button>
+                                    <div class="dropdown">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" title="<?= esc(lang('App.colActions')) ?>">
+                                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                            <li>
+                                                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editParishAdminModal"
+                                                    data-id="<?= (int) $admin['user_id'] ?>" data-first-name="<?= esc((string) ($admin['first_name'] ?? ''), 'attr') ?>"
+                                                    data-last-name="<?= esc((string) ($admin['last_name'] ?? ''), 'attr') ?>" data-email="<?= esc((string) ($admin['email'] ?? ''), 'attr') ?>"
+                                                    data-phone="<?= esc((string) ($admin['phone'] ?? ''), 'attr') ?>" data-parish-id="<?= (int) ($admin['parish_id'] ?? 0) ?>">
+                                                    <i class="bi bi-pencil me-2" aria-hidden="true"></i><?= lang('App.edit') ?>
+                                                </button>
+                                            </li>
+                                            <li>
+                                                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#resetPasswordModal"
+                                                    data-id="<?= (int) $admin['user_id'] ?>">
+                                                    <i class="bi bi-key me-2" aria-hidden="true"></i><?= lang('System.resetPasswordBtn') ?>
+                                                </button>
+                                            </li>
+                                            <li>
+                                                <?php if (!empty($admin['active'])): ?>
+                                                    <form action="<?= base_url('diocese/parish-admins/deactivate/' . (int) $admin['user_id']) ?>" method="post">
+                                                        <?= csrf_field() ?>
+                                                        <button type="submit" class="dropdown-item text-warning">
+                                                            <i class="bi bi-pause-circle me-2" aria-hidden="true"></i><?= lang('System.deactivateAdminUser') ?>
+                                                        </button>
+                                                    </form>
+                                                <?php else: ?>
+                                                    <form action="<?= base_url('diocese/parish-admins/reactivate/' . (int) $admin['user_id']) ?>" method="post">
+                                                        <?= csrf_field() ?>
+                                                        <button type="submit" class="dropdown-item text-success">
+                                                            <i class="bi bi-play-circle me-2" aria-hidden="true"></i><?= lang('System.reactivateAdminUser') ?>
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </li>
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li>
+                                                <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteParishAdminModal"
+                                                    data-id="<?= (int) $admin['user_id'] ?>" data-name="<?= esc($adminFullName, 'attr') ?>">
+                                                    <i class="bi bi-trash me-2" aria-hidden="true"></i><?= lang('App.delete') ?>
+                                                </button>
+                                            </li>
+                                        </ul>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -131,12 +158,12 @@ $status = $status ?? 'all';
                             <select name="parish_id" class="form-select" required>
                                 <option value=""><?= lang('Members.selectParish') ?></option>
                                 <?php foreach ($parishes as $parish): ?>
-                                    <option value="<?= (int) $parish['id'] ?>"><?= esc((string) $parish['name']) ?></option>
+                                    <option value="<?= (int) $parish['id'] ?>" <?= $preselectParishId === (int) $parish['id'] ? 'selected' : '' ?>><?= esc((string) $parish['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="col-12"><label class="form-label"><?= lang('App.colPhone') ?></label><input name="phone" class="form-control" inputmode="tel"></div>
-                        <div class="col-12"><div class="form-text"><?= lang('System.adminInvitationWillBeSent') ?></div></div>
+                        <div class="col-12"><div class="form-text"><?= esc(lang('System.adminInvitationOrConvertHelp')) ?></div></div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -243,6 +270,15 @@ $status = $status ?? 'all';
 
 <?= $this->section('scripts') ?>
 <script {csp-script-nonce}>
+    <?php if ($preselectParishId > 0): ?>
+    document.addEventListener('DOMContentLoaded', function () {
+        const createModalEl = document.getElementById('createParishAdminModal');
+        if (createModalEl && typeof bootstrap !== 'undefined') {
+            bootstrap.Modal.getOrCreateInstance(createModalEl).show();
+        }
+    });
+    <?php endif; ?>
+
     document.getElementById('editParishAdminModal').addEventListener('show.bs.modal', function (e) {
         const btn = e.relatedTarget;
         document.getElementById('editParishAdminForm').action = '<?= base_url('diocese/parish-admins/update/') ?>' + btn.dataset.id;

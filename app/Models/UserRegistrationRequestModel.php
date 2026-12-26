@@ -44,6 +44,11 @@ class UserRegistrationRequestModel extends Model
     private ?string $resolvedRequestedParishColumn = null;
     private ?string $resolvedProfileTable = null;
 
+    public function getTableName(): string
+    {
+        return $this->table;
+    }
+
     protected function initialize()
     {
         parent::initialize();

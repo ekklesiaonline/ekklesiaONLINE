@@ -35,6 +35,12 @@ class MembershipBootstrap extends BaseController
 
         $isUnstaffed = $this->vacancyService()->isUnstaffed($parishId);
         $affiliations = $isUnstaffed ? $this->bootstrapService()->affiliationsForParish($parishId) : [];
+        $pendingCounts = $isUnstaffed
+            ? $this->bootstrapService()->pendingRegistrationCountsForParish($parishId)
+            : ['pending_review' => 0, 'pending_profile' => 0];
+        $dioceseId = (int) $scope['diocese_id'];
+        $canManageParishAdmins = $this->isPrimaryDioceseOperator($dioceseId);
+        $canManageClergy = $this->user !== null && $this->user->can('clergy.manage');
 
         return view('Diocese\Views\MembershipBootstrap/index', array_merge(
             $this->getCommonViewData(lang('Diocesan.membershipBootstrapTitle'), false),
@@ -42,10 +48,29 @@ class MembershipBootstrap extends BaseController
                 'parish' => $scope['parish'],
                 'affiliations' => $affiliations,
                 'bootstrapAvailable' => $isUnstaffed,
+                'pendingReviewCount' => $pendingCounts['pending_review'],
+                'pendingProfileCount' => $pendingCounts['pending_profile'],
+                'canManageParishAdmins' => $canManageParishAdmins,
+                'canManageClergy' => $canManageClergy,
                 'statusOptions' => $this->statusOptions(),
                 'terminalStatuses' => $this->terminalStatuses(),
             ]
         ));
+    }
+
+    private function isPrimaryDioceseOperator(int $dioceseId): bool
+    {
+        if ($this->user === null || ! $this->user->can('diocese.primary') || $dioceseId <= 0) {
+            return false;
+        }
+
+        try {
+            $primary = model('DioceseAdminPrimaryModel')->getByDiocese($dioceseId);
+
+            return is_array($primary) && (int) ($primary['user_id'] ?? 0) === (int) auth()->id();
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     public function update(int $parishId, int $affiliationId): ResponseInterface
