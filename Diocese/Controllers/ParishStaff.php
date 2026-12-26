@@ -120,6 +120,10 @@ class ParishStaff extends Parishes
                 if (!$this->staffService->userHasGroup($userId, $role)) {
                     $user->addGroup($role);
                 }
+                if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment($userId, $parishId)) {
+                    $db->transRollback();
+                    return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAccountCreateFailed'));
+                }
 
                 $hasOpenRegistration = false;
                 try {
@@ -182,6 +186,11 @@ class ParishStaff extends Parishes
                 (string) $this->request->getPost('phone')
             );
 
+            if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment((int) $user->id, $parishId)) {
+                $db->transRollback();
+                return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAccountCreateFailed'));
+            }
+
             if (!$this->staffService->attachToParish((int) $user->id, $parishId)) {
                 $db->transRollback();
                 return redirect()->back()->withInput()->with('error', lang('Diocesan.staffAffiliationCreateFailed'));
@@ -238,6 +247,9 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.userNotFound'));
         }
 
+        if ($role === 'parishadmin' && !$this->staffService->setParishAdminAssignment($userId, $parishId)) {
+            return redirect()->back()->with('error', lang('Diocesan.staffAccountCreateFailed'));
+        }
         $user->addGroup($role);
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'promoted', $role, 'Assigned role to existing member');
@@ -282,6 +294,9 @@ class ParishStaff extends Parishes
         }
 
         $this->staffService->removeGroup($userId, $role);
+        if ($role === 'parishadmin') {
+            $this->staffService->clearParishAdminAssignment($userId, $parishId);
+        }
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'role_removed', $role, 'Removed single role from user');
 
@@ -323,6 +338,9 @@ class ParishStaff extends Parishes
         foreach ($this->allowedAssignableRoles() as $role) {
             if ($this->staffService->userHasGroup($userId, $role)) {
                 $this->staffService->removeGroup($userId, $role);
+                if ($role === 'parishadmin') {
+                    $this->staffService->clearParishAdminAssignment($userId, $parishId);
+                }
                 $rolesRemoved++;
                 $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'demoted', $role, 'Demotion removed role');
             }

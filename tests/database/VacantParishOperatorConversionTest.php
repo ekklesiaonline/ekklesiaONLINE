@@ -233,6 +233,109 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($parishConvertId, $scopeProbe->operationalId());
     }
 
+    public function testParishAdminOperationalScopeFollowsAdministrativeAssignmentAfterReassignment(): void
+    {
+        $dioceseId = $this->seedDiocese('Reassignment Scope Diocese');
+        $oldParishId = $this->seedParish($dioceseId, 'Former Parish');
+        $newParishId = $this->seedParish($dioceseId, 'Reassigned Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $userId = $this->seedPendingApplicant($dioceseId, $oldParishId, 'Reassigned', 'Operator', 'reassigned.operator@example.test');
+        $profile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
+        $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id']);
+        self::assertNotNull($personId);
+        $this->db->table('profile')->where('user_id', $userId)->update([
+            'parish_id' => $oldParishId,
+            'administrative_parish_id' => $oldParishId,
+        ]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $userId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $oldParishId,
+            'linked_user_id' => $userId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d', strtotime('-2 years')),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('parish_admin_primary')->insert([
+            'parish_id' => $oldParishId,
+            'user_id' => $userId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $primaryAdminId = $this->seedDioceseAdmin($dioceseId, 'reassignment.primary', true);
+        $this->injectAuth($primaryAdminId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary']);
+        $updateResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('diocese/parish-admins/update/' . $userId, [
+                'first_name' => 'Reassigned',
+                'last_name' => 'Operator',
+                'parish_id' => (string) $newParishId,
+                'phone' => '',
+            ]);
+        $updateResp->assertRedirect();
+        self::assertNull(session('error'), 'Reassignment error: ' . (string) session('error'));
+
+        $reassignedProfile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
+        self::assertSame($oldParishId, (int) $reassignedProfile['parish_id'], 'Reassignment must not rewrite the canonical/home parish mirror.');
+        self::assertSame($newParishId, (int) $reassignedProfile['administrative_parish_id']);
+        self::assertSame(
+            [$newParishId],
+            array_map('intval', array_column($this->db->table('parish_admin_primary')->where('user_id', $userId)->get()->getResultArray(), 'parish_id')),
+            'Reassignment must move the primary-admin record off the former parish.'
+        );
+
+        session()->set('operational_parish_id', $oldParishId);
+
+        $this->injectAuth($userId, ['parishadmin'], ['dashboard.view', 'member.view', 'finance.view']);
+        $scopeProbe = new class () extends \App\Controllers\BaseController {
+            public function homeId(): ?int
+            {
+                return $this->getHomeparishId();
+            }
+
+            public function operationalId(): ?int
+            {
+                return $this->getOperationalParishId();
+            }
+
+            public function authorizedIds(): array
+            {
+                return array_keys($this->authorizedOperationalParishes());
+            }
+
+            public function canUseFinanceHere(): bool
+            {
+                return $this->canUsePermissionInOperationalParish('finance.view');
+            }
+        };
+        $scopeProbe->initController(\Config\Services::request(), \Config\Services::response(), \Config\Services::logger());
+
+        self::assertSame($oldParishId, $scopeProbe->homeId(), 'The fixture must retain canonical membership in the former parish.');
+        self::assertSame($newParishId, $scopeProbe->operationalId(), 'Parish-admin operational scope must follow the reassigned administrative parish.');
+        self::assertSame([$newParishId], $scopeProbe->authorizedIds(), 'The former parish must not remain selectable through membership or a stale primary row.');
+        self::assertTrue($scopeProbe->canUseFinanceHere(), 'Parish-admin finance authority must follow the administrative assignment, not home membership.');
+
+        $tenantProbe = new class () extends \App\Models\BaseTenantModel {
+            protected $table = 'parish';
+            protected $primaryKey = 'id';
+            protected $returnType = 'array';
+            protected $allowedFields = ['name'];
+
+            public function exposedCurrentParishId(): int
+            {
+                return $this->currentParishId();
+            }
+        };
+        self::assertSame($newParishId, $tenantProbe->exposedCurrentParishId(), 'Tenant-scoped models must use the same administrative assignment boundary.');
+    }
+
     public function testParishStaffAddStaffBlocksParishAdminOnPendingApplicantAndAllowsDioceseAdminConversion(): void
     {
         $dioceseId = $this->seedDiocese('Staff Gate Diocese');

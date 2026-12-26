@@ -29,9 +29,10 @@ class ParishScopeValidator
 
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
 
-        // Parish admin: only their own home parish.
+        // Parish admin: explicit administrative assignment wins over the
+        // canonical/home parish mirror; legacy rows fall back to the mirror.
         if ($user->inGroup(AuthGroups::PARISH_ADMIN) && !$user->inGroup(AuthGroups::DIOCESE_ADMIN) && !$user->inGroup(AuthGroups::PROVINCE_ADMIN)) {
-            return (int) ($profile['parish_id'] ?? 0) === $parishId;
+            return $this->parishAdminScopeParishId((int) $user->id, is_array($profile) ? $profile : []) === $parishId;
         }
 
         // Diocesan admin: any parish in their diocese.
@@ -109,7 +110,7 @@ class ParishScopeValidator
         $profile = model('ProfileModel')->where('user_id', (int) $user->id)->first();
 
         if ($user->inGroup(AuthGroups::PARISH_ADMIN) && !$user->inGroup(AuthGroups::DIOCESE_ADMIN) && !$user->inGroup(AuthGroups::PROVINCE_ADMIN)) {
-            $parishId = (int) ($profile['parish_id'] ?? 0);
+            $parishId = $this->parishAdminScopeParishId((int) $user->id, is_array($profile) ? $profile : []);
             return $parishId > 0 ? [$parishId] : [];
         }
 
@@ -142,6 +143,16 @@ class ParishScopeValidator
         }
 
         return array_map(static fn(array $row): int => (int) $row['id'], $builder->get()->getResultArray());
+    }
+
+    private function parishAdminScopeParishId(int $userId, array $profile): int
+    {
+        $assignedParishId = (new ParishAdminAssignmentService())->assignedParishIdForUser($userId);
+        if ($assignedParishId > 0) {
+            return $assignedParishId;
+        }
+
+        return (int) ($profile['parish_id'] ?? 0);
     }
 
     /**

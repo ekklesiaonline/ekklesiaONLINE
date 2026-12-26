@@ -143,6 +143,16 @@ class ParishStaffService
         ]);
     }
 
+    public function setParishAdminAssignment(int $userId, int $parishId): bool
+    {
+        return (new ParishAdminAssignmentService($this->db))->assign($userId, $parishId);
+    }
+
+    public function clearParishAdminAssignment(int $userId, int $parishId): bool
+    {
+        return (new ParishAdminAssignmentService($this->db))->clear($userId, $parishId);
+    }
+
     public function attachToParish(int $userId, int $parishId): bool
     {
         return $this->affiliations->attachToParish($userId, $parishId, false, 'member');
