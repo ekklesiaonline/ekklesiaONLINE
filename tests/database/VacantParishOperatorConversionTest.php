@@ -490,6 +490,68 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($otherParishId, (int) $assignment['administrative_parish_id'], 'A local staff promotion must not overwrite an administrative assignment in another diocese.');
     }
 
+    public function testAssignmentOnlyDemotionRemovesOnlyParishAdminAuthority(): void
+    {
+        $dioceseId = $this->seedDiocese('Assignment Only Demotion Diocese');
+        $homeParishId = $this->seedParish($dioceseId, 'Assignment Home Parish');
+        $assignedParishId = $this->seedParish($dioceseId, 'Assignment Operational Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $targetId = $this->seedPendingApplicant($dioceseId, $homeParishId, 'Assigned', 'Only', 'assigned.only@example.test');
+        $profile = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id']);
+        self::assertNotNull($personId);
+        $this->db->table('profile')->where('user_id', $targetId)->update([
+            'parish_id' => $homeParishId,
+            'administrative_parish_id' => $assignedParishId,
+        ]);
+        foreach (['parishadmin', 'volunteer_coordinator'] as $group) {
+            $this->db->table('auth_groups_users')->insert([
+                'user_id' => $targetId,
+                'group' => $group,
+                'created_at' => $now,
+            ]);
+        }
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $homeParishId,
+            'linked_user_id' => $targetId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d'),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $actorId = $this->seedDioceseAdmin($dioceseId, 'assignment.only.actor', true);
+        $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
+        session()->set('selected_parish_id', $assignedParishId);
+
+        $blockedResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $assignedParishId . '/staff/remove-role', [
+                'role' => 'volunteer_coordinator',
+                'user_id' => (string) $targetId,
+            ]);
+        $blockedResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'));
+        self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'volunteer_coordinator')->countAllResults(), 'An assignment-only parish presence must not authorize removal of roles belonging elsewhere.');
+        self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults());
+
+        session()->remove('error');
+        $demoteResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $assignedParishId . '/staff/demote', [
+                'user_id' => (string) $targetId,
+            ]);
+        $demoteResp->assertRedirect();
+        self::assertNull(session('error'), 'Assignment-only demotion error: ' . (string) session('error'));
+        self::assertSame(0, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults(), 'Demotion must remove the parish-admin authority exercised in the assigned parish.');
+        self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'volunteer_coordinator')->countAllResults(), 'Assignment-only demotion must not remove roles that are not scoped to the assigned parish.');
+        $clearedProfile = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        self::assertNull($clearedProfile['administrative_parish_id']);
+    }
+
     public function testParishStaffAddStaffBlocksParishAdminOnPendingApplicantAndAllowsDioceseAdminConversion(): void
     {
         $dioceseId = $this->seedDiocese('Staff Gate Diocese');
