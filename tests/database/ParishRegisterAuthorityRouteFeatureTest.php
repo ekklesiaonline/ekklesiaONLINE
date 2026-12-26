@@ -745,6 +745,8 @@ final class ParishRegisterAuthorityRouteFeatureTest extends CIUnitTestCase
         $probe->initController(Services::request(), Services::response(), Services::logger());
         self::assertSame($parishB, $probe->operationalId(), 'Fixture must reproduce the appointed-parish operational default.');
 
+        $this->get('/')->assertRedirectTo('/parish/worship');
+
         $appointedParishResponse = $this->get('budgets');
         self::assertTrue(
             $appointedParishResponse->isRedirect() || $appointedParishResponse->response()->getStatusCode() >= 400,

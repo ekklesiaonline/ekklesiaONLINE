@@ -1648,8 +1648,9 @@ abstract class BaseController extends Controller
             return ['tier' => 'parish', 'scope_id' => $this->getOperationalParishId() ?: null, 'role' => 'parishadmin', 'route' => '/parish/dashboard'];
         }
 
-        // Tier 4: Parish — finance officer
-        if ($user->inGroup('finance')) {
+        // Tier 4: Parish — finance officer. A clergy appointment elsewhere
+        // must not turn the coarse finance role into the landing dashboard.
+        if ($user->inGroup('finance') && $this->canUsePermissionInOperationalParish('finance.view')) {
             return ['tier' => 'parish', 'scope_id' => $this->getOperationalParishId() ?: null, 'role' => 'finance', 'route' => '/parish/finance'];
         }
 
