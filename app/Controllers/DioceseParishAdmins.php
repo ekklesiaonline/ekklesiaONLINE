@@ -169,9 +169,7 @@ class DioceseParishAdmins extends BaseController
             if ($profileId <= 0) {
                 throw new \RuntimeException('Failed to create parish admin profile');
             }
-            $personId = $profileId > 0
-                ? (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId)
-                : null;
+            $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
             if (! model('MemberParishAffiliationModel')->attachToParish((int) $created->id, $parishId, true, 'member', $personId)) {
                 throw new \RuntimeException('Failed to attach parish admin affiliation');
@@ -329,9 +327,7 @@ class DioceseParishAdmins extends BaseController
                 ]);
             }
 
-            $personId = $profileId > 0
-                ? (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId)
-                : null;
+            $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId);
 
             if (! model('MemberParishAffiliationModel')->attachToParish($existingUserId, $parishId, true, 'member', $personId)) {
                 throw new \RuntimeException('Failed to attach parish admin affiliation');
