@@ -509,6 +509,19 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         $removeResp->assertRedirect();
         self::assertSame(lang('App.errorForbidden'), session('error'));
         self::assertSame(1, $this->db->table('auth_groups_users')->where('user_id', $targetId)->where('group', 'parishadmin')->countAllResults(), 'Local membership must not authorize removal of a parish-admin role explicitly assigned in another diocese.');
+
+        session()->remove('error');
+        $addResp = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $localParishId . '/staff/add', [
+                'role' => 'parishadmin',
+                'email' => 'cross.diocese@example.test',
+                'first_name' => 'Cross',
+                'last_name' => 'Diocese',
+            ]);
+        $addResp->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'), 'Adding an existing local member as staff must not overwrite a parish-admin assignment in another diocese.');
+
         $assignment = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
         self::assertSame($otherParishId, (int) $assignment['administrative_parish_id']);
     }
