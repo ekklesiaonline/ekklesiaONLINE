@@ -454,6 +454,10 @@ class DioceseParishAdmins extends BaseController
             return redirect()->to(base_url('diocese/parish-admins'))->with('error', lang('App.errorForbidden'));
         }
 
+        if ($code = $this->guardTargetUserMutation($userId)) {
+            return redirect()->to(base_url('diocese/parish-admins'))->with('error', $this->hierarchyGuardMessage($code));
+        }
+
         if (!$this->validate([
             'first_name' => 'required|min_length[2]|max_length[100]',
             'last_name'  => 'required|min_length[2]|max_length[100]',

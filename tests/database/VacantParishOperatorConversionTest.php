@@ -336,6 +336,43 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($newParishId, $tenantProbe->exposedCurrentParishId(), 'Tenant-scoped models must use the same administrative assignment boundary.');
     }
 
+    public function testParishAdminReassignmentCannotMutateHigherTierAdminAccount(): void
+    {
+        $dioceseId = $this->seedDiocese('Hierarchy Reassignment Diocese');
+        $oldParishId = $this->seedParish($dioceseId, 'Hierarchy Former Parish');
+        $newParishId = $this->seedParish($dioceseId, 'Hierarchy Target Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $targetId = $this->seedPendingApplicant($dioceseId, $oldParishId, 'Dual', 'Admin', 'dual.admin@example.test');
+        $this->db->table('profile')->where('user_id', $targetId)->update([
+            'parish_id' => $oldParishId,
+            'administrative_parish_id' => $oldParishId,
+        ]);
+        foreach (['parishadmin', 'systemadmin'] as $group) {
+            $this->db->table('auth_groups_users')->insert([
+                'user_id' => $targetId,
+                'group' => $group,
+                'created_at' => $now,
+            ]);
+        }
+
+        $actorId = $this->seedDioceseAdmin($dioceseId, 'hierarchy.reassignment', true);
+        $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary']);
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('diocese/parish-admins/update/' . $targetId, [
+                'first_name' => 'Dual',
+                'last_name' => 'Admin',
+                'parish_id' => (string) $newParishId,
+                'phone' => '',
+            ]);
+
+        $response->assertRedirect();
+        self::assertSame(lang('App.errorCannotModifyHigherAdmin'), session('error'));
+        $profile = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        self::assertSame($oldParishId, (int) $profile['administrative_parish_id'], 'A diocesan admin must not reassign an account that also holds a higher admin rank.');
+    }
+
     public function testParishStaffPromotionCannotOverwriteParishAdminAssignmentInAnotherDiocese(): void
     {
         $localDioceseId = $this->seedDiocese('Local Promotion Diocese');
