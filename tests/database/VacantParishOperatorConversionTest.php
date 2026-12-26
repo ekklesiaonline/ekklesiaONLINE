@@ -336,6 +336,58 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame($newParishId, $tenantProbe->exposedCurrentParishId(), 'Tenant-scoped models must use the same administrative assignment boundary.');
     }
 
+    public function testParishStaffPromotionCannotOverwriteParishAdminAssignmentInAnotherDiocese(): void
+    {
+        $localDioceseId = $this->seedDiocese('Local Promotion Diocese');
+        $localParishId = $this->seedParish($localDioceseId, 'Local Promotion Parish');
+        $otherDioceseId = $this->seedDiocese('Other Assignment Diocese');
+        $otherParishId = $this->seedParish($otherDioceseId, 'Other Assignment Parish');
+        $now = date('Y-m-d H:i:s');
+
+        $targetId = $this->seedPendingApplicant($localDioceseId, $localParishId, 'Cross', 'Diocese', 'cross.diocese@example.test');
+        $profile = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        $personId = (new \App\Services\PersonProfileSyncService())->syncFromProfile((int) $profile['id']);
+        self::assertNotNull($personId);
+        $this->db->table('profile')->where('user_id', $targetId)->update(['administrative_parish_id' => $otherParishId]);
+        $this->db->table('auth_groups_users')->insert([
+            'user_id' => $targetId,
+            'group' => 'parishadmin',
+            'created_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'person_id' => $personId,
+            'parish_id' => $localParishId,
+            'linked_user_id' => $targetId,
+            'membership_status' => 'member',
+            'is_primary' => 1,
+            'start_date' => date('Y-m-d'),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        self::assertSame(1, $this->db->table('parish_affiliation')
+            ->where('linked_user_id', $targetId)
+            ->where('parish_id', $localParishId)
+            ->where('is_member', 1)
+            ->countAllResults(), 'Fixture must contain an active local affiliation.');
+
+        $actorId = $this->seedDioceseAdmin($localDioceseId, 'promotion.boundary', true);
+        $this->injectAuth($actorId, ['dioceseadmin'], ['diocese.admin', 'diocese.primary', 'parish.edit', 'staff.manage']);
+        session()->set('selected_parish_id', $localParishId);
+
+        $response = $this->withHeaders([csrf_header() => csrf_hash()])
+            ->withBodyFormat('form')
+            ->post('parish_list/' . $localParishId . '/staff/promote', [
+                'role' => 'parishadmin',
+                'user_id' => (string) $targetId,
+            ]);
+
+        $response->assertRedirect();
+        self::assertSame(lang('App.errorForbidden'), session('error'));
+        $assignment = $this->db->table('profile')->where('user_id', $targetId)->get()->getRowArray();
+        self::assertSame($otherParishId, (int) $assignment['administrative_parish_id'], 'A local staff promotion must not overwrite an administrative assignment in another diocese.');
+    }
+
     public function testParishStaffAddStaffBlocksParishAdminOnPendingApplicantAndAllowsDioceseAdminConversion(): void
     {
         $dioceseId = $this->seedDiocese('Staff Gate Diocese');

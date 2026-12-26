@@ -241,6 +241,12 @@ class ParishStaff extends Parishes
             return redirect()->back()->with('error', lang('Diocesan.memberNotInParish'));
         }
 
+        if ($role === 'parishadmin'
+            && $this->staffService->userHasGroup($userId, 'parishadmin')
+            && $this->staffService->parishAdminAssignment($userId) !== $parishId) {
+            return redirect()->back()->with('error', lang('App.errorForbidden'));
+        }
+
         $users = auth()->getProvider();
         $user = $users->findById($userId);
         if (!$user) {
