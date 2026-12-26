@@ -72,6 +72,26 @@ class ClergyAccountConversionService
         $affTable = $this->db->protectIdentifiers('parish_affiliation', true, false);
         $affDeletedClause = $this->db->fieldExists('deleted_at', 'parish_affiliation') ? 'AND pa.deleted_at IS NULL' : '';
 
+        // Exclude accounts whose profile or live affiliation belongs to another diocese
+        // (mirrors userBelongsToDiocese() on the write path).
+        $builder->groupStart()
+            ->where('p.diocese_id', null)
+            ->orWhere('p.diocese_id', $dioceseId)
+            ->groupEnd();
+        $builder->where(
+            "NOT EXISTS (SELECT 1 FROM {$parishTable} pp WHERE pp.id = p.parish_id AND pp.diocese_id <> " . (int) $dioceseId . ')',
+            null,
+            false
+        );
+        $today = $this->db->escape(date('Y-m-d'));
+        $builder->where(
+            "NOT EXISTS (SELECT 1 FROM {$affTable} pa2 INNER JOIN {$parishTable} op ON op.id = pa2.parish_id WHERE pa2.linked_user_id = u.id AND op.diocese_id <> " . (int) $dioceseId
+            . " AND pa2.membership_status NOT IN ('transferred', 'deceased') AND (pa2.end_date IS NULL OR pa2.end_date >= {$today})"
+            . ($affDeletedClause !== '' ? ' AND pa2.deleted_at IS NULL' : '') . ')',
+            null,
+            false
+        );
+
         $scopeGroup = $builder->groupStart()
             ->where('p.diocese_id', $dioceseId)
             ->orWhere("EXISTS (SELECT 1 FROM {$affTable} pa INNER JOIN {$parishTable} cp ON cp.id = pa.parish_id WHERE pa.linked_user_id = u.id AND cp.diocese_id = " . (int) $dioceseId . " {$affDeletedClause})", null, false);
@@ -175,6 +195,13 @@ class ClergyAccountConversionService
         $openAffiliations = $this->openAffiliationsByUser([$targetUserId], $dioceseId)[$targetUserId] ?? [];
         if ($disposition === self::DISPOSITION_CLOSE_TRANSFERRED && $openAffiliations !== [] && $reason === '') {
             return $this->fail('REASON_REQUIRED', lang('Clergy.convertReasonRequired'), $targetUserId);
+        }
+
+        $existingProfile = model('ProfileModel')->where('user_id', $targetUserId)->first();
+        if (! is_array($existingProfile)
+            || trim((string) ($existingProfile['first_name'] ?? '')) === ''
+            || trim((string) ($existingProfile['last_name'] ?? '')) === '') {
+            return $this->fail('PROFILE_INCOMPLETE', lang('Clergy.convertFailed'), $targetUserId);
         }
 
         $identity = $this->db->table('auth_identities')

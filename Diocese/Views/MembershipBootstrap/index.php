@@ -41,6 +41,26 @@ $canManageClergy = (bool) ($canManageClergy ?? false);
         </div>
     <?php endif; ?>
 
+    <div class="mb-3">
+        <?php if ($canManageParishAdmins || $canManageClergy): ?>
+            <div class="d-flex flex-wrap gap-2">
+                <?php if ($canManageParishAdmins): ?>
+                    <a href="<?= base_url('diocese/parish-admins?parish_id=' . $parishId) ?>" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-person-plus me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteParishAdmin')) ?>
+                    </a>
+                <?php endif; ?>
+                <?php if ($canManageClergy): ?>
+                    <a href="<?= base_url('diocese/clergy/create') ?>" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-person-badge me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteClergy')) ?>
+                    </a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+        <?php if (! $canManageParishAdmins): ?>
+            <p class="small text-muted mt-2 mb-0"><?= esc(lang('Diocesan.membershipBootstrapPrimaryAdminNote')) ?></p>
+        <?php endif; ?>
+    </div>
+
     <div class="card mb-4">
         <div class="card-header">
             <h5 class="mb-0"><?= esc((string) ($parish['name'] ?? '')) ?></h5>
@@ -54,23 +74,6 @@ $canManageClergy = (bool) ($canManageClergy ?? false);
                             ? lang('Diocesan.membershipBootstrapNoApprovedAffiliations')
                             : lang('Diocesan.membershipBootstrapNoAffiliations')) ?>
                     </p>
-                    <?php if ($canManageParishAdmins || $canManageClergy): ?>
-                        <div class="d-flex flex-wrap gap-2 mt-3">
-                            <?php if ($canManageParishAdmins): ?>
-                                <a href="<?= base_url('diocese/parish-admins?parish_id=' . $parishId) ?>" class="btn btn-sm btn-outline-primary">
-                                    <i class="bi bi-person-plus me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteParishAdmin')) ?>
-                                </a>
-                            <?php endif; ?>
-                            <?php if ($canManageClergy): ?>
-                                <a href="<?= base_url('diocese/clergy/create') ?>" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-person-badge me-1" aria-hidden="true"></i><?= esc(lang('Diocesan.membershipBootstrapInviteClergy')) ?>
-                                </a>
-                            <?php endif; ?>
-                        </div>
-                    <?php endif; ?>
-                    <?php if (! $canManageParishAdmins): ?>
-                        <p class="small text-muted mt-2 mb-0"><?= esc(lang('Diocesan.membershipBootstrapPrimaryAdminNote')) ?></p>
-                    <?php endif; ?>
                 </div>
             <?php else: ?>
                 <div class="table-responsive">

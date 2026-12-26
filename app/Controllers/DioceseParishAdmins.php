@@ -93,6 +93,11 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('error', lang('System.invalidEmailAddress'));
         }
 
+        $sanitizedPhone = (string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? ''));
+        if (strlen(trim($sanitizedPhone)) > 25) {
+            return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
+        }
+
         $parishId = (int) $this->request->getPost('parish_id');
         $parish = model('ParishModel')->findWithHierarchy($parishId);
         if (!$parish || (int) ($parish['diocese_id'] ?? 0) !== $scope['diocese_id']) {
@@ -161,6 +166,9 @@ class DioceseParishAdmins extends BaseController
                 $profileData['portal_access'] = 'invited';
             }
             $profileId = (int) model('ProfileModel')->insert($profileData, true);
+            if ($profileId <= 0) {
+                throw new \RuntimeException('Failed to create parish admin profile');
+            }
             $personId = $profileId > 0
                 ? (new \App\Services\PersonProfileSyncService())->syncFromProfile($profileId)
                 : null;
@@ -291,18 +299,26 @@ class DioceseParishAdmins extends BaseController
                 'province_id' => ! empty($parish['province_id']) ? (int) $parish['province_id'] : null,
                 'first_name'  => trim((string) $this->request->getPost('first_name')),
                 'last_name'   => trim((string) $this->request->getPost('last_name')),
-                'phone'       => preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
             ];
+            $postedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+            if ($postedPhone !== '') {
+                $profilePayload['phone'] = $postedPhone;
+            }
             if ($db->fieldExists('portal_access', 'profile')) {
                 $profilePayload['portal_access'] = $needsPasswordSetup ? 'invited' : 'enabled';
             }
 
             if (is_array($existingProfile)) {
-                model('ProfileModel')->update((int) $existingProfile['id'], $profilePayload);
+                if (! model('ProfileModel')->update((int) $existingProfile['id'], $profilePayload)) {
+                    throw new \RuntimeException('Failed to update parish admin profile');
+                }
                 $profileId = (int) $existingProfile['id'];
             } else {
                 $profilePayload['user_id'] = $existingUserId;
                 $profileId = (int) model('ProfileModel')->insert($profilePayload, true);
+                if ($profileId <= 0) {
+                    throw new \RuntimeException('Failed to create parish admin profile');
+                }
             }
 
             if ($db->table('auth_groups_users')->where('user_id', $existingUserId)->where('group', 'parishadmin')->countAllResults() === 0) {

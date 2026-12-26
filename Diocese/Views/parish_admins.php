@@ -81,7 +81,7 @@ $preselectParishId = (int) ($preselect_parish_id ?? 0);
                                 <td class="text-end">
                                     <?php $adminFullName = trim((string) ($admin['first_name'] ?? '') . ' ' . (string) ($admin['last_name'] ?? '')); ?>
                                     <div class="dropdown">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" title="<?= esc(lang('App.colActions')) ?>">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" data-bs-boundary="viewport" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="<?= esc(lang('App.colActions')) ?>">
                                             <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
                                         </button>
                                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
