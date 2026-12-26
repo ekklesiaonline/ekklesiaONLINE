@@ -144,7 +144,7 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
                 'last_name'  => 'Operator',
                 'email'      => 'new.operator@example.test',
                 'parish_id'  => (string) $parishNewId,
-                'phone'      => '+12025550101',
+                'phone'      => '   +1 202 555 0101   ',
             ]);
         $newResp->assertRedirect();
         self::assertNull(session('error'), 'Store error: ' . (string) session('error') . ' | errors: ' . json_encode(session('errors')) . ' | redirect: ' . (string) $newResp->getRedirectUrl());

@@ -93,8 +93,8 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('error', lang('System.invalidEmailAddress'));
         }
 
-        $sanitizedPhone = (string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? ''));
-        if (strlen(trim($sanitizedPhone)) > 25) {
+        $sanitizedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+        if (strlen($sanitizedPhone) > 25) {
             return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
         }
 
@@ -160,7 +160,7 @@ class DioceseParishAdmins extends BaseController
                 'province_id' => ! empty($parish['province_id']) ? (int) $parish['province_id'] : null,
                 'first_name'  => trim((string) $this->request->getPost('first_name')),
                 'last_name'   => trim((string) $this->request->getPost('last_name')),
-                'phone'       => preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
+                'phone'       => $sanitizedPhone,
             ];
             if ($db->fieldExists('portal_access', 'profile')) {
                 $profileData['portal_access'] = 'invited';
@@ -396,6 +396,11 @@ class DioceseParishAdmins extends BaseController
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
+        $sanitizedPhone = trim((string) preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')));
+        if (strlen($sanitizedPhone) > 25) {
+            return redirect()->back()->withInput()->with('error', lang('App.errorInvalidInput'));
+        }
+
         $parishId = (int) $this->request->getPost('parish_id');
         $parish = db_connect()->table('parish')->select('id, diocese_id')->where('id', $parishId)->get()->getRowArray();
         if (!$parish || (int) $parish['diocese_id'] !== $scope['diocese_id']) {
@@ -407,7 +412,7 @@ class DioceseParishAdmins extends BaseController
             'diocese_id'  => (int) $parish['diocese_id'],
             'first_name'  => trim((string) $this->request->getPost('first_name')),
             'last_name'   => trim((string) $this->request->getPost('last_name')),
-            'phone'       => preg_replace('/[^0-9+\s-]/', '', (string) ($this->request->getPost('phone') ?? '')),
+            'phone'       => $sanitizedPhone,
         ]);
 
         $this->audit()->log('diocese.parish_admin.updated', [
