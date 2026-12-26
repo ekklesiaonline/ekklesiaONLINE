@@ -306,8 +306,7 @@ class ParishStaff extends Parishes
 
         $this->staffService->removeGroup($userId, $role);
         if ($role === 'parishadmin') {
-            $this->staffService->clearParishAdminAssignment($userId, $parishId);
-            $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
+            $this->clearParishAdminOperationalAccess($userId, $parishId);
         }
 
         $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'role_removed', $role, 'Removed single role from user');
@@ -362,8 +361,7 @@ class ParishStaff extends Parishes
             if ($this->staffService->userHasGroup($userId, $role)) {
                 $this->staffService->removeGroup($userId, $role);
                 if ($role === 'parishadmin') {
-                    $this->staffService->clearParishAdminAssignment($userId, $parishId);
-                    $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
+                    $this->clearParishAdminOperationalAccess($userId, $parishId);
                 }
                 $rolesRemoved++;
                 $this->staffService->logRoleAudit($parishId, (int) ($this->user->id ?? 0), $userId, 'demoted', $role, 'Demotion removed role');
@@ -377,6 +375,29 @@ class ParishStaff extends Parishes
         }
 
         return redirect()->to('/parish_list/' . $parishId . '/staff')->with('success', lang('Diocesan.userDemotedToMember'));
+    }
+
+    private function clearParishAdminOperationalAccess(int $userId, int $parishId): void
+    {
+        $this->staffService->clearParishAdminAssignment($userId, $parishId);
+        $removedPrimary = $this->staffService->removeParishPrimaryAssignment($userId, $parishId);
+
+        if ($removedPrimary === null) {
+            return;
+        }
+
+        $this->audit()->log('parish.primary_admin.revoked', [
+            'user_id'     => (int) ($this->user->id ?? 0),
+            'parish_id'   => $parishId,
+            'entity_type' => 'admin_user',
+            'entity_id'   => $userId,
+            'old_values'  => ['parish_primary' => true],
+            'new_values'  => ['parish_primary' => false],
+            'meta'        => [
+                'target_user_id'      => $userId,
+                'removed_primary_id'  => (int) ($removedPrimary['id'] ?? 0),
+            ],
+        ]);
     }
 
     private function staffTargetHasParishPresence(int $userId, int $parishId): bool

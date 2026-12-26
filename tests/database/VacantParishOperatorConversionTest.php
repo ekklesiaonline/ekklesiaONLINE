@@ -364,6 +364,14 @@ final class VacantParishOperatorConversionTest extends CIUnitTestCase
         self::assertSame(0, $this->db->table('auth_groups_users')->where('user_id', $userId)->where('group', 'parishadmin')->countAllResults());
         self::assertSame(0, $this->db->table('parish_admin_primary')->where('user_id', $userId)->countAllResults(), 'Removing the parishadmin role must free the parish primary-admin slot.');
         self::assertSame(0, $this->db->table('auth_permissions_users')->where('user_id', $userId)->where('permission', 'parish.primary')->countAllResults(), 'Removing the final primary-admin slot must revoke direct primary permissions.');
+        $primaryRevocationAudit = $this->db->table('audit_log')
+            ->where('action', 'parish.primary_admin.revoked')
+            ->where('entity_type', 'admin_user')
+            ->where('entity_id', $userId)
+            ->where('parish_id', $newParishId)
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($primaryRevocationAudit, 'Removing a primary administrator must write a central audit event.');
         $clearedProfile = $this->db->table('profile')->where('user_id', $userId)->get()->getRowArray();
         self::assertNull($clearedProfile['administrative_parish_id'], 'Removing the parishadmin role from the assigned parish must clear its administrative assignment.');
     }

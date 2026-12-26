@@ -69,12 +69,23 @@ class ParishAdminPrimaryModel extends Model
     /**
      * Remove a user's primary assignment for one parish and revoke direct
      * primary permissions when no primary assignment remains anywhere.
+     *
+     * @return array<string, mixed>|null The removed assignment, or null when none existed.
      */
-    public function removePrimaryForUserParish(int $userId, int $parishId): void
+    public function removePrimaryForUserParish(int $userId, int $parishId): ?array
     {
-        $this->db->table('parish_admin_primary')
+        $existing = $this->db->table('parish_admin_primary')
             ->where('user_id', $userId)
             ->where('parish_id', $parishId)
+            ->get()
+            ->getRowArray();
+
+        if ($existing === null) {
+            return null;
+        }
+
+        $this->db->table('parish_admin_primary')
+            ->where('id', (int) $existing['id'])
             ->delete();
 
         $remaining = $this->db->table('parish_admin_primary')
@@ -84,6 +95,8 @@ class ParishAdminPrimaryModel extends Model
         if ($remaining === 0) {
             $this->revokePrimaryPermissions($userId);
         }
+
+        return $existing;
     }
 
     public function revokePrimaryPermissions(int $userId): void
