@@ -85,8 +85,13 @@ class ParishAdminPrimaryModel extends Model
         }
 
         $this->db->table('parish_admin_primary')
-            ->where('id', (int) $existing['id'])
+            ->where('user_id', $userId)
+            ->where('parish_id', $parishId)
             ->delete();
+
+        if ($this->db->affectedRows() === 0) {
+            return null;
+        }
 
         $remaining = $this->db->table('parish_admin_primary')
             ->where('user_id', $userId)
