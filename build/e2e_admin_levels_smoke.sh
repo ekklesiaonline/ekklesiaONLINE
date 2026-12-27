@@ -103,6 +103,16 @@ login_as() {
   if grep -qiE '^location:.*auth/a/' "$LOGIN_RESP"; then
     complete_login_action "$email"
   fi
+
+  # New-device verification is a separate challenge from email 2FA. Fail
+  # clearly instead of producing misleading route-permission failures.
+  DEVICE_PROBE="$TMP_DIR/device-probe.txt"
+  api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+    -o /dev/null -D "$DEVICE_PROBE" -b "$COOKIE_FILE" -c "$COOKIE_FILE" "$BASE_URL/dashboard" || true
+  if grep -qiE '^location:.*session/device-verify' "$DEVICE_PROBE"; then
+    echo "ERROR: new-device verification required for this account; sign in once interactively and verify the device, then re-run" >&2
+    return 1
+  fi
 }
 
 # Completes a pending Shield auth action (email-2FA code challenge).
