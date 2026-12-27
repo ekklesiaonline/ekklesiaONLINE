@@ -227,6 +227,38 @@ REMOTE_APP_ROOT="$REMOTE_HOME/$APP_ROOT"
 PUBLIC_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/ekk-hostgator-public.XXXXXX")"
 trap 'rm -rf "$PUBLIC_STAGE"' EXIT HUP INT TERM
 cp -a public/. "$PUBLIC_STAGE/"
+
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    mv "$PUBLIC_STAGE/.htaccess" "$PUBLIC_STAGE/.htaccess.base"
+    cat > "$PUBLIC_STAGE/.htaccess" <<'EOF'
+# Protected staging redirects plain HTTP before any application rewrite. Basic
+# authentication is configured only for HTTPS below, so Apache never prompts
+# for or accepts edge credentials on an unencrypted request. The minimal
+# health endpoint and certificate-validation paths remain reachable for
+# monitoring and AutoSSL.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$
+    RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
+</IfModule>
+
+# Fail closed if the host ever runs this docroot without mod_rewrite.
+<IfModule !mod_rewrite.c>
+<If "%{HTTPS} != 'on'">
+    <RequireAny>
+        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"
+        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+        Require all denied
+    </RequireAny>
+</If>
+</IfModule>
+EOF
+    cat "$PUBLIC_STAGE/.htaccess.base" >> "$PUBLIC_STAGE/.htaccess"
+    rm "$PUBLIC_STAGE/.htaccess.base"
+fi
+
 cat >> "$PUBLIC_STAGE/.htaccess" <<EOF
 
 <IfModule mod_env.c>
@@ -254,22 +286,20 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
     cat >> "$PUBLIC_STAGE/.htaccess" <<EOF
 
 # BEGIN ekklesia protected staging authentication
-# Keep the htpasswd file outside the web docroot. The minimal health endpoint
-# and certificate-validation paths remain reachable; every application route
-# requires edge authentication before CodeIgniter executes.
-AuthType Basic
-AuthName "ekklesiaONLINE protected staging"
-AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
-# Credentials are only accepted over HTTPS: plain-HTTP requests to protected
-# routes are denied (403) before any Basic Auth prompt is issued.
-<RequireAny>
-    Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
-    Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
-    <RequireAll>
-        Require expr "%{HTTPS} == 'on'"
+# Keep the htpasswd file outside the web docroot. Authentication is configured
+# only after TLS is active; plain-HTTP application requests are redirected by
+# the first block in this file before they can receive a Basic Auth challenge.
+# The minimal health endpoint and certificate-validation paths remain public.
+<If "%{HTTPS} == 'on'">
+    AuthType Basic
+    AuthName "ekklesiaONLINE protected staging"
+    AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
+    <RequireAny>
+        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
         Require valid-user
-    </RequireAll>
-</RequireAny>
+    </RequireAny>
+</If>
 # END ekklesia protected staging authentication
 EOF
 fi

@@ -145,7 +145,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         mkdir($base . '/bin', 0777, true);
         copy(ROOTPATH . 'build/hostgator_sync.sh', $base . '/build/hostgator_sync.sh');
         file_put_contents($base . '/public/index.php', "<?php\n");
-        file_put_contents($base . '/public/.htaccess', "base\n");
+        copy(ROOTPATH . 'public/.htaccess', $base . '/public/.htaccess');
         file_put_contents($base . '/vendor/autoload.php', "<?php\n");
 
         $log = $base . '/commands.log';
@@ -214,11 +214,22 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
                 'SetEnv EKKLESIA_APP_ROOT /home/cptest/ekklesia-staging',
                 $uploadedHtaccess,
             );
+            $this->assertStringContainsString('RewriteCond %{HTTPS} !=on', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]', $uploadedHtaccess);
+            $this->assertStringContainsString('<If "%{HTTPS} == \'on\'">', $uploadedHtaccess);
             $this->assertStringContainsString('AuthType Basic', $uploadedHtaccess);
             $this->assertStringContainsString('AuthUserFile "/home/cptest/.htpasswd-ekklesia-staging"', $uploadedHtaccess);
             $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"', $uploadedHtaccess);
             $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"', $uploadedHtaccess);
             $this->assertStringContainsString('Require valid-user', $uploadedHtaccess);
+            $this->assertStringNotContainsString('Require expr "%{HTTPS} == \'on\'"', $uploadedHtaccess);
+            $this->assertLessThan(
+                strpos($uploadedHtaccess, 'RewriteRule ^([\\s\\S]*)$ index.php/$1 [L,NC,QSA]') ?: PHP_INT_MAX,
+                strpos($uploadedHtaccess, 'RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]'),
+                'the edge HTTPS redirect must run before the CodeIgniter front-controller rewrite',
+            );
         } finally {
             $this->removeDirectory($base);
         }

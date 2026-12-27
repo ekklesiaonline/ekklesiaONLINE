@@ -366,7 +366,7 @@ chmod 600 "$HOME/.htpasswd-ekklesia-staging"
 unset HTPASSWD_USER HTPASSWD_PASSWORD
 ```
 
-The injected rule protects application routes while leaving minimal `/health` and AutoSSL `acme-challenge` / `pki-validation` paths reachable. Sync staging with explicit path overrides:
+The injected rule protects application routes while leaving minimal `/health` and AutoSSL `acme-challenge` / `pki-validation` paths reachable. Plain-HTTP application requests are redirected to HTTPS before the CodeIgniter front-controller rewrite, and Apache Basic Auth is configured only when `HTTPS` is active, so edge credentials are never prompted for or accepted over plain HTTP. If `mod_rewrite` is unexpectedly unavailable, unencrypted non-exempt requests fail closed instead of bypassing edge protection. Sync staging with explicit path overrides:
 
 ```bash
 HOSTGATOR_SSH='zhvdeqte@sh00162.hostgator.com' \
