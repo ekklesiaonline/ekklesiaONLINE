@@ -243,23 +243,24 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
 # public request. When nginx terminates TLS, X-Forwarded-Proto is trusted only
 # from loopback/RFC1918 proxy peers. The minimal health endpoint and
 # certificate-validation paths remain reachable for monitoring and AutoSSL.
-<If "!( $EDGE_SECURE_EXPR )">
-    <IfModule mod_rewrite.c>
-        RewriteEngine On
-        RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?\$
-        RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
-        RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
-    </IfModule>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond expr "!( $EDGE_SECURE_EXPR )"
+    RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?\$
+    RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
+</IfModule>
 
-    # Fail closed if the host ever runs this docroot without mod_rewrite.
-    <IfModule !mod_rewrite.c>
-        <RequireAny>
-            Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
-            Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
-            Require all denied
-        </RequireAny>
-    </IfModule>
+# Fail closed if the host ever runs this docroot without mod_rewrite.
+<IfModule !mod_rewrite.c>
+<If "!( $EDGE_SECURE_EXPR )">
+    <RequireAny>
+        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+        Require all denied
+    </RequireAny>
 </If>
+</IfModule>
 EOF
     cat "$PUBLIC_STAGE/.htaccess.base" >> "$PUBLIC_STAGE/.htaccess"
     rm "$PUBLIC_STAGE/.htaccess.base"

@@ -222,11 +222,17 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$', $uploadedHtaccess);
             $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/', $uploadedHtaccess);
             $this->assertStringContainsString('RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteCond expr "!( %{HTTPS} == \'on\' ||', $uploadedHtaccess);
             $this->assertStringContainsString('<If "!( %{HTTPS} == \'on\' ||', $uploadedHtaccess);
             $this->assertStringContainsString('<If "%{HTTPS} == \'on\' ||', $uploadedHtaccess);
             $this->assertStringContainsString('tolower(%{HTTP:X-Forwarded-Proto}) == \'https\'', $uploadedHtaccess);
             $this->assertStringContainsString('-R \'127.0.0.0/8\'', $uploadedHtaccess);
             $this->assertStringContainsString('-R \'192.168.0.0/16\'', $uploadedHtaccess);
+            $this->assertGreaterThan(
+                $edgeRedirectPosition,
+                strpos($uploadedHtaccess, '<If "!( %{HTTPS}') ?: PHP_INT_MAX,
+                'the edge rewrite must stay outside <If> so it shares the front-controller rewrite context',
+            );
             $this->assertStringContainsString('AuthType Basic', $uploadedHtaccess);
             $this->assertStringContainsString('AuthUserFile "/home/cptest/.htpasswd-ekklesia-staging"', $uploadedHtaccess);
             $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"', $uploadedHtaccess);
