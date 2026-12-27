@@ -176,14 +176,17 @@ export DIOCESAN_ADMIN_PASSWORD='...'
    php spark routes > /tmp/routes_after_deploy.txt
    ```
 
-8. Remove the temporary edge/load-balancer maintenance guard after file synchronization and before authenticated validation, while leaving application maintenance enabled. Run admin-level smoke assertions:
+8. Remove the temporary edge/load-balancer maintenance guard after file synchronization and before authenticated validation, while leaving application maintenance enabled. Application maintenance only admits public allowlisted paths and `system.admin` users, so `build/e2e_admin_levels_smoke.sh` (anonymous `/register`, provinceadmin and dioceseadmin dashboards) cannot pass inside the maintenance window. Run the full scripted matrix against staging with maintenance off before the window:
 
    ```bash
-   sh build/e2e_admin_levels_smoke.sh
+   sh build/e2e_admin_levels_smoke.sh   # staging target, maintenance off
    ```
+
+   In production, during maintenance, limit validation to the system-administrator readiness and release-identity checks in step 9. Run the production public and scoped-role checks in step 11 after the controlled reopen.
 
 9. Sign in as a system administrator and request `GET /health/ready`. It must return HTTP 200 with `database`, `writable`, and `directory` marked `ready`. For releases deployed by `build/hostgator_sync.sh` after release metadata was introduced, its `release` object must be `present`, `workspace_clean` must be true, and `release.sha`/`release.tree` must exactly match the approved immutable release. Missing, invalid, dirty, or mismatched release metadata is a production no-go.
 10. After explicit go approval, disable application maintenance mode if it was enabled (`php spark system:maintenance off`). Confirm no edge/load-balancer maintenance guard remains enabled.
+11. Immediately after reopening, run the production public and scoped-role smoke checks (public `/register`, provinceadmin and dioceseadmin dashboards, or `sh build/e2e_admin_levels_smoke.sh` against production). Any failure triggers the rollback procedure.
 
 ## 6. Health Endpoints
 

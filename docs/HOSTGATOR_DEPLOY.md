@@ -805,10 +805,18 @@ For a **routine code-only rollback**:
    `vendor/` with `composer install --no-dev --optimize-autoloader --no-interaction`,
    and re-sync with `build/hostgator_sync.sh` (or restore matched code-only
    snapshots of `~/ekklesia` and `~/public_html` while preserving `.env` and
-   `writable/`).
+   `writable/`). Re-syncing rewrites `writable/release-meta.json`. A snapshot
+   restore does **not** update it, so after restoring both code trees, replace
+   it with the metadata saved alongside those snapshots
+   (`cp` to `writable/.release-meta.json.tmp` then `mv -f` over
+   `writable/release-meta.json`). If the snapshots have no verified
+   metadata, run `rm -f writable/release-meta.json`. Never leave the replaced
+   release's metadata in place.
 3. Verify `~/public_html/.htaccess` still ends with the `ea-php85___lsphp` handler (§3.7).
-4. Run `"$PHP_BIN" spark cache:clear`, verify `/health` and `/health/ready`,
-   then disable maintenance mode.
+4. Run `"$PHP_BIN" spark cache:clear`, verify `/health` and `/health/ready`
+   (its `release.sha`/`release.tree` must match the rollback target, or
+   `release.status` must be `missing` if the target predates metadata), then
+   disable maintenance mode.
 
 For a **database rollback** (destructive — requires explicit operator approval
 per `DEPLOYMENT_RUNBOOK.md` §9):
