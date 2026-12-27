@@ -15,7 +15,7 @@ Options -Indexes
 	# deploys to return HTTP 503 for all requests except /health without
 	# editing .htaccess (which hostgator_sync.sh replaces on every sync).
 	RewriteCond %{DOCUMENT_ROOT}/.maintenance.flag -f
-	RewriteCond %{REQUEST_URI} !^/health/?$ [NC]
+	RewriteCond %{REQUEST_URI} !^/(?:index\.php/)?health/?$ [NC]
 	RewriteRule ^ - [R=503,L]
 
 	# If you installed CodeIgniter in a subfolder, you will need to

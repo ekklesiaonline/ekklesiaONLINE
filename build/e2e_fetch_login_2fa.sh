@@ -11,18 +11,43 @@
 # Environment:
 #   HOSTGATOR_SSH        Required SSH target, e.g. cpaneluser@example.com
 #   HOSTGATOR_SSH_PORT   SSH port (default: 22)
+#   HOSTGATOR_APP_ROOT   Private app root relative to the SSH home directory
+#                        (default: ekklesia; use ekklesia-staging for staging)
 #   LOGIN_EMAIL          Optional account email to scope the lookup
 set -euo pipefail
 
 : "${HOSTGATOR_SSH:?Set HOSTGATOR_SSH to the deploy SSH target}"
 PORT="${HOSTGATOR_SSH_PORT:-22}"
+APP_ROOT="${HOSTGATOR_APP_ROOT:-ekklesia}"
+APP_ROOT="${APP_ROOT%/}"
 EMAIL="${LOGIN_EMAIL:-}"
 
-ssh -p "$PORT" -o BatchMode=yes "$HOSTGATOR_SSH" 'bash -s' "$EMAIL" <<'REMOTE'
-set -euo pipefail
-cd ~/ekklesia
+validate_relative_path() {
+    local name="$1"
+    local value="$2"
 
-EMAIL="$(printf '%s' "${1:-}" | tr -cd 'A-Za-z0-9._%+-@')"
+    [[ "$value" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "ERROR: $name contains unsupported characters: $value" >&2; exit 1; }
+    [[ "$value" != /* ]] || { echo "ERROR: $name must be relative to the SSH home directory: $value" >&2; exit 1; }
+    [[ "$value" != *..* ]] || { echo "ERROR: $name must not contain '..': $value" >&2; exit 1; }
+    [[ "$value" != '.' && -n "$value" ]] || { echo "ERROR: $name must not be empty" >&2; exit 1; }
+}
+
+validate_relative_path HOSTGATOR_APP_ROOT "$APP_ROOT"
+
+ssh -p "$PORT" -o BatchMode=yes "$HOSTGATOR_SSH" 'bash -s' "$APP_ROOT" "$EMAIL" <<'REMOTE'
+set -euo pipefail
+
+APP_ROOT="${1:-ekklesia}"
+EMAIL="$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9._%+-@')"
+
+case "$APP_ROOT" in
+    ''|.|/*|*..*|*[!A-Za-z0-9._/-]*)
+        echo "ERROR: unsafe HOSTGATOR_APP_ROOT" >&2
+        exit 1
+        ;;
+esac
+
+cd "$HOME/$APP_ROOT"
 
 envval() {
     grep -m1 "^$1" .env | sed -e 's/^[^=]*=[[:space:]]*//' -e "s/^[\"']//" -e "s/[\"']\$//"

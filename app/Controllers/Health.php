@@ -48,6 +48,7 @@ class Health extends Controller
             'writable' => $this->writableReady() ? 'ready' : 'unavailable',
             'directory' => $this->directoryReady() ? 'ready' : 'unavailable',
         ];
+        $release = $this->releaseMetadata();
         $ready = !in_array('unavailable', $components, true);
 
         if (!$ready) {
@@ -63,6 +64,7 @@ class Health extends Controller
                     'details' => ['components' => $components],
                 ],
                 'errors' => [],
+                'release' => $release,
                 'meta' => [
                     'http_status' => 503,
                     'ts' => gmdate(DATE_ATOM),
@@ -75,11 +77,79 @@ class Health extends Controller
             'status' => 'ready',
             'message' => 'Application is ready.',
             'components' => $components,
+            'release' => $release,
             'meta' => [
                 'http_status' => 200,
                 'ts' => gmdate(DATE_ATOM),
             ],
         ]);
+    }
+
+    protected function releaseMetadataPath(): string
+    {
+        return WRITEPATH . 'release-meta.json';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function releaseMetadata(): array
+    {
+        $path = $this->releaseMetadataPath();
+        if (!is_file($path)) {
+            return ['status' => 'missing'];
+        }
+
+        $raw = @file_get_contents($path);
+        if ($raw === false || trim($raw) === '') {
+            return ['status' => 'invalid'];
+        }
+
+        try {
+            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return ['status' => 'invalid'];
+        }
+
+        if (!is_array($decoded)) {
+            return ['status' => 'invalid'];
+        }
+
+        $sha = $decoded['sha'] ?? null;
+        $tree = $decoded['tree'] ?? null;
+        $tag = $decoded['tag'] ?? null;
+        $syncedAt = $decoded['synced_at_utc'] ?? null;
+        $source = $decoded['source'] ?? null;
+        $workspaceClean = $decoded['workspace_clean'] ?? null;
+
+        if (!is_string($sha) || preg_match('/\A[0-9a-f]{40}\z/', $sha) !== 1) {
+            return ['status' => 'invalid'];
+        }
+        if (!is_string($tree) || preg_match('/\A[0-9a-f]{40}\z/', $tree) !== 1) {
+            return ['status' => 'invalid'];
+        }
+        if ($tag !== null && (!is_string($tag) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}\z/', $tag) !== 1)) {
+            return ['status' => 'invalid'];
+        }
+        if (!is_string($syncedAt) || preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/', $syncedAt) !== 1) {
+            return ['status' => 'invalid'];
+        }
+        if (!is_string($source) || preg_match('/\A[A-Za-z0-9._\/-]{1,80}\z/', $source) !== 1) {
+            return ['status' => 'invalid'];
+        }
+        if (!is_bool($workspaceClean)) {
+            return ['status' => 'invalid'];
+        }
+
+        return [
+            'status' => 'present',
+            'sha' => $sha,
+            'tree' => $tree,
+            'tag' => $tag,
+            'synced_at_utc' => $syncedAt,
+            'source' => $source,
+            'workspace_clean' => $workspaceClean,
+        ];
     }
 
     protected function isSystemAdmin(): bool

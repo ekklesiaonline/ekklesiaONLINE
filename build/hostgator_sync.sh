@@ -77,8 +77,51 @@ if [[ "$APP_ROOT" == "$PUBLIC_HTML" || "$APP_ROOT" == "$PUBLIC_HTML"/* || "$PUBL
 fi
 [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || die 'HOSTGATOR_SSH_PORT must be numeric'
 
+release_metadata_json() {
+    local sha tree tag synced_at workspace_clean tag_json
+
+    sha=$(git rev-parse --verify HEAD 2>/dev/null) || die 'Unable to determine the git commit SHA for release metadata'
+    tree=$(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null) || die 'Unable to determine the git tree SHA for release metadata'
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "Unsafe or invalid git commit SHA for release metadata: $sha"
+    [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || die "Unsafe or invalid git tree SHA for release metadata: $tree"
+
+    tag=$(git tag --points-at HEAD --format='%(refname:short)' 2>/dev/null | sed -n '1p')
+    if [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+        tag_json="\"$tag\""
+    else
+        tag_json='null'
+    fi
+
+    if [ -z "$(git status --porcelain 2>/dev/null)" ]; then
+        workspace_clean='true'
+    else
+        workspace_clean='false'
+    fi
+    synced_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+
+    printf '{"sha":"%s","tree":"%s","tag":%s,"synced_at_utc":"%s","source":"hostgator_sync.sh","workspace_clean":%s}' \
+        "$sha" "$tree" "$tag_json" "$synced_at" "$workspace_clean"
+}
+
+write_remote_release_metadata() {
+    local json metadata_path temp_path
+
+    json=$(release_metadata_json)
+    metadata_path="$APP_ROOT/writable/release-meta.json"
+    temp_path="$APP_ROOT/writable/.release-meta.json.tmp.$$"
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY RUN: would write private release metadata to $APP_ROOT/writable/release-meta.json"
+        return 0
+    fi
+
+    ssh -p "$SSH_PORT" "$SSH_TARGET" "umask 077; mkdir -p -- '$APP_ROOT/writable'; printf '%s\n' '$json' > '$temp_path' && mv -f -- '$temp_path' '$metadata_path'" \
+        || die 'Failed to write remote release metadata'
+}
+
 command -v rsync >/dev/null 2>&1 || die 'rsync is required on the local machine'
 command -v ssh >/dev/null 2>&1 || die 'ssh is required on the local machine'
+command -v git >/dev/null 2>&1 || die 'git is required on the local machine'
 [ -f vendor/autoload.php ] || die 'vendor/autoload.php is missing; run composer install --no-dev --optimize-autoloader first'
 
 if [ -d vendor/phpunit ] || [ -d vendor/phpstan ]; then
@@ -110,6 +153,7 @@ PRIVATE_EXCLUDES=(
     --exclude='writable/backups/*'
     --exclude='writable/restore_points/*'
     --exclude='writable/reports/*'
+    --exclude='writable/release-meta.json'
     --exclude='writable/parochial-report/*'
     --exclude='writable/mail_queue/*'
     --exclude='writable/*.db'
@@ -182,7 +226,9 @@ echo "Syncing public docroot to $SSH_TARGET:$PUBLIC_HTML/"
 
 if [ "$DRY_RUN" -eq 0 ]; then
     ssh -p "$SSH_PORT" "$SSH_TARGET" "test -f $APP_ROOT/app/Config/Paths.php && test -f $PUBLIC_HTML/index.php"
+    write_remote_release_metadata
     echo 'Split-layout sync complete. Next: create/review the private .env, then run the guarded database release block from docs/HOSTGATOR_DEPLOY.md.'
 else
+    write_remote_release_metadata
     echo 'Dry run complete; no files were changed.'
 fi

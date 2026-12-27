@@ -155,6 +155,20 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         chmod($base . '/bin/ssh', 0755);
         chmod($base . '/bin/rsync', 0755);
 
+        $gitCommand = sprintf(
+            'git -C %s init -q && git -C %s config user.email %s && git -C %s config user.name %s && git -C %s add . && git -C %s commit -qm %s',
+            escapeshellarg($base),
+            escapeshellarg($base),
+            escapeshellarg('deployment-test@example.invalid'),
+            escapeshellarg($base),
+            escapeshellarg('Deployment Test'),
+            escapeshellarg($base),
+            escapeshellarg($base),
+            escapeshellarg('initial'),
+        );
+        exec($gitCommand, $gitOutput, $gitExitCode);
+        $this->assertSame(0, $gitExitCode, implode("\n", $gitOutput));
+
         $command = sprintf(
             'env FAKE_LOG=%s FAKE_HTACCESS_CAPTURE=%s HOSTGATOR_SSH=%s PATH=%s bash %s --dry-run --delete-public 2>&1',
             escapeshellarg($log),
@@ -168,6 +182,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         try {
             $this->assertSame(0, $exitCode, implode("\n", $output));
             $this->assertContains('Dry run complete; no files were changed.', $output);
+            $this->assertContains('DRY RUN: would write private release metadata to ekklesia/writable/release-meta.json', $output);
 
             $rsyncLines = array_values(array_filter(
                 explode("\n", (string) file_get_contents($log)),
@@ -178,6 +193,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('--dry-run', $rsyncLines[1]);
             $this->assertStringContainsString('<--exclude=.git>', $rsyncLines[0]);
             $this->assertStringContainsString('<--exclude=error_log>', $rsyncLines[0]);
+            $this->assertStringContainsString('<--exclude=writable/release-meta.json>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:ekklesia/>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:public_html/>', $rsyncLines[1]);
             $this->assertStringContainsString('--delete', $rsyncLines[1]);
@@ -208,13 +224,18 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         $this->assertStringContainsString('--no-tablespaces', $transferScript);
         $this->assertStringContainsString('.ekk-hierarchy-export.XXXXXX', $transferScript);
         $this->assertStringContainsString('deanery', $transferScript);
+
+        $twoFactorHelper = (string) file_get_contents(ROOTPATH . 'build/e2e_fetch_login_2fa.sh');
+        $this->assertStringContainsString('HOSTGATOR_APP_ROOT', $twoFactorHelper);
+        $this->assertStringContainsString('cd "$HOME/$APP_ROOT"', $twoFactorHelper);
+        $this->assertStringNotContainsString('cd ~/ekklesia', $twoFactorHelper);
     }
 
     public function testPublicWebConfigsHardenWwwRedirectIniExposureAndPhp85Directives(): void
     {
         $htaccess = (string) file_get_contents(ROOTPATH . 'public/.htaccess');
         $this->assertStringContainsString('RewriteCond %{DOCUMENT_ROOT}/.maintenance.flag -f', $htaccess);
-        $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/health/?$ [NC]', $htaccess);
+        $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/(?:index\\.php/)?health/?$ [NC]', $htaccess);
         $this->assertStringContainsString('RewriteRule ^ - [R=503,L]', $htaccess);
         $this->assertStringContainsString('RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]', $htaccess);
         $this->assertStringContainsString('<FilesMatch "(^\.user\.ini$|^php\.ini$|\.(env|bak|sql|gz|log)$)">', $htaccess);
