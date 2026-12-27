@@ -322,6 +322,100 @@ restore, so no backup step) — run instead of the block above:
 
 ---
 
+### 2.5 Protected staging topology
+
+Use staging as a production-like validation target, never as a copy of production data. The preferred HostGator layout is completely separate from the production app and docroot:
+
+```text
+~/ekklesia-staging/             private staging application root
+~/staging.ekklessia.online/     preferred staging docroot outside public_html
+https://staging.ekklessia.online/
+```
+
+Required isolation:
+
+- separate cPanel MySQL database and database user;
+- independent `encryption.key` and `encryption.blindIndexKey` generated only for staging;
+- staging-specific SMTP mailbox/API credentials (CI4 Email has no log-only protocol), or log-only SMS where delivery is not under test;
+- no production `.env`, backups, uploads, encrypted contact data, people, profiles, sacraments, donations, pledges, tax IDs, or other production PII copied to staging;
+- `CI_ENVIRONMENT = production` in the staging `.env` so secure cookies, HTTPS enforcement, CSRF behavior, and production boot tripwires match production;
+- edge protection enabled before fixture users are created.
+
+Create `~/staging.ekklessia.online` outside `~/public_html` if cPanel permits it. If cPanel forces the subdomain docroot under `~/public_html`, that is a non-preferred fallback because a future production `--delete-public` sync could delete it; preserve the exact directory with `HOSTGATOR_PUBLIC_PRESERVE_DIRS` and require explicit operator acknowledgement before any production `--delete-public` sync.
+
+#### Database, cron, and first boot
+
+1. In cPanel, create a separate staging MySQL database and user; grant that user only the staging database. Record names in the operator secret manager, not in the repository.
+2. Copy `build/env-templates/staging.env.template` to `~/ekklesia-staging/.env`, replace every `CHANGE_ME`, set `app.baseURL=https://staging.ekklessia.online/`, generate independent encryption keys, and keep the file at mode `0600`.
+3. Run the same guarded migration/bootstrap block used for production from `~/ekklesia-staging`, then verify `migrate:status --all` and `directory:verify-readiness --strict`. Do not run `directory:sync-ueid` against staging unless a directory-import rehearsal explicitly requires synthetic rows derived from public directory data.
+4. Do not use the production first-boot `shield:user create` flow for routine staging smoke. The first bootstrapped system/province/diocese operators are the synthetic accounts created by `StagingSmokeFixtureSeeder` below.
+5. Install only the cron jobs under validation, always substituting `/home1/zhvdeqte/ekklesia-staging` for the production app root. At minimum, use the nightly `backup_database.sh` and monthly `rotate_cron_logs.sh` so backup/restore behavior remains production-like. Enable high-frequency jobs (`events:publish-due`, `sms:process`, `clergy:reconcile-grants`) only when they are part of the staging test plan, and point alert/digest recipients at staging-controlled addresses rather than production operations recipients.
+
+#### Edge protection for staging
+
+Prefer Cloudflare Access when available. The built-in fallback is Apache Basic Auth injected by `hostgator_sync.sh` only when `HOSTGATOR_BASIC_AUTH_FILE` is set. Keep the password file outside every web docroot, for example `~/.htpasswd-ekklesia-staging`; the sync script refuses a password-file path inside the selected docroot or the primary `public_html` docroot:
+
+```bash
+# Run on the staging host in an operator shell. Do not paste the password into chat.
+HTPASSWD_USER='staging-operator'
+read -r -s HTPASSWD_PASSWORD
+export HTPASSWD_USER HTPASSWD_PASSWORD
+php -r 'echo getenv("HTPASSWD_USER"), ":", password_hash(getenv("HTPASSWD_PASSWORD"), PASSWORD_BCRYPT), PHP_EOL;' \
+  > "$HOME/.htpasswd-ekklesia-staging"
+chmod 600 "$HOME/.htpasswd-ekklesia-staging"
+unset HTPASSWD_USER HTPASSWD_PASSWORD
+```
+
+The injected rule protects application routes while leaving minimal `/health` and AutoSSL `acme-challenge` / `pki-validation` paths reachable. Plain-HTTP application requests are redirected to HTTPS before the CodeIgniter front-controller rewrite, and Apache Basic Auth is configured only when the edge request is secure, so edge credentials are never prompted for or accepted over plain public HTTP. Because HostGator may terminate TLS at its nginx cache, the generated rules treat `X-Forwarded-Proto: https` as secure only when the direct peer is loopback or RFC1918 space; public clients cannot spoof that header into a plaintext-auth bypass. If `mod_rewrite` is unexpectedly unavailable, unencrypted non-exempt requests fail closed instead of bypassing edge protection. Sync staging with explicit path overrides:
+
+```bash
+HOSTGATOR_SSH='zhvdeqte@sh00162.hostgator.com' \
+HOSTGATOR_APP_ROOT='ekklesia-staging' \
+HOSTGATOR_PUBLIC_HTML='staging.ekklessia.online' \
+HOSTGATOR_BASIC_AUTH_FILE='.htpasswd-ekklesia-staging' \
+bash build/hostgator_sync.sh --dry-run
+```
+
+Repeat the same command without `--dry-run` only after the operator approves the exact sync plan. For the non-preferred nested-docroot fallback, also set `HOSTGATOR_PUBLIC_PRESERVE_DIRS` on production `--delete-public` syncs to the docroot-relative staging directory.
+
+#### Synthetic staging fixtures
+
+After staging migrations and `DatabaseSeeder` complete, create the synthetic smoke fixtures. Use operator-controlled test mailboxes and generated passwords; do not persist these values in `.env` or shell history:
+
+```bash
+cd "$HOME/ekklesia-staging"
+export STAGING_SYSTEMADMIN_EMAIL='staging-systemadmin@example.invalid'
+export STAGING_PROVINCEADMIN_EMAIL='staging-provinceadmin@example.invalid'
+export STAGING_DIOCESANADMIN_EMAIL='staging-dioceseadmin@example.invalid'
+read -r -s STAGING_SYSTEMADMIN_PASSWORD; export STAGING_SYSTEMADMIN_PASSWORD
+read -r -s STAGING_PROVINCEADMIN_PASSWORD; export STAGING_PROVINCEADMIN_PASSWORD
+read -r -s STAGING_DIOCESANADMIN_PASSWORD; export STAGING_DIOCESANADMIN_PASSWORD
+
+STAGING_FIXTURES_ENABLED=1 /opt/cpanel/ea-php85/root/usr/bin/php spark db:seed StagingSmokeFixtureSeeder
+unset STAGING_FIXTURES_ENABLED STAGING_SYSTEMADMIN_PASSWORD STAGING_PROVINCEADMIN_PASSWORD STAGING_DIOCESANADMIN_PASSWORD
+# Keep the non-secret STAGING_*_EMAIL shell variables only until the smoke
+# environment below has been exported, then unset them as shown there.
+```
+
+The fixture seeder is transactional, idempotent, synthetic-only, and refuses non-CLI execution, non-`staging.*` base URLs, missing `STAGING_FIXTURES_ENABLED=1`, weak/reused passwords, or conflicting primary-admin assignments. It creates a dedicated test province, one vacant test parish, and a separate reference diocese/parish for negative cross-scope smoke. See `docs/SEEDERS.md`. The `.invalid` addresses above are format examples only; use deliverable operator-controlled test mailboxes when validating end-to-end email 2FA delivery.
+
+For protected headless smoke, supply the edge credentials separately from application credentials. `build/e2e_admin_levels_smoke.sh` writes them to a temporary `0600` curl config and never places them in curl process arguments:
+
+```bash
+export BASE_URL='https://staging.ekklessia.online'
+export EDGE_AUTH_USER='staging-operator'
+read -r -s EDGE_AUTH_PASSWORD; export EDGE_AUTH_PASSWORD
+export PARISH_SEARCH_QUERY='staging'
+export PROVINCE_ADMIN_EMAIL="$STAGING_PROVINCEADMIN_EMAIL"
+export DIOCESAN_ADMIN_EMAIL="$STAGING_DIOCESANADMIN_EMAIL"
+# Export the corresponding application passwords in the operator shell.
+export TWO_FACTOR_CODE_CMD="HOSTGATOR_SSH='zhvdeqte@sh00162.hostgator.com' HOSTGATOR_APP_ROOT='ekklesia-staging' bash build/e2e_fetch_login_2fa.sh"
+sh build/e2e_admin_levels_smoke.sh
+unset EDGE_AUTH_PASSWORD PROVINCE_ADMIN_PASSWORD DIOCESAN_ADMIN_PASSWORD   STAGING_SYSTEMADMIN_EMAIL STAGING_PROVINCEADMIN_EMAIL STAGING_DIOCESANADMIN_EMAIL   STAGING_SYSTEMADMIN_PASSWORD STAGING_PROVINCEADMIN_PASSWORD STAGING_DIOCESANADMIN_PASSWORD   STAGING_FIXTURES_ENABLED
+```
+
+---
+
 ## 3. HostGator-specific risks (verify during deploy)
 
 ### 3.1 Split layout, sensitive docroot files, and cached `/public` redirect — HIGHEST RISK
@@ -745,7 +839,7 @@ PHP_BIN='/opt/cpanel/ea-php85/root/usr/bin/php'
 # Public HTTP/HTTPS & directory registration checks:
 BASE_URL='https://ekklessia.online'
 curl -fsS "$BASE_URL/health"                                   # 200 JSON
-curl -fsS "$BASE_URL/register" | grep -q '"parish_ueid":'      # populated parish list
+curl -fsS "$BASE_URL/register/parishes?q=saint&limit=1" | grep -q '"parish_ueid":'  # populated parish lookup
 
 # Security posture tripwire (must return zero matches):
 grep -i 'ProductionSecurityPosture' writable/logs/log-*.log || true
@@ -765,8 +859,8 @@ validation must preserve the real authentication controls and include
 interactive browser verification for any role or flow the script does not cover.
 
 1. Run `sh build/e2e_admin_levels_smoke.sh` against staging before cutover.
-2. On production (`https://ekklessia.online`), verify `/register` contains
-   `"parish_ueid":` via `curl`, then sign in interactively in a browser as
+2. On production (`https://ekklessia.online`), verify the public
+   `/register/parishes` lookup returns `"parish_ueid":` via `curl`, then sign in interactively in a browser as
    `systemadmin`, a `provinceadmin`, and a `dioceseadmin` to verify 2FA/device
    verification, `GET /health/ready` (`database`, `writable`, `directory` all
    `ready`, and `release.sha`/`release.tree` matching the approved release), and

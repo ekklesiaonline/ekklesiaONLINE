@@ -19,6 +19,17 @@ Environment:
                          site silently falls back to the system default PHP and
                          fails the 8.5 version gate. Set to empty only when the
                          host enforces the version another way (e.g. PHP-FPM).
+  HOSTGATOR_BASIC_AUTH_FILE
+                         Optional private htpasswd path relative to the SSH home
+                         directory. When set, the uploaded .htaccess requires
+                         Basic Auth for the application while exempting minimal
+                         /health and AutoSSL certificate-validation paths.
+                         Use only for protected staging; never for production.
+  HOSTGATOR_PUBLIC_PRESERVE_DIRS
+                         Optional comma-separated docroot-relative directory
+                         paths to preserve when --delete-public is used. Use
+                         only for documented hosting constraints; the preferred
+                         staging docroot is outside public_html.
 
 Run this first from the repository root:
   composer install --no-dev --optimize-autoloader --no-interaction
@@ -55,8 +66,10 @@ SSH_TARGET="${HOSTGATOR_SSH:-}"
 SSH_PORT="${HOSTGATOR_SSH_PORT:-22}"
 APP_ROOT="${HOSTGATOR_APP_ROOT:-ekklesia}"
 PUBLIC_HTML="${HOSTGATOR_PUBLIC_HTML:-public_html}"
+BASIC_AUTH_FILE="${HOSTGATOR_BASIC_AUTH_FILE:-}"
 APP_ROOT="${APP_ROOT%/}"
 PUBLIC_HTML="${PUBLIC_HTML%/}"
+BASIC_AUTH_FILE="${BASIC_AUTH_FILE%/}"
 
 [ -n "$SSH_TARGET" ] || { usage >&2; die 'Set HOSTGATOR_SSH=user@host'; }
 
@@ -68,10 +81,23 @@ validate_relative_path() {
     [[ "$value" != /* ]] || die "$name must be relative to the SSH home directory: $value"
     [[ "$value" != *..* ]] || die "$name must not contain '..': $value"
     [[ "$value" != '.' && -n "$value" ]] || die "$name must not be empty"
+    # Require canonical paths so prefix comparisons and rsync anchors match.
+    [[ "$value" != ./* && "$value" != */./* && "$value" != */. && "$value" != *//* ]] \
+        || die "$name must be a canonical path without '.' segments or repeated slashes: $value"
 }
 
 validate_relative_path HOSTGATOR_APP_ROOT "$APP_ROOT"
 validate_relative_path HOSTGATOR_PUBLIC_HTML "$PUBLIC_HTML"
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    validate_relative_path HOSTGATOR_BASIC_AUTH_FILE "$BASIC_AUTH_FILE"
+    if [[ "$BASIC_AUTH_FILE" == "$PUBLIC_HTML" || "$BASIC_AUTH_FILE" == "$PUBLIC_HTML"/* \
+        || "$BASIC_AUTH_FILE" == 'public_html' || "$BASIC_AUTH_FILE" == public_html/* ]]; then
+        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot'
+    fi
+    if [[ "$BASIC_AUTH_FILE" == "$APP_ROOT" || "$BASIC_AUTH_FILE" == "$APP_ROOT"/* ]]; then
+        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside the synced app root (rsync --delete would remove it)'
+    fi
+fi
 if [[ "$APP_ROOT" == "$PUBLIC_HTML" || "$APP_ROOT" == "$PUBLIC_HTML"/* || "$PUBLIC_HTML" == "$APP_ROOT"/* ]]; then
     die 'HOSTGATOR_APP_ROOT and HOSTGATOR_PUBLIC_HTML must be separate, non-nested paths'
 fi
@@ -164,6 +190,18 @@ PRIVATE_EXCLUDES=(
     --exclude='build/.phpunit.cache/'
 )
 
+PUBLIC_PRESERVE_ARGS=()
+PUBLIC_PRESERVE_DIRS="${HOSTGATOR_PUBLIC_PRESERVE_DIRS:-}"
+if [ -n "$PUBLIC_PRESERVE_DIRS" ]; then
+    IFS=',' read -r -a PUBLIC_PRESERVE_ENTRIES <<< "$PUBLIC_PRESERVE_DIRS"
+    for preserve_entry in "${PUBLIC_PRESERVE_ENTRIES[@]}"; do
+        preserve_entry="${preserve_entry%/}"
+        [ -n "$preserve_entry" ] || continue
+        validate_relative_path HOSTGATOR_PUBLIC_PRESERVE_DIRS "$preserve_entry"
+        PUBLIC_PRESERVE_ARGS+=(--exclude="/$preserve_entry/")
+    done
+fi
+
 PUBLIC_ARGS=(
     --include='.well-known/'
     --include='.well-known/security.txt'
@@ -171,6 +209,7 @@ PUBLIC_ARGS=(
     --exclude='cgi-bin/'
     --exclude='php.ini'
     --exclude='.maintenance.flag'
+    "${PUBLIC_PRESERVE_ARGS[@]}"
 )
 if [ "$DELETE_PUBLIC" -eq 1 ]; then
     PUBLIC_ARGS=(--delete "${PUBLIC_ARGS[@]}")
@@ -188,6 +227,45 @@ REMOTE_APP_ROOT="$REMOTE_HOME/$APP_ROOT"
 PUBLIC_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/ekk-hostgator-public.XXXXXX")"
 trap 'rm -rf "$PUBLIC_STAGE"' EXIT HUP INT TERM
 cp -a public/. "$PUBLIC_STAGE/"
+
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    # HostGator can put its nginx cache in front of Apache with TLS terminated
+    # at nginx. Trust X-Forwarded-Proto only when the direct peer is loopback
+    # or RFC1918 space; a public client can never use that header to make an
+    # unencrypted direct request look secure.
+    EDGE_SECURE_EXPR="%{HTTPS} == 'on' || ( tolower(%{HTTP:X-Forwarded-Proto}) == 'https' && ( -R '::1/128' || -R '127.0.0.0/8' || -R '10.0.0.0/8' || -R '172.16.0.0/12' || -R '192.168.0.0/16' ) )"
+
+    mv "$PUBLIC_STAGE/.htaccess" "$PUBLIC_STAGE/.htaccess.base"
+    cat > "$PUBLIC_STAGE/.htaccess" <<EOF
+# Protected staging redirects plain HTTP before any application rewrite. Basic
+# authentication is configured only for requests that are secure at the edge,
+# so Apache never prompts for or accepts edge credentials on an unencrypted
+# public request. When nginx terminates TLS, X-Forwarded-Proto is trusted only
+# from loopback/RFC1918 proxy peers. The minimal health endpoint and
+# certificate-validation paths remain reachable for monitoring and AutoSSL.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond expr "!( $EDGE_SECURE_EXPR )"
+    RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?\$
+    RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
+</IfModule>
+
+# Fail closed if the host ever runs this docroot without mod_rewrite.
+<IfModule !mod_rewrite.c>
+<If "!( $EDGE_SECURE_EXPR )">
+    <RequireAny>
+        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+        Require all denied
+    </RequireAny>
+</If>
+</IfModule>
+EOF
+    cat "$PUBLIC_STAGE/.htaccess.base" >> "$PUBLIC_STAGE/.htaccess"
+    rm "$PUBLIC_STAGE/.htaccess.base"
+fi
+
 cat >> "$PUBLIC_STAGE/.htaccess" <<EOF
 
 <IfModule mod_env.c>
@@ -208,6 +286,29 @@ if [ -n "$PHP_HANDLER" ]; then
   AddHandler $PHP_HANDLER .php .php8 .phtml
 </IfModule>
 # php -- END cPanel-generated handler, do not edit
+EOF
+fi
+
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    cat >> "$PUBLIC_STAGE/.htaccess" <<EOF
+
+# BEGIN ekklesia protected staging authentication
+# Keep the htpasswd file outside the web docroot. Authentication is configured
+# only when the edge request is secure; plain-HTTP application requests are
+# redirected by the first block in this file before they can receive a Basic
+# Auth challenge. The minimal health endpoint and certificate-validation paths
+# remain public.
+<If "$EDGE_SECURE_EXPR">
+    AuthType Basic
+    AuthName "ekklesiaONLINE protected staging"
+    AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
+    <RequireAny>
+        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+        Require valid-user
+    </RequireAny>
+</If>
+# END ekklesia protected staging authentication
 EOF
 fi
 

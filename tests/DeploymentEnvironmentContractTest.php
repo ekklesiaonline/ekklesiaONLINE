@@ -145,7 +145,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         mkdir($base . '/bin', 0777, true);
         copy(ROOTPATH . 'build/hostgator_sync.sh', $base . '/build/hostgator_sync.sh');
         file_put_contents($base . '/public/index.php', "<?php\n");
-        file_put_contents($base . '/public/.htaccess', "base\n");
+        copy(ROOTPATH . 'public/.htaccess', $base . '/public/.htaccess');
         file_put_contents($base . '/vendor/autoload.php', "<?php\n");
 
         $log = $base . '/commands.log';
@@ -170,10 +170,14 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         $this->assertSame(0, $gitExitCode, implode("\n", $gitOutput));
 
         $command = sprintf(
-            'env FAKE_LOG=%s FAKE_HTACCESS_CAPTURE=%s HOSTGATOR_SSH=%s PATH=%s bash %s --dry-run --delete-public 2>&1',
+            'env FAKE_LOG=%s FAKE_HTACCESS_CAPTURE=%s HOSTGATOR_SSH=%s HOSTGATOR_APP_ROOT=%s HOSTGATOR_PUBLIC_HTML=%s HOSTGATOR_BASIC_AUTH_FILE=%s HOSTGATOR_PUBLIC_PRESERVE_DIRS=%s PATH=%s bash %s --dry-run --delete-public 2>&1',
             escapeshellarg($log),
             escapeshellarg($htaccessCapture),
             escapeshellarg('test@example'),
+            escapeshellarg('ekklesia-staging'),
+            escapeshellarg('staging.ekklessia.online'),
+            escapeshellarg('.htpasswd-ekklesia-staging'),
+            escapeshellarg('staging.ekklessia.online'),
             escapeshellarg($base . '/bin' . PATH_SEPARATOR . getenv('PATH')),
             escapeshellarg($base . '/build/hostgator_sync.sh'),
         );
@@ -182,7 +186,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         try {
             $this->assertSame(0, $exitCode, implode("\n", $output));
             $this->assertContains('Dry run complete; no files were changed.', $output);
-            $this->assertContains('DRY RUN: would write private release metadata to ekklesia/writable/release-meta.json', $output);
+            $this->assertContains('DRY RUN: would write private release metadata to ekklesia-staging/writable/release-meta.json', $output);
 
             $rsyncLines = array_values(array_filter(
                 explode("\n", (string) file_get_contents($log)),
@@ -194,8 +198,8 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('<--exclude=.git>', $rsyncLines[0]);
             $this->assertStringContainsString('<--exclude=error_log>', $rsyncLines[0]);
             $this->assertStringContainsString('<--exclude=writable/release-meta.json>', $rsyncLines[0]);
-            $this->assertStringContainsString('<test@example:ekklesia/>', $rsyncLines[0]);
-            $this->assertStringContainsString('<test@example:public_html/>', $rsyncLines[1]);
+            $this->assertStringContainsString('<test@example:ekklesia-staging/>', $rsyncLines[0]);
+            $this->assertStringContainsString('<test@example:staging.ekklessia.online/>', $rsyncLines[1]);
             $this->assertStringContainsString('--delete', $rsyncLines[1]);
             $this->assertStringContainsString('--include=.well-known/', $rsyncLines[1]);
             $this->assertStringContainsString('--include=.well-known/security.txt', $rsyncLines[1]);
@@ -203,9 +207,42 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('cgi-bin/', $rsyncLines[1]);
             $this->assertStringContainsString('php.ini', $rsyncLines[1]);
             $this->assertStringContainsString('.maintenance.flag', $rsyncLines[1]);
+            $this->assertStringContainsString('--exclude=/staging.ekklessia.online/', $rsyncLines[1]);
+
+            $uploadedHtaccess = (string) file_get_contents($htaccessCapture);
             $this->assertStringContainsString(
-                'SetEnv EKKLESIA_APP_ROOT /home/cptest/ekklesia',
-                (string) file_get_contents($htaccessCapture),
+                'SetEnv EKKLESIA_APP_ROOT /home/cptest/ekklesia-staging',
+                $uploadedHtaccess,
+            );
+            $edgeRedirectPosition = (int) strpos($uploadedHtaccess, 'RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]');
+            $this->assertStringNotContainsString(
+                'RewriteCond %{HTTPS} !=on',
+                substr($uploadedHtaccess, 0, $edgeRedirectPosition),
+            );
+            $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]', $uploadedHtaccess);
+            $this->assertStringContainsString('RewriteCond expr "!( %{HTTPS} == \'on\' ||', $uploadedHtaccess);
+            $this->assertStringContainsString('<If "!( %{HTTPS} == \'on\' ||', $uploadedHtaccess);
+            $this->assertStringContainsString('<If "%{HTTPS} == \'on\' ||', $uploadedHtaccess);
+            $this->assertStringContainsString('tolower(%{HTTP:X-Forwarded-Proto}) == \'https\'', $uploadedHtaccess);
+            $this->assertStringContainsString('-R \'127.0.0.0/8\'', $uploadedHtaccess);
+            $this->assertStringContainsString('-R \'192.168.0.0/16\'', $uploadedHtaccess);
+            $this->assertGreaterThan(
+                $edgeRedirectPosition,
+                strpos($uploadedHtaccess, '<If "!( %{HTTPS}') ?: PHP_INT_MAX,
+                'the edge rewrite must stay outside <If> so it shares the front-controller rewrite context',
+            );
+            $this->assertStringContainsString('AuthType Basic', $uploadedHtaccess);
+            $this->assertStringContainsString('AuthUserFile "/home/cptest/.htpasswd-ekklesia-staging"', $uploadedHtaccess);
+            $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"', $uploadedHtaccess);
+            $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"', $uploadedHtaccess);
+            $this->assertStringContainsString('Require valid-user', $uploadedHtaccess);
+            $this->assertStringNotContainsString('Require expr "%{HTTPS} == \'on\'"', $uploadedHtaccess);
+            $this->assertLessThan(
+                strpos($uploadedHtaccess, 'RewriteRule ^([\\s\\S]*)$ index.php/$1 [L,NC,QSA]') ?: PHP_INT_MAX,
+                strpos($uploadedHtaccess, 'RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]'),
+                'the edge HTTPS redirect must run before the CodeIgniter front-controller rewrite',
             );
         } finally {
             $this->removeDirectory($base);
@@ -226,9 +263,24 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         $this->assertStringContainsString('deanery', $transferScript);
 
         $twoFactorHelper = (string) file_get_contents(ROOTPATH . 'build/e2e_fetch_login_2fa.sh');
+        $syncScript = (string) file_get_contents(ROOTPATH . 'build/hostgator_sync.sh');
+        $this->assertStringContainsString('HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot', $syncScript);
+
         $this->assertStringContainsString('HOSTGATOR_APP_ROOT', $twoFactorHelper);
         $this->assertStringContainsString('cd "$HOME/$APP_ROOT"', $twoFactorHelper);
         $this->assertStringNotContainsString('cd ~/ekklesia', $twoFactorHelper);
+
+        $adminSmoke = (string) file_get_contents(ROOTPATH . 'build/e2e_admin_levels_smoke.sh');
+        $this->assertStringContainsString('EDGE_AUTH_USER', $adminSmoke);
+        $this->assertStringContainsString('EDGE_AUTH_PASSWORD', $adminSmoke);
+        $this->assertStringContainsString('curl-edge-auth.conf', $adminSmoke);
+        $this->assertStringContainsString('chmod 600 "$CURL_EDGE_CONFIG"', $adminSmoke);
+        $this->assertStringContainsString('must not contain control characters', $adminSmoke);
+        $this->assertStringContainsString('api_curl() {', $adminSmoke);
+        $this->assertStringContainsString(': > "$COOKIE_FILE"', $adminSmoke);
+        $this->assertStringContainsString('PARISH_SEARCH_QUERY', $adminSmoke);
+        $this->assertStringNotContainsString('q=saint&limit=1', $adminSmoke);
+        $this->assertStringNotContainsString('--user "$EDGE_AUTH_USER', $adminSmoke);
     }
 
     public function testPublicWebConfigsHardenWwwRedirectIniExposureAndPhp85Directives(): void

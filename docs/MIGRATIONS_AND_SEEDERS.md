@@ -45,6 +45,8 @@ Master seeder that orchestrates all other seeders in the correct order:
 3. `ChartAccountCategorySeeder`
 4. `ChartOfAccountsSeeder`
 
+`StagingSmokeFixtureSeeder` is deliberately **not** part of this orchestration. It is an explicit, guarded staging-only fixture seeder; see `docs/SEEDERS.md` and `docs/HOSTGATOR_DEPLOY.md` §2.5.
+
 ### PermissionsAndRolesSeeder
 
 **Command:** `php spark db:seed PermissionsAndRolesSeeder`
@@ -156,6 +158,7 @@ and `localhost.sql` dumps were retired for exactly that reason.)
 - `app/Database/Seeds/DatabaseSeeder.php` (master orchestrator)
 - `app/Database/Seeds/PermissionsAndRolesSeeder.php`
 - `app/Database/Seeds/ProvincesAndDiocesesSeeder.php`
+- `app/Database/Seeds/StagingSmokeFixtureSeeder.php` (guarded staging-only fixtures; never called by the master seeder)
 
 ## Notes
 
