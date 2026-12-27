@@ -18,7 +18,8 @@ class AddParishAdminAssignmentIndex extends Migration
             return;
         }
 
-        $this->forge->addKey('administrative_parish_id', false, false, self::INDEX_NAME, 'profile');
+        $this->forge->addKey('administrative_parish_id', false, false, self::INDEX_NAME);
+        $this->forge->processIndexes('profile');
     }
 
     public function down()
@@ -28,7 +29,7 @@ class AddParishAdminAssignmentIndex extends Migration
         }
 
         if (isset($this->db->getIndexData('profile')[self::INDEX_NAME])) {
-            $this->forge->dropKey('profile', self::INDEX_NAME);
+            $this->forge->dropKey('profile', self::INDEX_NAME, false);
         }
     }
 }
