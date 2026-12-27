@@ -214,11 +214,19 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
                 'SetEnv EKKLESIA_APP_ROOT /home/cptest/ekklesia-staging',
                 $uploadedHtaccess,
             );
-            $this->assertStringContainsString('RewriteCond %{HTTPS} !=on', $uploadedHtaccess);
+            $edgeRedirectPosition = (int) strpos($uploadedHtaccess, 'RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]');
+            $this->assertStringNotContainsString(
+                'RewriteCond %{HTTPS} !=on',
+                substr($uploadedHtaccess, 0, $edgeRedirectPosition),
+            );
             $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$', $uploadedHtaccess);
             $this->assertStringContainsString('RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/', $uploadedHtaccess);
             $this->assertStringContainsString('RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]', $uploadedHtaccess);
-            $this->assertStringContainsString('<If "%{HTTPS} == \'on\'">', $uploadedHtaccess);
+            $this->assertStringContainsString('<If "!( %{HTTPS} == \'on\' ||', $uploadedHtaccess);
+            $this->assertStringContainsString('<If "%{HTTPS} == \'on\' ||', $uploadedHtaccess);
+            $this->assertStringContainsString('tolower(%{HTTP:X-Forwarded-Proto}) == \'https\'', $uploadedHtaccess);
+            $this->assertStringContainsString('-R \'127.0.0.0/8\'', $uploadedHtaccess);
+            $this->assertStringContainsString('-R \'192.168.0.0/16\'', $uploadedHtaccess);
             $this->assertStringContainsString('AuthType Basic', $uploadedHtaccess);
             $this->assertStringContainsString('AuthUserFile "/home/cptest/.htpasswd-ekklesia-staging"', $uploadedHtaccess);
             $this->assertStringContainsString('Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"', $uploadedHtaccess);

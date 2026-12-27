@@ -229,31 +229,37 @@ trap 'rm -rf "$PUBLIC_STAGE"' EXIT HUP INT TERM
 cp -a public/. "$PUBLIC_STAGE/"
 
 if [ -n "$BASIC_AUTH_FILE" ]; then
-    mv "$PUBLIC_STAGE/.htaccess" "$PUBLIC_STAGE/.htaccess.base"
-    cat > "$PUBLIC_STAGE/.htaccess" <<'EOF'
-# Protected staging redirects plain HTTP before any application rewrite. Basic
-# authentication is configured only for HTTPS below, so Apache never prompts
-# for or accepts edge credentials on an unencrypted request. The minimal
-# health endpoint and certificate-validation paths remain reachable for
-# monitoring and AutoSSL.
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-    RewriteCond %{HTTPS} !=on
-    RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?$
-    RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
-</IfModule>
+    # HostGator can put its nginx cache in front of Apache with TLS terminated
+    # at nginx. Trust X-Forwarded-Proto only when the direct peer is loopback
+    # or RFC1918 space; a public client can never use that header to make an
+    # unencrypted direct request look secure.
+    EDGE_SECURE_EXPR="%{HTTPS} == 'on' || ( tolower(%{HTTP:X-Forwarded-Proto}) == 'https' && ( -R '::1/128' || -R '127.0.0.0/8' || -R '10.0.0.0/8' || -R '172.16.0.0/12' || -R '192.168.0.0/16' ) )"
 
-# Fail closed if the host ever runs this docroot without mod_rewrite.
-<IfModule !mod_rewrite.c>
-<If "%{HTTPS} != 'on'">
-    <RequireAny>
-        Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?$#"
-        Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
-        Require all denied
-    </RequireAny>
+    mv "$PUBLIC_STAGE/.htaccess" "$PUBLIC_STAGE/.htaccess.base"
+    cat > "$PUBLIC_STAGE/.htaccess" <<EOF
+# Protected staging redirects plain HTTP before any application rewrite. Basic
+# authentication is configured only for requests that are secure at the edge,
+# so Apache never prompts for or accepts edge credentials on an unencrypted
+# public request. When nginx terminates TLS, X-Forwarded-Proto is trusted only
+# from loopback/RFC1918 proxy peers. The minimal health endpoint and
+# certificate-validation paths remain reachable for monitoring and AutoSSL.
+<If "!( $EDGE_SECURE_EXPR )">
+    <IfModule mod_rewrite.c>
+        RewriteEngine On
+        RewriteCond %{REQUEST_URI} !^/(index[.]php/)?health/?\$
+        RewriteCond %{REQUEST_URI} !^/[.]well-known/(acme-challenge|pki-validation)/
+        RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=308,L]
+    </IfModule>
+
+    # Fail closed if the host ever runs this docroot without mod_rewrite.
+    <IfModule !mod_rewrite.c>
+        <RequireAny>
+            Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+            Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+            Require all denied
+        </RequireAny>
+    </IfModule>
 </If>
-</IfModule>
 EOF
     cat "$PUBLIC_STAGE/.htaccess.base" >> "$PUBLIC_STAGE/.htaccess"
     rm "$PUBLIC_STAGE/.htaccess.base"
@@ -287,10 +293,11 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
 
 # BEGIN ekklesia protected staging authentication
 # Keep the htpasswd file outside the web docroot. Authentication is configured
-# only after TLS is active; plain-HTTP application requests are redirected by
-# the first block in this file before they can receive a Basic Auth challenge.
-# The minimal health endpoint and certificate-validation paths remain public.
-<If "%{HTTPS} == 'on'">
+# only when the edge request is secure; plain-HTTP application requests are
+# redirected by the first block in this file before they can receive a Basic
+# Auth challenge. The minimal health endpoint and certificate-validation paths
+# remain public.
+<If "$EDGE_SECURE_EXPR">
     AuthType Basic
     AuthName "ekklesiaONLINE protected staging"
     AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
