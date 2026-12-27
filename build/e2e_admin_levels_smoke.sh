@@ -9,18 +9,74 @@ set -eu
 
 CURL_CONNECT_TIMEOUT="${CURL_CONNECT_TIMEOUT:-5}"
 CURL_MAX_TIME="${CURL_MAX_TIME:-20}"
+EDGE_AUTH_USER="${EDGE_AUTH_USER:-}"
+EDGE_AUTH_PASSWORD="${EDGE_AUTH_PASSWORD:-}"
+PARISH_SEARCH_QUERY="${PARISH_SEARCH_QUERY:-saint}"
+case "$PARISH_SEARCH_QUERY" in
+  ''|*[!A-Za-z0-9_-]*)
+    echo "ERROR: PARISH_SEARCH_QUERY must contain only letters, numbers, underscores, or hyphens" >&2
+    exit 1
+    ;;
+esac
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ekk-admin-smoke.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 COOKIE_FILE="$TMP_DIR/cookie.txt"
 LOGIN_HTML="$TMP_DIR/login.html"
 LOGIN_RESP="$TMP_DIR/login-response.txt"
 REPORT="$TMP_DIR/report.txt"
+CURL_EDGE_CONFIG=""
+
+curl_config_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+if [ -n "$EDGE_AUTH_USER" ] || [ -n "$EDGE_AUTH_PASSWORD" ]; then
+  if [ -z "$EDGE_AUTH_USER" ] || [ -z "$EDGE_AUTH_PASSWORD" ]; then
+    echo "ERROR: EDGE_AUTH_USER and EDGE_AUTH_PASSWORD must be set together" >&2
+    exit 1
+  fi
+  case "$EDGE_AUTH_USER" in
+    *:*)
+      echo "ERROR: EDGE_AUTH_USER must not contain a colon" >&2
+      exit 1
+      ;;
+  esac
+  edge_auth_newline='
+'
+  case "$EDGE_AUTH_USER$EDGE_AUTH_PASSWORD" in
+    *"$edge_auth_newline"*)
+      echo "ERROR: EDGE_AUTH_USER and EDGE_AUTH_PASSWORD must not contain control characters" >&2
+      exit 1
+      ;;
+  esac
+  if printf '%s%s' "$EDGE_AUTH_USER" "$EDGE_AUTH_PASSWORD" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    echo "ERROR: EDGE_AUTH_USER and EDGE_AUTH_PASSWORD must not contain control characters" >&2
+    exit 1
+  fi
+  CURL_EDGE_CONFIG="$TMP_DIR/curl-edge-auth.conf"
+  printf 'user = "%s:%s"\n' \
+    "$(curl_config_escape "$EDGE_AUTH_USER")" \
+    "$(curl_config_escape "$EDGE_AUTH_PASSWORD")" > "$CURL_EDGE_CONFIG"
+  chmod 600 "$CURL_EDGE_CONFIG"
+fi
+
+api_curl() {
+  if [ -n "$CURL_EDGE_CONFIG" ]; then
+    curl --config "$CURL_EDGE_CONFIG" "$@"
+  else
+    curl "$@"
+  fi
+}
 
 login_as() {
   email="$1"
   password="$2"
 
-  curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  # Each role must authenticate from an anonymous client state; otherwise
+  # Shield redirects /login to the already-authenticated dashboard.
+  : > "$COOKIE_FILE"
+
+  api_curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -c "$COOKIE_FILE" "$BASE_URL/login" -o "$LOGIN_HTML"
   csrf_line=$(grep -m1 -o 'name="[A-Za-z0-9_]*" value="[A-Za-z0-9]*"' "$LOGIN_HTML" || true)
   csrf_name=$(printf '%s' "$csrf_line" | sed -E 's/name="([A-Za-z0-9_]*)" value="([A-Za-z0-9]*)"/\1/')
@@ -31,7 +87,7 @@ login_as() {
     return 1
   fi
 
-  curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -i -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/login" \
     --data-urlencode "email=$email" \
     --data-urlencode "password=$password" \
@@ -63,7 +119,7 @@ complete_login_action() {
 
   ACTION_HTML="$TMP_DIR/action.html"
   VERIFY_HTML="$TMP_DIR/verify.html"
-  curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  api_curl --fail --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -b "$COOKIE_FILE" -c "$COOKIE_FILE" "$BASE_URL/auth/a/show" -o "$ACTION_HTML"
 
   # Submit the email-confirm form so handle() actually sends the code.
@@ -74,7 +130,7 @@ complete_login_action() {
     echo "ERROR: unable to parse auth-action CSRF token" >&2
     return 1
   fi
-  curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/auth/a/handle" \
     --data-urlencode "email=$email" \
     --data-urlencode "$sc_name=$sc_val" -o "$VERIFY_HTML"
@@ -102,7 +158,7 @@ complete_login_action() {
   # Keep the live code out of process arguments (visible via ps) — pass
   # it to curl through a file inside the 0700 mktemp dir instead.
   printf '%s' "$code" > "$TMP_DIR/twofa_code"
-  curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -i -b "$COOKIE_FILE" -c "$COOKIE_FILE" -X POST "$BASE_URL/auth/a/verify" \
     --data-urlencode "token@$TMP_DIR/twofa_code" \
     --data-urlencode "$ac_name=$ac_val" > "$TMP_DIR/action-resp.txt"
@@ -119,7 +175,7 @@ check_get() {
   label="$1"
   path="$2"
   expected="$3"
-  code=$(curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  code=$(api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     -o /dev/null -w '%{http_code}' -b "$COOKIE_FILE" -c "$COOKIE_FILE" "$BASE_URL$path")
   echo "${label}_HTTP=$code EXPECTED=$expected" >> "$REPORT"
   if [ "$code" != "$expected" ]; then
@@ -131,7 +187,7 @@ check_get() {
 # Shield's permission filter redirects (302) browser GETs it denies; it does not
 # return 403. Province admins may view /liturgical-source (read-only).
 REGISTER_HTML="$TMP_DIR/register.html"
-register_code=$(curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+register_code=$(api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
   -o "$REGISTER_HTML" -w '%{http_code}' "$BASE_URL/register")
 echo "PUBLIC_REGISTER_HTTP=$register_code EXPECTED=200" >> "$REPORT"
 if [ "$register_code" != "200" ]; then
@@ -141,8 +197,8 @@ fi
 # Parish data is not inlined into /register (the directory outgrew the inline
 # preload threshold); the page searches via the public JSON endpoint instead.
 PARISH_SEARCH_JSON="$TMP_DIR/parish-search.json"
-parish_search_code=$(curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-  -o "$PARISH_SEARCH_JSON" -w '%{http_code}' "$BASE_URL/register/parishes?q=saint&limit=1")
+parish_search_code=$(api_curl --silent --show-error --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+  -o "$PARISH_SEARCH_JSON" -w '%{http_code}' "$BASE_URL/register/parishes?q=$PARISH_SEARCH_QUERY&limit=1")
 echo "PUBLIC_REGISTER_PARISH_SEARCH_HTTP=$parish_search_code EXPECTED=200" >> "$REPORT"
 if [ "$parish_search_code" != "200" ]; then
   echo "ERROR: PUBLIC_REGISTER_PARISH_SEARCH returned $parish_search_code; expected 200" >&2

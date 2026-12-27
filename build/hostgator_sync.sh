@@ -19,6 +19,17 @@ Environment:
                          site silently falls back to the system default PHP and
                          fails the 8.5 version gate. Set to empty only when the
                          host enforces the version another way (e.g. PHP-FPM).
+  HOSTGATOR_BASIC_AUTH_FILE
+                         Optional private htpasswd path relative to the SSH home
+                         directory. When set, the uploaded .htaccess requires
+                         Basic Auth for the application while exempting minimal
+                         /health and AutoSSL certificate-validation paths.
+                         Use only for protected staging; never for production.
+  HOSTGATOR_PUBLIC_PRESERVE_DIRS
+                         Optional comma-separated docroot-relative directory
+                         paths to preserve when --delete-public is used. Use
+                         only for documented hosting constraints; the preferred
+                         staging docroot is outside public_html.
 
 Run this first from the repository root:
   composer install --no-dev --optimize-autoloader --no-interaction
@@ -55,8 +66,10 @@ SSH_TARGET="${HOSTGATOR_SSH:-}"
 SSH_PORT="${HOSTGATOR_SSH_PORT:-22}"
 APP_ROOT="${HOSTGATOR_APP_ROOT:-ekklesia}"
 PUBLIC_HTML="${HOSTGATOR_PUBLIC_HTML:-public_html}"
+BASIC_AUTH_FILE="${HOSTGATOR_BASIC_AUTH_FILE:-}"
 APP_ROOT="${APP_ROOT%/}"
 PUBLIC_HTML="${PUBLIC_HTML%/}"
+BASIC_AUTH_FILE="${BASIC_AUTH_FILE%/}"
 
 [ -n "$SSH_TARGET" ] || { usage >&2; die 'Set HOSTGATOR_SSH=user@host'; }
 
@@ -72,6 +85,13 @@ validate_relative_path() {
 
 validate_relative_path HOSTGATOR_APP_ROOT "$APP_ROOT"
 validate_relative_path HOSTGATOR_PUBLIC_HTML "$PUBLIC_HTML"
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    validate_relative_path HOSTGATOR_BASIC_AUTH_FILE "$BASIC_AUTH_FILE"
+    if [[ "$BASIC_AUTH_FILE" == "$PUBLIC_HTML" || "$BASIC_AUTH_FILE" == "$PUBLIC_HTML"/* \
+        || "$BASIC_AUTH_FILE" == 'public_html' || "$BASIC_AUTH_FILE" == public_html/* ]]; then
+        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot'
+    fi
+fi
 if [[ "$APP_ROOT" == "$PUBLIC_HTML" || "$APP_ROOT" == "$PUBLIC_HTML"/* || "$PUBLIC_HTML" == "$APP_ROOT"/* ]]; then
     die 'HOSTGATOR_APP_ROOT and HOSTGATOR_PUBLIC_HTML must be separate, non-nested paths'
 fi
@@ -164,6 +184,18 @@ PRIVATE_EXCLUDES=(
     --exclude='build/.phpunit.cache/'
 )
 
+PUBLIC_PRESERVE_ARGS=()
+PUBLIC_PRESERVE_DIRS="${HOSTGATOR_PUBLIC_PRESERVE_DIRS:-}"
+if [ -n "$PUBLIC_PRESERVE_DIRS" ]; then
+    IFS=',' read -r -a PUBLIC_PRESERVE_ENTRIES <<< "$PUBLIC_PRESERVE_DIRS"
+    for preserve_entry in "${PUBLIC_PRESERVE_ENTRIES[@]}"; do
+        preserve_entry="${preserve_entry%/}"
+        [ -n "$preserve_entry" ] || continue
+        validate_relative_path HOSTGATOR_PUBLIC_PRESERVE_DIRS "$preserve_entry"
+        PUBLIC_PRESERVE_ARGS+=(--exclude="/$preserve_entry/")
+    done
+fi
+
 PUBLIC_ARGS=(
     --include='.well-known/'
     --include='.well-known/security.txt'
@@ -171,6 +203,7 @@ PUBLIC_ARGS=(
     --exclude='cgi-bin/'
     --exclude='php.ini'
     --exclude='.maintenance.flag'
+    "${PUBLIC_PRESERVE_ARGS[@]}"
 )
 if [ "$DELETE_PUBLIC" -eq 1 ]; then
     PUBLIC_ARGS=(--delete "${PUBLIC_ARGS[@]}")
@@ -208,6 +241,25 @@ if [ -n "$PHP_HANDLER" ]; then
   AddHandler $PHP_HANDLER .php .php8 .phtml
 </IfModule>
 # php -- END cPanel-generated handler, do not edit
+EOF
+fi
+
+if [ -n "$BASIC_AUTH_FILE" ]; then
+    cat >> "$PUBLIC_STAGE/.htaccess" <<EOF
+
+# BEGIN ekklesia protected staging authentication
+# Keep the htpasswd file outside the web docroot. The minimal health endpoint
+# and certificate-validation paths remain reachable; every application route
+# requires edge authentication before CodeIgniter executes.
+AuthType Basic
+AuthName "ekklesiaONLINE protected staging"
+AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
+<RequireAny>
+    Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
+    Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
+    Require valid-user
+</RequireAny>
+# END ekklesia protected staging authentication
 EOF
 fi
 
