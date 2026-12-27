@@ -176,14 +176,17 @@ export DIOCESAN_ADMIN_PASSWORD='...'
    php spark routes > /tmp/routes_after_deploy.txt
    ```
 
-8. Remove the temporary edge/load-balancer maintenance guard after file synchronization and before authenticated validation, while leaving application maintenance enabled. Run admin-level smoke assertions:
+8. Remove the temporary edge/load-balancer maintenance guard after file synchronization and before authenticated validation, while leaving application maintenance enabled. Application maintenance only admits public allowlisted paths and `system.admin` users, so `build/e2e_admin_levels_smoke.sh` (anonymous `/register`, provinceadmin and dioceseadmin dashboards) cannot pass inside the maintenance window. Run the full scripted matrix against staging with maintenance off before the window:
 
    ```bash
-   sh build/e2e_admin_levels_smoke.sh
+   sh build/e2e_admin_levels_smoke.sh   # staging target, maintenance off
    ```
+
+   In production, during maintenance, limit validation to the system-administrator readiness and release-identity checks in step 9. Run the production public and scoped-role checks in step 11 after the controlled reopen.
 
 9. Sign in as a system administrator and request `GET /health/ready`. It must return HTTP 200 with `database`, `writable`, and `directory` marked `ready`. For releases deployed by `build/hostgator_sync.sh` after release metadata was introduced, its `release` object must be `present`, `workspace_clean` must be true, and `release.sha`/`release.tree` must exactly match the approved immutable release. Missing, invalid, dirty, or mismatched release metadata is a production no-go.
 10. After explicit go approval, disable application maintenance mode if it was enabled (`php spark system:maintenance off`). Confirm no edge/load-balancer maintenance guard remains enabled.
+11. Immediately after reopening, run the production public and scoped-role smoke checks (public `/register`, provinceadmin and dioceseadmin dashboards, or `sh build/e2e_admin_levels_smoke.sh` against production). Any failure triggers the rollback procedure.
 
 ## 6. Health Endpoints
 
@@ -358,20 +361,6 @@ The probe executes three checks:
 
 Custom parameters (`REQUESTS`, `TARGET_PATH`, `LOGIN_REQUESTS`, `ANON_REQUESTS`, `DIOCESE_ID`) can be passed via environment variables to tune burst size and target. The output report contains status codes only — no cookies, headers, CSRF tokens, or response bodies. It must never target production.
 
-## 10A. Protected Staging Environment
-
-Staging is the preferred target for mutating release smoke and must remain production-like without containing production data. Use the HostGator topology in `docs/HOSTGATOR_DEPLOY.md` §2.5:
-
-- private app root `~/ekklesia-staging` and preferred docroot `~/staging.ekklessia.online` outside `~/public_html`;
-- `https://staging.ekklessia.online/` as `app.baseURL` with `CI_ENVIRONMENT = production`;
-- a separate MySQL database/user, independent encryption and blind-index keys, and staging-specific mail credentials (CI4 Email has no log-only protocol) plus log-only SMS where appropriate;
-- Cloudflare Access preferred, or the `HOSTGATOR_BASIC_AUTH_FILE` Apache Basic Auth fallback injected by `build/hostgator_sync.sh`;
-- no production `.env`, backups, uploads, encrypted contact data, users, people, sacraments, donations, pledges, tax IDs, or other PII copied to staging.
-
-After migrations and `DatabaseSeeder`, synthetic smoke users, the vacant test parish, and the separate reference diocese/parish used for negative cross-scope smoke may be created only with the guarded `StagingSmokeFixtureSeeder`; see `docs/SEEDERS.md`. `STAGING_FIXTURES_ENABLED` and fixture passwords are shell-only inputs and must never be persisted in `.env`, committed, or printed in evidence.
-
-For headless admin smoke against Basic-Auth-protected staging, use `EDGE_AUTH_USER` / `EDGE_AUTH_PASSWORD` for the edge credential and the fixture application credentials for `PROVINCE_ADMIN_*` and `DIOCESAN_ADMIN_*`. Set `PARISH_SEARCH_QUERY=staging` for the synthetic directory and use `HOSTGATOR_APP_ROOT=ekklesia-staging` in `TWO_FACTOR_CODE_CMD` so `build/e2e_fetch_login_2fa.sh` reads the staging database. Edge credentials, application credentials, cookies, CSRF tokens, and 2FA codes must not appear in retained evidence.
-
 ## 11. Edge Protection and Monitoring
 
 - Reverse-proxy rate limits and body controls: `build/nginx/ekklesiaONLINE-rate-limit.conf`.
@@ -418,22 +407,22 @@ Do not run `php spark config:check Email`; it prints resolved secrets.
 - [x] Compare local `.env` with `.env.example` without printing secret values. *(Verified 2026-11-21 and re-checked 2026-12-05; `build/env-templates/` drafted with full key parity)*
 - [x] Replace `family.enforceSingleFamilyMembership` with `families.enforceSingleFamilyMembership` and record the local policy decision. *(Legacy `family.*` key absent; decision recorded 2026-11-22: enable `families.enforceSingleFamilyMembership = 1` after target-DB duplicate audit)*
 - [x] Confirm local development environment, base URL, database, independent encryption keys, monitoring, and rate limits. *(Local dev `.env` verified 2026-12-05; note `encryption.blindIndexKey` is unset locally and must be distinct on prod — confirmed set on prod 2026-12-04)*
-- [~] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values. *(Re-provisioning authorized 2026-12-27 for the v1.2.0 release program; pending execution under §10A and `docs/HOSTGATOR_DEPLOY.md` §2.5)*
+- [~] Configure staging with `CI_ENVIRONMENT = production`, HTTPS URL, trusted proxies, MySQL, independent encryption keys, SMTP, monitoring, audit, and backup values. *(Deferred — staging re-provisioning cancelled by operator 2026-12-04)*
 - [x] Confirm production keeps `security.disableDeviceVerificationForTesting` absent or `0`/`false`, `CI_ENVIRONMENT = production`, and `app.baseURL` on `https://` (with HTTPS enforced); confirm the production log contains no critical `ProductionSecurityPosture` warning after boot. *(Verified 2026-12-06T01:57Z on `sh00162.hostgator.com`: `CI_ENVIRONMENT=production`, `app.baseURL=https://ekklessia.online/`, `app.forceGlobalSecureRequests=true`, `security.disableDeviceVerificationForTesting=0`, `http://` → `307 https://`, zero `ProductionSecurityPosture` warnings in `writable/logs/log-*.log`. Staging N/A — deferred 2026-12-04.)*
 - [x] Repeat the environment review with production-specific secrets and confirm no `CHANGE_ME` values remain. *(Verified 2026-12-06T01:57Z: `CHANGE_ME_keys=none`, independent 72-char `encryption.key` and `encryption.blindIndexKey` set.)*
 - [x] Confirm production `.env` is untracked, writable directories have service-account ownership/group access without world-writable permissions, and `GET /health/ready` succeeds under the web-service identity (`writable.status = ready`). *(Verified 2026-12-06T01:57Z: `.env` `-rw------- zhvdeqte`, `writable/backups` `drwx------`, zero world-writable dirs under `writable/`, `GET /health/ready` `writable: ready`.)*
 - [x] Audit and remediate multiple family memberships on the production DB (`SELECT user_id, COUNT(DISTINCT family_id) AS family_count FROM family_member GROUP BY user_id HAVING family_count > 1;`). *(Verified 2026-12-06T01:57Z: `family_member total rows: 0`, `users in >1 family: 0`, and `families.enforceSingleFamilyMembership=1` active in prod `.env`.)*
 - [x] Decide and document whether `families.enforceSingleFamilyMembership = 1`. *(Decision recorded 2026-11-22 and verified active `=1` on prod 2026-12-06T01:57Z.)*
 
-**Known blockers:** Protected staging re-provisioning is authorized but pending for the v1.2.0 release program; production Session 3 evidence remains complete.
+**Known blockers:** None (Session 3 complete for production; staging deferred 2026-12-04).
 
-**Completion:** [x] Local works; [~] staging re-provisioning pending; [x] production complete; [x] no deployment placeholders confirmed on prod; [x] family policy documented.
+**Completion:** [x] Local works; [~] staging deferred (cancelled 2026-12-04); [x] production complete; [x] no deployment placeholders confirmed on prod; [x] family policy documented.
 
 ### Session 4 — Configure protected GitHub staging
 
-*(Old staging decommissioned 2026-11-23; replacement staging was cancelled on 2026-12-04 but re-provisioning was authorized on 2026-12-27 for the v1.2.0 release program.)*
+*(Decommissioned 2026-11-23; replacement staging cancelled by operator 2026-12-04 — deferred / N/A unless staging is revived.)*
 
-No workflow consumes the GitHub `staging` environment any more; the probe runs manually with shell variables. If a GitHub `staging` environment is recreated, keep its branch policy restricted to `main` and store only shell-consumed secret names there. The HostGator protected staging topology and synthetic fixture requirements in §10A are prerequisites for the v1.2.0 authorization smoke.
+No workflow consumes the GitHub `staging` environment any more; the probe runs manually with shell variables. If a `staging` environment still exists, keep its branch policy restricted to `main` or delete it — it is not a completion requirement.
 
 - [ ] Store the staging test credentials (`BASE_URL`, `LOGIN_EMAIL`, `LOGIN_PASSWORD`) in the operator secret manager, with modification restricted to maintainers.
 - [ ] Point `BASE_URL` at a staging origin that bypasses Nginx edge rate limits, so the probe exercises the application limiter (see the edge playbook, section 3).
@@ -460,7 +449,7 @@ No workflow consumes the GitHub `staging` environment any more; the probe runs m
 
 ### Session 6 — Validate production application flows
 
-*(Initial-launch validation executed against production `ekklessia.online` because staging was unavailable in 2026-12. For v1.2.0 and later authorization- or data-mutating releases, execute the mutating smoke matrix on protected staging first per §10A; production receives only the controlled rollout and narrowly scoped validation.)*
+*(Staging deferred 2026-12-04; execute against production `ekklessia.online` during cutover / post-deploy validation.)*
 
 - [x] Confirm unauthenticated `GET /health` returns minimal HTTP 200 JSON without versions, paths, or configuration values. *(Verified 2026-12-06T01:57:35+00:00: HTTP 200 `{"success":true,"status":"healthy","message":"Application is healthy.",...}`; `http://` → `307 https://`; docroot isolation `/.env` → `406`, `/composer.json` → `404`.)*
 - [ ] Enable maintenance mode, confirm `/health` still returns HTTP 200, and disable maintenance mode afterward.
