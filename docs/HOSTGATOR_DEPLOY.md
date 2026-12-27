@@ -106,6 +106,12 @@ While syncing, `hostgator_sync.sh` injects:
 - the cPanel MultiPHP `ea-php85___lsphp` `AddHandler` block (§3.7) so rsync
   never reverts the web SAPI to ea-php83.
 
+After both transfers complete, the script atomically writes private
+`writable/release-meta.json` with the deployed commit/tree, optional exact tag,
+sync timestamp, source, and workspace-clean boolean. This file is deliberately
+excluded from rsync and is never web-accessible; verify it through the private
+`release` object in systemadmin-only `GET /health/ready` after migrations.
+
 The script refuses to sync a `vendor/` tree containing PHPUnit or PHPStan. If
 `HOSTGATOR_APP_ROOT` or `HOSTGATOR_PUBLIC_HTML` differ from the defaults, export
 both before running the script and verify the injected `SetEnv` path after upload.
@@ -162,16 +168,21 @@ code and migrating, and disable it only after post-deploy checks pass:
     returning HTTP 503 (`errors/maintenance` or JSON for AJAX) to everyone else.
 - **Hard edge fallback (optional during large file syncs):** `public/.htaccess`
   ships with a built-in `503` rewrite guard triggered by the sentinel file
-  `~/public_html/.maintenance.flag` (exempting `/health`), and
-  `build/hostgator_sync.sh` preserves `.maintenance.flag` across syncs (even
-  with `--delete-public`) so replacing `.htaccess` never lifts the guard
-  early. Touch `~/public_html/.maintenance.flag` before syncing, and remove it
-  (`rm -f ~/public_html/.maintenance.flag`) **only after** `hostgator_sync.sh`,
-  the guarded database release (§2.4), and post-deploy readiness checks succeed.
-  On a first deploy from an older `.htaccess` that does not yet contain the
-  sentinel rule, rely on application maintenance mode (`system:maintenance on`)
-  as the primary gate. If the currently deployed code predates that command,
-  use the System Settings UI until the release containing it is in place.
+  `~/public_html/.maintenance.flag` (exempting `/health`, including the
+  internal `/index.php/health` rewrite), and `build/hostgator_sync.sh`
+  preserves `.maintenance.flag` across syncs (even with `--delete-public`) so
+  replacing `.htaccess` never lifts the guard early. Touch
+  `~/public_html/.maintenance.flag` immediately before syncing, confirm
+  `GET /health` still returns HTTP 200, and remove it
+  (`rm -f ~/public_html/.maintenance.flag`) as soon as `hostgator_sync.sh`
+  completes. The edge guard blocks login and authenticated `/health/ready`, so
+  it must not remain in place for the guarded database release or smoke
+  validation; application maintenance mode remains the primary gate until
+  explicit go approval. On a first deploy from an older `.htaccess` that does
+  not yet contain the sentinel rule, rely on application maintenance mode
+  (`system:maintenance on`) as the primary gate. If the currently deployed code
+  predates that command, use the System Settings UI until the release containing
+  it is in place.
 
 ### 2.4 Environment setup and guarded database release
 
@@ -738,21 +749,28 @@ curl -fsS "$BASE_URL/register" | grep -q '"parish_ueid":'      # populated paris
 
 # Security posture tripwire (must return zero matches):
 grep -i 'ProductionSecurityPosture' writable/logs/log-*.log || true
+
+# Private release metadata written by hostgator_sync.sh (do not print secrets):
+test -s writable/release-meta.json
 ```
 
-**Production smoke test caveat (`build/e2e_admin_levels_smoke.sh`):**
+**Smoke test boundary (`build/e2e_admin_levels_smoke.sh`):**
 `build/e2e_admin_levels_smoke.sh` uses headless `curl` login (`POST /login`)
-without email OTP entry, so it is designed for **staging** (where 2FA/device
-verification may use a mail catcher or staging config). On **production**, do
-**not** disable `security.login_2fa_scope` or `deviceVerification` to force the
-script to pass — instead:
+and can complete Shield email 2FA when `TWO_FACTOR_CODE_CMD` is set, normally
+to `HOSTGATOR_SSH=... bash build/e2e_fetch_login_2fa.sh`. The helper honors
+`HOSTGATOR_APP_ROOT` for staging/private app roots. Do **not** disable
+`security.login_2fa_scope` or `deviceVerification` to force the script to pass.
+Staging remains the preferred target for repeated headless smoke; production
+validation must preserve the real authentication controls and include
+interactive browser verification for any role or flow the script does not cover.
 
 1. Run `sh build/e2e_admin_levels_smoke.sh` against staging before cutover.
 2. On production (`https://ekklessia.online`), verify `/register` contains
    `"parish_ueid":` via `curl`, then sign in interactively in a browser as
    `systemadmin`, a `provinceadmin`, and a `dioceseadmin` to verify 2FA/device
    verification, `GET /health/ready` (`database`, `writable`, `directory` all
-   `ready`), and scoped dashboard/route boundaries.
+   `ready`, and `release.sha`/`release.tree` matching the approved release), and
+   scoped dashboard/route boundaries.
 3. Confirm SMTP delivery with a real test message, verify `www.` redirects to
    the apex HTTPS URL (§3.2), and confirm real client IPs appear in
    `audit_logs` / `auth_logins.ip_address`.
@@ -766,7 +784,7 @@ Go/no-go signals specific to this host:
 - `ProductionSecurityPosture` critical log absent from `writable/logs/`
 - `"$PHP_BIN" spark migrate:status --all` shows 0 pending
 - `"$PHP_BIN" spark directory:verify-readiness --strict` exits 0 (`province`, `diocese`, and active linked `parish` all populated; zero orphaned rows and zero placeholder sample dioceses)
-- `GET /health/ready` as `systemadmin` returns 200 with `database`, `writable`, and `directory` all `ready`
+- `GET /health/ready` as `systemadmin` returns 200 with `database`, `writable`, and `directory` all `ready`, plus `release.sha`/`release.tree` matching the approved release and `release.workspace_clean=true`
 - Live SMTP test email succeeds and passes SPF/DKIM/DMARC
 - Cron entries produce clean log output within their window (no PHP 8.3 version-gate errors)
 

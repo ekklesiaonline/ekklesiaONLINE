@@ -34,6 +34,7 @@ composer.phar
 /writable/*.sqlite3
 /writable/routes_after_rollout.txt
 /writable/release-builds/
+/writable/release-meta.json
 
 # User-generated public uploads
 /public/uploads/

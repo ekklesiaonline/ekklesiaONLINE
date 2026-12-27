@@ -128,12 +128,14 @@ export DIOCESAN_ADMIN_PASSWORD='...'
 
 ## 5. Deployment
 
-1. Enable maintenance mode at the load balancer or web server edge. When application maintenance mode is also required for migrations or smoke checks, use the canonical command rather than direct database writes:
+1. Enable application maintenance mode for migrations and authenticated smoke checks using the canonical command rather than direct database writes:
 
    ```bash
    php spark system:maintenance on --message "Scheduled maintenance. Please check back soon."
    php spark system:maintenance status
    ```
+
+   Edge/load-balancer maintenance may additionally be used for the infrastructure file-sync window, but it must not remain enabled during authenticated validation: it normally blocks login and `/health/ready`. Public `/health` must remain available while the edge guard is enabled; if it returns 503 because of the edge rule, stop and treat the deployment as a no-go until the rule is corrected.
 
 2. Confirm unauthenticated liveness remains available:
 
@@ -174,14 +176,14 @@ export DIOCESAN_ADMIN_PASSWORD='...'
    php spark routes > /tmp/routes_after_deploy.txt
    ```
 
-8. Run admin-level smoke assertions:
+8. Remove the temporary edge/load-balancer maintenance guard after file synchronization and before authenticated validation, while leaving application maintenance enabled. Run admin-level smoke assertions:
 
    ```bash
    sh build/e2e_admin_levels_smoke.sh
    ```
 
-9. Sign in as a system administrator and request `GET /health/ready`. It must return HTTP 200 with `database`, `writable`, and `directory` marked `ready`.
-10. Disable application maintenance mode if it was enabled (`php spark system:maintenance off`), then disable edge maintenance mode.
+9. Sign in as a system administrator and request `GET /health/ready`. It must return HTTP 200 with `database`, `writable`, and `directory` marked `ready`. For releases deployed by `build/hostgator_sync.sh` after release metadata was introduced, its `release` object must be `present`, `workspace_clean` must be true, and `release.sha`/`release.tree` must exactly match the approved immutable release. Missing, invalid, dirty, or mismatched release metadata is a production no-go.
+10. After explicit go approval, disable application maintenance mode if it was enabled (`php spark system:maintenance off`). Confirm no edge/load-balancer maintenance guard remains enabled.
 
 ## 6. Health Endpoints
 
@@ -196,14 +198,15 @@ export DIOCESAN_ADMIN_PASSWORD='...'
 
 - Requires a Shield session and `system.admin` permission.
 - Checks database connectivity, required writable runtime directories, and directory hierarchy readiness (populated `province`, `diocese`, and at least one active, non-deleted `parish` linked to a valid `diocese` → `province` parent chain).
+- Includes a private `release` object when `writable/release-meta.json` was written by `build/hostgator_sync.sh`; the object is limited to the deployed commit/tree, optional tag, sync timestamp, source, and workspace-clean boolean.
 - Returns HTTP 200 when ready or HTTP 503 with stable error code `HEALTH_READINESS_FAILED`.
-- Never returns raw exception or SQL text.
+- Never returns raw exception, SQL text, filesystem paths, hostnames, environment values, credentials, or secrets.
 
 ## 7. Post-Deployment Validation
 
 - Public liveness returns 200 through the external load balancer.
 - `php spark directory:verify-readiness --strict` exits 0 (`province`, `diocese`, and active linked `parish` rows populated, zero orphans, zero placeholder sample dioceses).
-- Protected readiness returns 200 for a system administrator (`database`, `writable`, and `directory` all `ready`).
+- Protected readiness returns 200 for a system administrator (`database`, `writable`, and `directory` all `ready`), with `release.sha` and `release.tree` matching the approved release when release metadata is required for the deployment.
 - Province and diocesan administrator login and scope assertions pass.
 - Critical create/update/delete AJAX flows return their documented contracts.
 - Application and structured monitoring logs are written.
@@ -212,7 +215,7 @@ export DIOCESAN_ADMIN_PASSWORD='...'
 - Slow-request/query alerts and 5xx/429 alerts are active.
 - The fresh backup exists, is non-empty, and passes `gzip -t`.
 
-Retain the release SHA/tag, CI run URL, PHP/Composer/MySQL versions, migration reports, route report, sanitized health/smoke reports, backup filename/checksum, skip review, and operator sign-off.
+Retain the release SHA/tag/tree, CI run URL, PHP/Composer/MySQL versions, migration reports, route report, sanitized health/smoke reports, release-metadata verification, backup filename/checksum, skip review, and operator sign-off. Summarize every production release in `docs/RELEASE_LEDGER.md` and keep raw artifacts in gitignored operator-controlled evidence storage.
 
 ### First-boot account bootstrap
 

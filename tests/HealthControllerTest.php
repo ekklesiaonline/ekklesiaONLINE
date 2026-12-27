@@ -47,6 +47,62 @@ final class HealthControllerTest extends CIUnitTestCase
         $this->assertSame(['database' => 'ready', 'writable' => 'ready', 'directory' => 'ready'], $payload['components']);
     }
 
+    public function testReadinessIncludesReleaseMetadataWhenPresent(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'ekk-release-meta-');
+        $this->assertIsString($path);
+        file_put_contents($path, json_encode([
+            'sha' => str_repeat('a', 40),
+            'tree' => str_repeat('b', 40),
+            'tag' => 'v1.2.0',
+            'synced_at_utc' => '2026-12-27T00:00:00Z',
+            'source' => 'hostgator_sync.sh',
+            'workspace_clean' => true,
+        ], JSON_THROW_ON_ERROR));
+
+        try {
+            $response = $this->controller(true, true, true, true, $path)->ready();
+            $payload = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('present', $payload['release']['status']);
+            $this->assertSame(str_repeat('a', 40), $payload['release']['sha']);
+            $this->assertSame(str_repeat('b', 40), $payload['release']['tree']);
+            $this->assertSame('v1.2.0', $payload['release']['tag']);
+            $this->assertTrue($payload['release']['workspace_clean']);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testReadinessReportsInvalidReleaseMetadataWithoutFailingReadiness(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'ekk-release-meta-');
+        $this->assertIsString($path);
+        file_put_contents($path, '{not-json');
+
+        try {
+            $response = $this->controller(true, true, true, true, $path)->ready();
+            $payload = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('ready', $payload['status']);
+            $this->assertSame('invalid', $payload['release']['status']);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testReadinessReportsMissingReleaseMetadata(): void
+    {
+        $path = sys_get_temp_dir() . '/ekk-release-meta-missing-' . bin2hex(random_bytes(4));
+        $response = $this->controller(true, true, true, true, $path)->ready();
+        $payload = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('missing', $payload['release']['status']);
+    }
+
     public function testReadinessReturns503WhenDirectoryHierarchyNotPopulated(): void
     {
         $response = $this->controller(true, true, true, false)->ready();
@@ -88,14 +144,21 @@ final class HealthControllerTest extends CIUnitTestCase
         bool $databaseReady,
         bool $writableReady,
         bool $directoryReady = true,
+        ?string $releaseMetadataPath = null,
     ): Health {
-        $controller = new class($authorized, $databaseReady, $writableReady, $directoryReady) extends Health {
+        $controller = new class($authorized, $databaseReady, $writableReady, $directoryReady, $releaseMetadataPath) extends Health {
             public function __construct(
                 private readonly bool $authorized,
                 private readonly bool $databaseAvailable,
                 private readonly bool $writableAvailable,
                 private readonly bool $directoryAvailable,
+                private readonly ?string $metadataPath,
             ) {
+            }
+
+            protected function releaseMetadataPath(): string
+            {
+                return $this->metadataPath ?? parent::releaseMetadataPath();
             }
 
             protected function isSystemAdmin(): bool
