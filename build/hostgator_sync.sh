@@ -81,6 +81,9 @@ validate_relative_path() {
     [[ "$value" != /* ]] || die "$name must be relative to the SSH home directory: $value"
     [[ "$value" != *..* ]] || die "$name must not contain '..': $value"
     [[ "$value" != '.' && -n "$value" ]] || die "$name must not be empty"
+    # Require canonical paths so prefix comparisons and rsync anchors match.
+    [[ "$value" != ./* && "$value" != */./* && "$value" != */. && "$value" != *//* ]] \
+        || die "$name must be a canonical path without '.' segments or repeated slashes: $value"
 }
 
 validate_relative_path HOSTGATOR_APP_ROOT "$APP_ROOT"
@@ -90,6 +93,9 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
     if [[ "$BASIC_AUTH_FILE" == "$PUBLIC_HTML" || "$BASIC_AUTH_FILE" == "$PUBLIC_HTML"/* \
         || "$BASIC_AUTH_FILE" == 'public_html' || "$BASIC_AUTH_FILE" == public_html/* ]]; then
         die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot'
+    fi
+    if [[ "$BASIC_AUTH_FILE" == "$APP_ROOT" || "$BASIC_AUTH_FILE" == "$APP_ROOT"/* ]]; then
+        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside the synced app root (rsync --delete would remove it)'
     fi
 fi
 if [[ "$APP_ROOT" == "$PUBLIC_HTML" || "$APP_ROOT" == "$PUBLIC_HTML"/* || "$PUBLIC_HTML" == "$APP_ROOT"/* ]]; then
@@ -254,10 +260,15 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
 AuthType Basic
 AuthName "ekklesiaONLINE protected staging"
 AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
+# Credentials are only accepted over HTTPS: plain-HTTP requests to protected
+# routes are denied (403) before any Basic Auth prompt is issued.
 <RequireAny>
     Require expr "%{REQUEST_URI} =~ m#^/(index[.]php/)?health/?\$#"
     Require expr "%{REQUEST_URI} =~ m#^/[.]well-known/(acme-challenge|pki-validation)/#"
-    Require valid-user
+    <RequireAll>
+        Require expr "%{HTTPS} == 'on'"
+        Require valid-user
+    </RequireAll>
 </RequireAny>
 # END ekklesia protected staging authentication
 EOF
