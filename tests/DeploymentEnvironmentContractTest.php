@@ -196,7 +196,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('--dry-run', $rsyncLines[0]);
             $this->assertStringContainsString('--dry-run', $rsyncLines[1]);
             $this->assertStringContainsString('<--exclude=.git>', $rsyncLines[0]);
-            $this->assertStringContainsString('<--exclude=.work/>', $rsyncLines[0]);
+            $this->assertStringContainsString('<--filter=H .work/>', $rsyncLines[0]);
             $this->assertStringContainsString('<--exclude=error_log>', $rsyncLines[0]);
             $this->assertStringContainsString('<--exclude=writable/release-meta.json>', $rsyncLines[0]);
             $this->assertStringContainsString('<test@example:ekklesia-staging/>', $rsyncLines[0]);
@@ -574,16 +574,19 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         mkdir($base . '/public', 0777, true);
         mkdir($base . '/vendor', 0777, true);
         mkdir($base . '/bin', 0777, true);
-        mkdir($remoteHome . '/ekklesia', 0777, true);
+        mkdir($remoteHome . '/ekklesia/.work', 0777, true);
         mkdir($remoteHome . '/public_html/staging.ekklessia.online/nested', 0777, true);
         mkdir($remoteHome . '/public_html/sub/second-staging', 0777, true);
         mkdir($remoteHome . '/public_html/obsolete-dir', 0777, true);
+        mkdir($base . '/.work', 0777, true);
 
         copy(ROOTPATH . 'build/hostgator_sync.sh', $base . '/build/hostgator_sync.sh');
         file_put_contents($base . '/public/index.php', "<?php\n");
         file_put_contents($base . '/public/.htaccess', "base\n");
         file_put_contents($base . '/vendor/autoload.php', "<?php\n");
+        file_put_contents($base . '/.work/local-diagnostic.log', "local diagnostic\n");
         file_put_contents($remoteHome . '/ekklesia/stale-private.txt', "stale\n");
+        file_put_contents($remoteHome . '/ekklesia/.work/remote-diagnostic.log', "remote diagnostic\n");
         file_put_contents($remoteHome . '/public_html/staging.ekklessia.online/index.php', "staging\n");
         file_put_contents($remoteHome . '/public_html/staging.ekklessia.online/nested/app.js', "console.log(1);\n");
         file_put_contents($remoteHome . '/public_html/sub/second-staging/index.php', "second\n");
@@ -641,6 +644,8 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         try {
             $res = $runSync('./staging.ekklessia.online,./sub//./second-staging/./');
             $this->assertSame(0, $res['exitCode'], $res['output']);
+            $this->assertMatchesRegularExpression('/^\*deleting\s+\.work\/remote-diagnostic\.log$/m', $res['output']);
+            $this->assertDoesNotMatchRegularExpression('/\.work\/local-diagnostic\.log/', $res['output']);
             $this->assertMatchesRegularExpression('/^\*deleting\s+obsolete-dir\/remove-me\.txt$/m', $res['output']);
             $this->assertDoesNotMatchRegularExpression('/\*deleting\s+staging\.ekklessia\.online/', $res['output']);
             $this->assertDoesNotMatchRegularExpression('/\*deleting\s+sub\/second-staging/', $res['output']);
