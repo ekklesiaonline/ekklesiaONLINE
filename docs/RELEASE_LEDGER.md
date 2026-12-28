@@ -60,7 +60,7 @@ Operational actions completed and evidenced:
 
 Documented limitations:
 
-- Provinceadmin and dioceseadmin interactive smoke were not performed in that window.
+- Provinceadmin and dioceseadmin interactive smoke were not performed in that window. Dioceseadmin interactive production smoke was later completed during v1.2.0 closeout and is recorded below; provinceadmin remains a documented non-blocking limitation.
 - No production write smoke was intentionally submitted.
 - SMTP `Authentication-Results` header inspection was not captured.
 - The optional edge maintenance sentinel incorrectly made `/health` return 503 and was removed immediately; the `.htaccess` correction is part of the v1.2.0 release train.
@@ -77,7 +77,7 @@ Documented limitations:
 | Maintenance window | `2026-12-28T01:48:58Z`–`2026-12-28T01:53:54Z` |
 | Release/rollback owner | Guelmy |
 | Go/no-go approver | Operator approval after protected staging sign-off |
-| Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `1760446da956579b953f8d4c88c2b874103055691ae59dbf5e12f2e959b297e6` |
+| Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `ac1148d056277c5c0e8e781b2e0c7fffcdb7321befb9675ee34434ed30918fd1` |
 | Staging evidence | `writable/reports/staging-smoke-366b44c-20261228.txt` (operator-local, gitignored) |
 
 Operational actions completed and evidenced:
@@ -95,6 +95,9 @@ Operational actions completed and evidenced:
 - Authenticated systemadmin `/health/ready` returned `ready` with database, writable, and directory components ready and release SHA/tree matching `f41da1e`/`81a5ab5`.
 - Application maintenance mode was disabled after post-sync checks.
 - Conservative Cloudflare HSTS was enabled after DNS and HTTPS inventory: `max-age=300`, without `includeSubDomains` or preload; apex/www responses were externally verified, and login/register/health remained reachable.
+- PR #240 documentation/schema-baseline hygiene passed required CI, CodeQL, and Devin Review, then merged as `d7a48c7`; this was documentation and baseline hygiene only and did not move the immutable production `v1.2.0` tag.
+- Dioceseadmin interactive production smoke passed read-only checks: diocese dashboard, liturgical source, chart of accounts, clergy account search, clergy index, and scoped parish `1401` vacant-bootstrap access were reachable; province dashboard and an out-of-diocese bootstrap probe redirected away rather than exposing cross-scope data.
+- Parish `1401` / registration `request_id=7` was explicitly dispositioned with read-only evidence as a genuine pending human-review registration for a vacant parish. The deployed workflow correctly surfaces count-only backlog to diocesan authority; the operator elected document-only handling and no production data mutation was performed.
 
 Documented limitations:
 
