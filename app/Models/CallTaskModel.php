@@ -170,4 +170,31 @@ class CallTaskModel extends BaseTenantModel
             ->select('ct.id')
             ->countAllResults();
     }
+
+    /**
+     * Return pending tasks due on or before today for a parish, oldest scheduled first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getDueTodayForParish(int $parishId, int $limit = 5): array
+    {
+        return $this->pendingBuilder($parishId)
+            ->where('ct.scheduled_date <=', date('Y-m-d'))
+            ->orderBy('ct.scheduled_date', 'ASC')
+            ->orderBy('ct.id', 'ASC')
+            ->limit($limit)
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
+     * Count pending tasks due on or before today for a parish.
+     */
+    public function countDueToday(int $parishId): int
+    {
+        return (int) $this->pendingBuilder($parishId)
+            ->where('ct.scheduled_date <=', date('Y-m-d'))
+            ->select('ct.id')
+            ->countAllResults();
+    }
 }

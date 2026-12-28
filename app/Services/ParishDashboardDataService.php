@@ -17,7 +17,8 @@ class ParishDashboardDataService
      *
      * @param int       $parishId                  Operational parish ID.
      * @param int|null  $userId                    Optional user ID (reserved for future user-scoped widgets).
-     * @param bool      $canModerateRegistrations  Whether to include pending registrations count.
+     * @param bool      $canModerateRegistrations  Whether to include pending registrations count and preview rows.
+     * @param bool      $canViewFollowup           Whether to include due-today call tasks count and preview rows.
      * @return array{
      *   people_metrics: array<string, mixed>,
      *   status_counts: array<int, array<string, mixed>>,
@@ -25,13 +26,17 @@ class ParishDashboardDataService
      *   birthdays_this_week: int,
      *   pending_visitor_followups: int,
      *   done_followups_this_month: int,
+     *   default_followup_sequence_missing: bool,
      *   events_this_month: int,
      *   recent_services: array<int, array<string, mixed>>,
      *   recent_visitors: array<int, array<string, mixed>>,
      *   pending_registrations_count: int,
+     *   pending_registrations: array<int, array<string, mixed>>,
+     *   pending_call_tasks_today_count: int,
+     *   pending_call_tasks_today: array<int, array<string, mixed>>,
      * }
      */
-    public function assemble(int $parishId, ?int $userId = null, bool $canModerateRegistrations = false): array
+    public function assemble(int $parishId, ?int $userId = null, bool $canModerateRegistrations = false, bool $canViewFollowup = false): array
     {
         $db = db_connect();
 
@@ -96,24 +101,39 @@ class ParishDashboardDataService
         // Recent visitors
         $recentVisitors = (new \App\Services\VisitorDirectoryService())->recentForParish($parishId, 5);
 
-        // Pending registrations count
+        // Pending registrations count & preview list
         $pendingRegistrationsCount = 0;
+        $pendingRegistrations      = [];
         if ($canModerateRegistrations) {
-            $pendingRegistrationsCount = count(model('UserRegistrationRequestModel')->getPendingByParish($parishId, 50));
+            $pendingRows               = model('UserRegistrationRequestModel')->getPendingByParish($parishId, 50);
+            $pendingRegistrationsCount = count($pendingRows);
+            $pendingRegistrations      = array_slice($pendingRows, 0, 5);
+        }
+
+        // Due-today call tasks count & preview list
+        $pendingCallTasksTodayCount = 0;
+        $pendingCallTasksToday      = [];
+        if ($canViewFollowup) {
+            $callTaskModel              = model('CallTaskModel');
+            $pendingCallTasksTodayCount = $callTaskModel->countDueToday($parishId);
+            $pendingCallTasksToday      = $callTaskModel->getDueTodayForParish($parishId, 5);
         }
 
         return [
-            'people_metrics'                => $peopleMetrics,
-            'status_counts'                 => $statusCounts,
-            'total_families'                => $totalFamilies,
-            'birthdays_this_week'           => $birthdaysThisWeek,
-            'pending_visitor_followups'       => $pendingVisitorFollowUps,
-            'done_followups_this_month'       => $doneFollowUpsThisMonth,
+            'people_metrics'                    => $peopleMetrics,
+            'status_counts'                     => $statusCounts,
+            'total_families'                    => $totalFamilies,
+            'birthdays_this_week'               => $birthdaysThisWeek,
+            'pending_visitor_followups'         => $pendingVisitorFollowUps,
+            'done_followups_this_month'         => $doneFollowUpsThisMonth,
             'default_followup_sequence_missing' => $defaultFollowupSequenceMissing,
-            'events_this_month'             => $eventsThisMonth,
-            'recent_services'               => $recentServices,
-            'recent_visitors'                 => $recentVisitors,
-            'pending_registrations_count'   => $pendingRegistrationsCount,
+            'events_this_month'                 => $eventsThisMonth,
+            'recent_services'                   => $recentServices,
+            'recent_visitors'                   => $recentVisitors,
+            'pending_registrations_count'       => $pendingRegistrationsCount,
+            'pending_registrations'             => $pendingRegistrations,
+            'pending_call_tasks_today_count'    => $pendingCallTasksTodayCount,
+            'pending_call_tasks_today'          => $pendingCallTasksToday,
         ];
     }
 
