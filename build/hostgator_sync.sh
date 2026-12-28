@@ -213,6 +213,7 @@ PRIVATE_EXCLUDES=(
     --exclude='.git/'
     --exclude='.github/'
     --exclude='.zap/'
+    --exclude='.work/'
     --exclude='.devin/'
     --exclude='.agents/'
     --exclude='node_modules/'
