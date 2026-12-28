@@ -270,7 +270,7 @@ class ReportExports extends Reports
         );
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -744,7 +744,7 @@ class ReportExports extends Reports
         </html>';
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -952,7 +952,7 @@ class ReportExports extends Reports
         </html>';
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -1164,7 +1164,7 @@ class ReportExports extends Reports
         </html>';
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -1476,7 +1476,7 @@ class ReportExports extends Reports
         </html>';
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
