@@ -68,6 +68,8 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 
 HSTS is configured at the Cloudflare edge, not in the production Apache `.htaccess`, because production traffic is proxied by Cloudflare. Do not enable `includeSubDomains` or preload during the initial rollout.
 
+Current production state after the v1.2.0 post-release rollout: HSTS is enabled with `max-age=300`, `includeSubDomains` off, preload off, and Cloudflare-managed `nosniff` off because the application already emits `X-Content-Type-Options: nosniff` at the origin. This initial state was externally verified on `2026-12-28`; do not increase `max-age` until the observation window is reviewed and the operator explicitly approves.
+
 ### Initial conservative rollout
 
 1. Inventory every DNS record and active hostname in the `ekklessia.online` Cloudflare zone. Confirm mail records (`MX`, `SPF`, `DKIM`, `DMARC`, `mail`, `autoconfig`, `autodiscover`) remain DNS-only.

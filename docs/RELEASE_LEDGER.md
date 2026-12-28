@@ -77,7 +77,7 @@ Documented limitations:
 | Maintenance window | `2026-12-28T01:48:58Z`–`2026-12-28T01:53:54Z` |
 | Release/rollback owner | Guelmy |
 | Go/no-go approver | Operator approval after protected staging sign-off |
-| Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `f621e1148eae5c8b14a20d373ca00a22765e0e6c1ddfd09924575de20ec32aa9` |
+| Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `1760446da956579b953f8d4c88c2b874103055691ae59dbf5e12f2e959b297e6` |
 | Staging evidence | `writable/reports/staging-smoke-366b44c-20261228.txt` (operator-local, gitignored) |
 
 Operational actions completed and evidenced:
@@ -94,13 +94,14 @@ Operational actions completed and evidenced:
 - Public post-release checks passed: `/health` `200`, `/` `200`, `/login` `200`, `/register` `200`, and unauthenticated `/health/ready` redirected to login.
 - Authenticated systemadmin `/health/ready` returned `ready` with database, writable, and directory components ready and release SHA/tree matching `f41da1e`/`81a5ab5`.
 - Application maintenance mode was disabled after post-sync checks.
+- Conservative Cloudflare HSTS was enabled after DNS and HTTPS inventory: `max-age=300`, without `includeSubDomains` or preload; apex/www responses were externally verified, and login/register/health remained reachable.
 
 Documented limitations:
 
 - HostGator temporarily throttled SSH between rsync and maintenance-off steps; the first public sync attempt was retried only after SSH recovered, and no partial-release rollback was required.
 - The pre-release `.htaccess` did not exempt internally rewritten `/health` from the hard edge sentinel, so application maintenance mode was used instead of retaining the sentinel during sync. The corrected edge rule shipped in this release.
 - No production write smoke was intentionally submitted.
-- Production HSTS remains disabled pending the separate conservative Cloudflare rollout.
+- HSTS is intentionally limited to the initial `max-age=300` observation window; any increase requires a clean monitoring window and explicit operator approval.
 
 ## Required fields for future entries
 
