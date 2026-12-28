@@ -353,7 +353,7 @@ Create `~/staging.ekklessia.online` outside `~/public_html` if cPanel permits it
 
 #### Edge protection for staging
 
-Prefer Cloudflare Access when available. The built-in fallback is Apache Basic Auth injected by `hostgator_sync.sh` only when `HOSTGATOR_BASIC_AUTH_FILE` is set. Keep the password file outside every web docroot, for example `~/.htpasswd-ekklesia-staging`; the sync script refuses a password-file path inside the selected docroot or the primary `public_html` docroot:
+Prefer Cloudflare Access when available. The built-in fallback is Apache Basic Auth injected by `hostgator_sync.sh` only when `HOSTGATOR_BASIC_AUTH_FILE` is set. Keep the password file outside every web docroot and outside every synced private application root (`HOSTGATOR_APP_ROOT` and `ekklesia`, which are mirrored with `rsync --delete`), for example `~/.htpasswd-ekklesia-staging`; the sync script refuses `www` aliases, case-variant or non-canonical docroot/app-root paths, and remote symlinks resolving inside any web docroot or synced application root (or outside `$HOME`), and verifies that the remote password file exists, is readable, and is non-empty before syncing the docroot:
 
 ```bash
 # Run on the staging host in an operator shell. Do not paste the password into chat.
@@ -366,7 +366,7 @@ chmod 600 "$HOME/.htpasswd-ekklesia-staging"
 unset HTPASSWD_USER HTPASSWD_PASSWORD
 ```
 
-The injected rule protects application routes while leaving minimal `/health` and AutoSSL `acme-challenge` / `pki-validation` paths reachable. Plain-HTTP application requests are redirected to HTTPS before the CodeIgniter front-controller rewrite, and Apache Basic Auth is configured only when the edge request is secure, so edge credentials are never prompted for or accepted over plain public HTTP. Because HostGator may terminate TLS at its nginx cache, the generated rules treat `X-Forwarded-Proto: https` as secure only when the direct peer is loopback or RFC1918 space; public clients cannot spoof that header into a plaintext-auth bypass. If `mod_rewrite` is unexpectedly unavailable, unencrypted non-exempt requests fail closed instead of bypassing edge protection. Sync staging with explicit path overrides:
+The injected rule protects application routes while leaving minimal `/health` and AutoSSL `acme-challenge` / `pki-validation` paths reachable. Plain-HTTP application requests are redirected to HTTPS before the CodeIgniter front-controller rewrite, and Apache Basic Auth is configured only when the edge request is secure, so edge credentials are never prompted for or accepted over plain public HTTP. The generated rules also emit HSTS and use `AuthMerging And` so secure responses are marked transport-only while `<FilesMatch>` denials remain intact. Because HostGator may terminate TLS at its nginx cache, `X-Forwarded-Proto: https` is treated as secure only when the direct peer is loopback or RFC1918 space; public clients cannot spoof that header into a plaintext-auth bypass. If `mod_rewrite` is unexpectedly unavailable, unencrypted non-exempt requests fail closed instead of bypassing edge protection. Sync staging with explicit path overrides:
 
 ```bash
 HOSTGATOR_SSH='zhvdeqte@sh00162.hostgator.com' \
@@ -399,7 +399,9 @@ unset STAGING_FIXTURES_ENABLED STAGING_SYSTEMADMIN_PASSWORD STAGING_PROVINCEADMI
 
 The fixture seeder is transactional, idempotent, synthetic-only, and refuses non-CLI execution, non-`staging.*` base URLs, missing `STAGING_FIXTURES_ENABLED=1`, weak/reused passwords, or conflicting primary-admin assignments. It creates a dedicated test province, one vacant test parish, and a separate reference diocese/parish for negative cross-scope smoke. See `docs/SEEDERS.md`. The `.invalid` addresses above are format examples only; use deliverable operator-controlled test mailboxes when validating end-to-end email 2FA delivery.
 
-For protected headless smoke, supply the edge credentials separately from application credentials. `build/e2e_admin_levels_smoke.sh` writes them to a temporary `0600` curl config and never places them in curl process arguments:
+For protected headless smoke, supply the edge credentials separately from application credentials. `build/e2e_admin_levels_smoke.sh` writes them to a temporary `0600` curl config and never places them in curl process arguments.
+
+Freshly seeded fixture accounts have zero `user_session` history and zero `user_trusted_device` rows, so after completing `ScopedEmail2FA` (`/auth/a/*`) they trigger `/session/device-verify`. Because `DeviceVerificationService` stores only the SHA-256 hash in the session and emails the 6-digit code, provide `DEVICE_VERIFY_CODE_CMD` (an automated staging mailbox reader consuming `LOGIN_EMAIL`, or an interactive `/dev/tty` prompt reading from the operator's staging test mailbox). Optionally set distinct mode-`0600` `PROVINCE_ADMIN_COOKIE_JAR` and `DIOCESAN_ADMIN_COOKIE_JAR` paths so each role persists only its own `ekklesia_device` trusted-device cookie across repeat runs while still authenticating from an anonymous session (`ci_session` is never saved) through `/login` and `ScopedEmail2FA`:
 
 ```bash
 export BASE_URL='https://staging.ekklessia.online'
@@ -410,8 +412,18 @@ export PROVINCE_ADMIN_EMAIL="$STAGING_PROVINCEADMIN_EMAIL"
 export DIOCESAN_ADMIN_EMAIL="$STAGING_DIOCESANADMIN_EMAIL"
 # Export the corresponding application passwords in the operator shell.
 export TWO_FACTOR_CODE_CMD="HOSTGATOR_SSH='zhvdeqte@sh00162.hostgator.com' HOSTGATOR_APP_ROOT='ekklesia-staging' bash build/e2e_fetch_login_2fa.sh"
+# Reads the 6-digit device-verification code from the operator's staging mailbox (or an automated mailbox helper using LOGIN_EMAIL):
+export DEVICE_VERIFY_CODE_CMD='printf "Device verify code for %s: " "$LOGIN_EMAIL" >/dev/tty; IFS= read -r code </dev/tty; printf "%s\n" "$code"'
+# Optional: persist each role's ekklesia_device cookie (mode 0600) across repeat runs:
+# export PROVINCE_ADMIN_COOKIE_JAR="$HOME/.cache/ekklesia-staging/province-device.jar"
+# export DIOCESAN_ADMIN_COOKIE_JAR="$HOME/.cache/ekklesia-staging/diocese-device.jar"
 sh build/e2e_admin_levels_smoke.sh
-unset EDGE_AUTH_PASSWORD PROVINCE_ADMIN_PASSWORD DIOCESAN_ADMIN_PASSWORD   STAGING_SYSTEMADMIN_EMAIL STAGING_PROVINCEADMIN_EMAIL STAGING_DIOCESANADMIN_EMAIL   STAGING_SYSTEMADMIN_PASSWORD STAGING_PROVINCEADMIN_PASSWORD STAGING_DIOCESANADMIN_PASSWORD   STAGING_FIXTURES_ENABLED
+unset EDGE_AUTH_PASSWORD PROVINCE_ADMIN_PASSWORD DIOCESAN_ADMIN_PASSWORD \
+  TWO_FACTOR_CODE_CMD DEVICE_VERIFY_CODE_CMD \
+  PROVINCE_ADMIN_COOKIE_JAR DIOCESAN_ADMIN_COOKIE_JAR \
+  STAGING_SYSTEMADMIN_EMAIL STAGING_PROVINCEADMIN_EMAIL STAGING_DIOCESANADMIN_EMAIL \
+  STAGING_SYSTEMADMIN_PASSWORD STAGING_PROVINCEADMIN_PASSWORD STAGING_DIOCESANADMIN_PASSWORD \
+  STAGING_FIXTURES_ENABLED
 ```
 
 ---
@@ -849,11 +861,14 @@ test -s writable/release-meta.json
 ```
 
 **Smoke test boundary (`build/e2e_admin_levels_smoke.sh`):**
-`build/e2e_admin_levels_smoke.sh` uses headless `curl` login (`POST /login`)
-and can complete Shield email 2FA when `TWO_FACTOR_CODE_CMD` is set, normally
-to `HOSTGATOR_SSH=... bash build/e2e_fetch_login_2fa.sh`. The helper honors
-`HOSTGATOR_APP_ROOT` for staging/private app roots. Do **not** disable
-`security.login_2fa_scope` or `deviceVerification` to force the script to pass.
+`build/e2e_admin_levels_smoke.sh` uses headless `curl` login (`POST /login`),
+completes Shield email 2FA when `TWO_FACTOR_CODE_CMD` is set (normally
+`HOSTGATOR_SSH=... bash build/e2e_fetch_login_2fa.sh`, which honors
+`HOSTGATOR_APP_ROOT` for staging/private app roots), and completes
+`/session/device-verify` using `DEVICE_VERIFY_CODE_CMD` (or per-role
+`PROVINCE_ADMIN_COOKIE_JAR` / `DIOCESAN_ADMIN_COOKIE_JAR` `ekklesia_device`
+cookie jars). Do **not** disable `security.login_2fa_scope` or
+`deviceVerification` to force the script to pass.
 Staging remains the preferred target for repeated headless smoke; production
 validation must preserve the real authentication controls and include
 interactive browser verification for any role or flow the script does not cover.
