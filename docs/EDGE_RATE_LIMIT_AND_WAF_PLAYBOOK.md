@@ -49,6 +49,8 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 - Action: `Block`
 - Mitigation timeout: `10 minutes`
 
+Implemented production state on `2026-12-28`: `ekklesiaONLINE-write-burst-guard` is active, first in execution order, uses the `Block` action, and preserves the approximately `120 requests/minute/IP` threshold as `20 requests per 10 seconds` per IP. Its coverage was expanded beyond the initial auth-focused write paths to the documented high-risk write-path set. Because the current Cloudflare plan does not entitle the `matches` operator in this rate-limiting rule, the active expression uses an explicit `starts_with(http.request.uri.path, ...)` OR chain rather than the regex form above. The same plan currently exposes only a `10 second` mitigation duration for this rule, so the `10 minute` timeout remains the target configuration pending a plan/entitlement change. The rule had zero events when inspected immediately after the change.
+
 ### 2.4 HostGator + Cloudflare Integration Checklist
 
 1. **Integration mode:**
@@ -57,6 +59,7 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 2. **SSL/TLS & Redirects:**
    - Keep HostGator AutoSSL/Let's Encrypt active on the origin.
    - Set Cloudflare SSL/TLS encryption mode to **Full (Strict)** (never *Flexible*, which loops with `ForceHTTPS`) and enable **Always Use HTTPS** + **Automatic HTTPS Rewrites**.
+   - Minimum TLS Version was raised to **TLS 1.2** on `2026-12-28`; modern-client TLS 1.2 handshake, `/health`, `/login`, and `/register` were externally verified after the change.
 3. **Real Client IP Preservation (Mandatory before enforcing rate limits):**
    - `Config\App::$proxyIPs` stays empty (`[]`) by default so unproxied origins never trust `CF-Connecting-IP` from arbitrary Cloudflare peers or external Workers hitting the origin directly (which would otherwise let an attacker spoof `LoginRateLimitFilter` buckets).
    - Once Cloudflare Orange Cloud is active, set `app.trustCloudflareProxy = true` and `security.cloudflareOriginSecret = '<32-byte-random-hex>'` in production `.env`, and create a Cloudflare Transform Rule (**Rules → Transform Rules → Modify Request Header**) on `ekklessia.online` that sets the static request header `X-Origin-Verify` to that exact secret (Cloudflare overwrites any client-supplied value). `Config\App::__construct()` then enables `Config\App::CLOUDFLARE_PROXY_IPS` (`'CF-Connecting-IP'`) only when `X-Origin-Verify` matches via `hash_equals()`.

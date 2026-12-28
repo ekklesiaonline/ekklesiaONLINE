@@ -60,7 +60,7 @@ Operational actions completed and evidenced:
 
 Documented limitations:
 
-- Provinceadmin and dioceseadmin interactive smoke were not performed in that window. Dioceseadmin interactive production smoke was later completed during v1.2.0 closeout and is recorded below; provinceadmin remains a documented non-blocking limitation.
+- Provinceadmin and dioceseadmin interactive smoke were not performed in that window. Dioceseadmin interactive production smoke was later completed during v1.2.0 closeout, and provinceadmin interactive production smoke was later completed during the post-release security-hardening review; both are recorded below.
 - No production write smoke was intentionally submitted.
 - SMTP `Authentication-Results` header inspection was not captured.
 - The optional edge maintenance sentinel incorrectly made `/health` return 503 and was removed immediately; the `.htaccess` correction is part of the v1.2.0 release train.
@@ -78,6 +78,7 @@ Documented limitations:
 | Release/rollback owner | Guelmy |
 | Go/no-go approver | Operator approval after protected staging sign-off |
 | Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `ac1148d056277c5c0e8e781b2e0c7fffcdb7321befb9675ee34434ed30918fd1` |
+| Security-hardening evidence | `writable/reports/security-hardening-2026-12-28.txt` (operator-local, gitignored), SHA256 `b5b74f1ec12262ab30edbdbd686e3df1f569a990279f4b0256696b3dc5ecf73e` |
 | Staging evidence | `writable/reports/staging-smoke-366b44c-20261228.txt` (operator-local, gitignored) |
 
 Operational actions completed and evidenced:
@@ -98,6 +99,9 @@ Operational actions completed and evidenced:
 - PR #240 documentation/schema-baseline hygiene passed required CI, CodeQL, and Devin Review, then merged as `d7a48c7`; this was documentation and baseline hygiene only and did not move the immutable production `v1.2.0` tag.
 - Dioceseadmin interactive production smoke passed read-only checks: diocese dashboard, liturgical source, chart of accounts, clergy account search, clergy index, and scoped parish `1401` vacant-bootstrap access were reachable; province dashboard and an out-of-diocese bootstrap probe redirected away rather than exposing cross-scope data.
 - Parish `1401` / registration `request_id=7` was explicitly dispositioned with read-only evidence as a genuine pending human-review registration for a vacant parish. The deployed workflow correctly surfaces count-only backlog to diocesan authority; the operator elected document-only handling and no production data mutation was performed.
+- Cloudflare edge hardening was applied with explicit operator approval: `ekklesiaONLINE-write-burst-guard` was expanded to the documented high-risk write-path set using plan-compatible `starts_with` expressions, while remaining active, first in execution order, IP-keyed, `Block` action, and approximately `120 requests/minute/IP` (`20` per `10 seconds`). Minimum TLS Version was raised to TLS 1.2. `/health`, `/login`, `/register`, and a TLS 1.2 handshake were externally verified afterward; HSTS remained `max-age=300` without `includeSubDomains` or preload.
+- Provinceadmin interactive production smoke passed read-only checks: the province dashboard, directory, health, events, calendar, liturgical source, and diocese-admin list loaded with only the six expected Province IX dioceses visible. Direct GET probes for `/parish_list`, `/parish_list/1401/staff`, `/diocese/dashboard`, `/chart-accounts`, and `/system/dashboard` redirected back to the province dashboard rather than exposing operational or cross-scope surfaces. No write or mutation was submitted.
+- Redacted elevated-account/session posture review found one active systemadmin, one active provinceadmin, two active dioceseadmins, and no parishadmin accounts. All elevated accounts were active, portal-enabled, appropriately scoped, non-dormant, and had email/password identities; none had forced reset set, multiple elevated groups, or missing required scope. Real-client-IP attribution remained correct: zero successful logins were recorded from Cloudflare-range IPs in the prior 24 hours.
 
 Documented limitations:
 
@@ -105,6 +109,9 @@ Documented limitations:
 - The pre-release `.htaccess` did not exempt internally rewritten `/health` from the hard edge sentinel, so application maintenance mode was used instead of retaining the sentinel during sync. The corrected edge rule shipped in this release.
 - No production write smoke was intentionally submitted.
 - HSTS is intentionally limited to the initial `max-age=300` observation window; any increase requires a clean monitoring window and explicit operator approval.
+- The current Cloudflare plan did not expose a 10-minute mitigation-duration option for `ekklesiaONLINE-write-burst-guard`; the expanded rule remains active with the prior 10-second duration. The documented 10-minute target requires a plan/entitlement change.
+- Province-level event and calendar management links are visible to the provinceadmin account as province-level capabilities. Whether provinceadmin should retain those capabilities or become strictly read-only oversight remains an explicit authorization-policy decision; no event mutation was submitted during smoke.
+- Trusted-device inventory is functional but concentrated (46 active unexpired devices overall, including 8 for systemadmin, 5 for provinceadmin, and 15 for each dioceseadmin). Elevated operators should review and revoke unfamiliar devices; this is a hygiene follow-up rather than a detected access-control failure.
 
 ## Required fields for future entries
 
