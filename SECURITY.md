@@ -1,20 +1,20 @@
 # Security Policy
 
-**Status:** Adopted (drafted 2026-11-21 · last updated 2026-12-05)
+**Status:** Adopted (drafted 2026-11-21 · last updated 2026-12-28)
 **Scope:** `ekklesiaonline/ekklesiaONLINE` — CodeIgniter 4.7 / Shield 1.5 / PHP 8.5 multi-parish management system.
-**Basis:** Completed per-module security audits (`PROVINCE_SECURITY_AUDIT.md`, `DIOCESE_SECURITY_AUDIT.md`, `PARISH_SECURITY_AUDIT.md`, `CLERGY_SECURITY_AUDIT.md`, `FINANCE_SECURITY_AUDIT.md`, `VOLUNTEER_SECURITY_AUDIT.md`, `WORSHIP_SECURITY_AUDIT.md`), platform-wide auth/session/encryption hardening in `app/` and `MemberPortal/`, and production release gates.
+**Basis:** Completed per-module security audits (archived under `docs/archive/security-audits/`), platform-wide auth/session/encryption hardening in `app/` and `MemberPortal/`, and production release gates.
 
 ## 1. Supported Versions & Release Model
 
 ekklesiaONLINE is developed and deployed continuously from the `main` branch.
-There are no maintained release branches or tags; security fixes land on `main`
-and reach production through the standard deployment runbook
-(`docs/DEPLOYMENT_RUNBOOK.md` and `docs/HOSTGATOR_DEPLOY.md`).
+Annotated release tags mark the immutable commits deployed to production;
+security fixes land on `main` and reach production through the standard
+deployment runbook (`docs/DEPLOYMENT_RUNBOOK.md` and `docs/HOSTGATOR_DEPLOY.md`).
 
 | Version | Supported |
 | ------- | --------- |
-| Latest `main` (deployed production) | :white_check_mark: |
-| Older deployments | :x: — upgrade to current `main` |
+| Latest deployed tagged release (`v1.2.0` or later) | :white_check_mark: |
+| Older deployments | :x: — upgrade to the current deployed tagged release |
 
 ## 2. Scope, Priority Areas & Severity Taxonomy
 
@@ -205,9 +205,11 @@ mandatory acceptance criteria on every pull request (mirrored in
   edge/WAF playbooks are documented in `build/stress_rate_limit_test.sh` and
   `docs/EDGE_RATE_LIMIT_AND_WAF_PLAYBOOK.md`. Release encryption readiness is
   governed by `docs/ENCRYPTION_AT_REST_RELEASE_GATE.md`.
-- **Module-level audits:** Historical per-module security audits live at the
-  repository root (`*_SECURITY_AUDIT.md`); their findings and remediation status
-  are tracked there.
+- **Module-level audits:** Historical per-module security audit snapshots are
+  archived under `docs/archive/security-audits/` for evidence value. They are
+  not the active remediation tracker; current security invariants and reporting
+  flow are maintained in this document, canonical runbooks, and pull-request
+  security review.
 
 ## 6. Secure Configuration & Encryption Operations for Deployers
 

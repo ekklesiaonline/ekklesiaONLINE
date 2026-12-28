@@ -64,7 +64,37 @@ Create these rules in Cloudflare (Security -> WAF -> Custom Rules / Rate Limitin
 4. **Dynamic HTML Cache Bypass:**
    - Add a Cloudflare Cache Rule bypassing cache for dynamic/authenticated routes (`*ekklessia.online/*` bypass cache except `/assets/*`), so per-request CSP nonces and CSRF tokens are never cached at the edge.
 
-## 3. Staging Stress Test Procedure
+## 3. Staged Cloudflare HSTS Rollout
+
+HSTS is configured at the Cloudflare edge, not in the production Apache `.htaccess`, because production traffic is proxied by Cloudflare. Do not enable `includeSubDomains` or preload during the initial rollout.
+
+Current production state after the v1.2.0 post-release rollout: HSTS is enabled with `max-age=300`, `includeSubDomains` off, preload off, and Cloudflare-managed `nosniff` off because the application already emits `X-Content-Type-Options: nosniff` at the origin. This initial state was externally verified on `2026-12-28`; do not increase `max-age` until the observation window is reviewed and the operator explicitly approves.
+
+### Initial conservative rollout
+
+1. Inventory every DNS record and active hostname in the `ekklessia.online` Cloudflare zone. Confirm mail records (`MX`, `SPF`, `DKIM`, `DMARC`, `mail`, `autoconfig`, `autodiscover`) remain DNS-only.
+2. Confirm valid HTTPS for both `https://ekklessia.online/` and `https://www.ekklessia.online/` before changing HSTS.
+3. In Cloudflare, open **SSL/TLS → Edge Certificates → HTTP Strict Transport Security (HSTS)** and enable:
+   - `max-age=300` (five minutes);
+   - `includeSubDomains` **off**;
+   - `preload` **off**.
+4. Verify externally:
+
+   ```bash
+   curl -sSI https://ekklessia.online/ | grep -i strict-transport-security
+   curl -sSI https://www.ekklessia.online/ | grep -i strict-transport-security
+   ```
+
+   Expected initial value: `max-age=300` with no `includeSubDomains` and no `preload`.
+
+5. Monitor HTTPS redirects, login, registration, `/health`, and error logs during the short max-age window.
+6. Increase only after a clean observation window and explicit operator approval. Suggested later step: `max-age=86400`, still without `includeSubDomains` or preload until every active subdomain is inventoried and valid over HTTPS.
+
+### Rollback
+
+Set Cloudflare HSTS back to disabled or reduce `max-age` to `0`/`300` in the same **Edge Certificates** screen. Because initial `max-age=300` expires quickly, rollback impact is limited. Never use preload unless the domain owner explicitly accepts the long-term browser commitment after a complete subdomain audit.
+
+## 4. Staging Stress Test Procedure
 
 Run from repository root. `BASE_URL` must reach the application without the Nginx edge limits above (e.g. a staging-only origin listener): the probe reloads the login form before every failed login, and edge `login_per_ip`/anonymous write throttling would answer with 503 before the application limiter returns 429 + `Retry-After`. Validate the edge quotas separately.
 
@@ -83,7 +113,7 @@ Expected assertions:
 - At least one `429`
 - `Retry-After` header present on throttled responses
 
-## 4. Tuning Profile
+## 5. Tuning Profile
 
 Use this table after each run:
 
@@ -98,7 +128,7 @@ Recommended starting profile:
 - Authenticated writes: `60 r/m`, burst `30`
 - Anonymous writes: `20 r/m`, burst `10`
 
-## 5. Validation Checklist
+## 6. Validation Checklist
 
 - `nginx -t` passes
 - Nginx reload succeeds

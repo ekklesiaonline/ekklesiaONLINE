@@ -2067,20 +2067,6 @@ CREATE TABLE `user_registration_requests` (
   CONSTRAINT `user_registration_requests_reviewed_by_foreign` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE SET NULL,
   CONSTRAINT `user_registration_requests_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `user_scope_assignment` (
-  `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int unsigned NOT NULL,
-  `scope_type` enum('system','province','diocese','parish') COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'parish',
-  `scope_id` int unsigned DEFAULT NULL,
-  `role_key` varchar(100) COLLATE utf8mb4_general_ci NOT NULL,
-  `granted_by` int unsigned DEFAULT NULL,
-  `granted_at` datetime DEFAULT NULL,
-  `revoked_at` datetime DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `user_id_scope_type_scope_id` (`user_id`,`scope_type`,`scope_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 CREATE TABLE `user_session` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int unsigned NOT NULL,

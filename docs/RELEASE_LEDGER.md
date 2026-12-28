@@ -8,7 +8,7 @@ Raw deployment evidence remains outside git in operator-controlled locations suc
 
 | Release | Commit | Status |
 | --- | --- | --- |
-| `v1.1.0` | `396ee343b28ef6b5acec88547f25807e30c97ca2` | Evidence-backed production deployment; external route probes remain consistent with this pre-PR-#234 release, but live SHA verification is unavailable until release metadata ships in v1.2.0 |
+| `v1.2.0` | `f41da1ee9db1d78cc99b8a9eb134c9e5fad63a59` | Evidence-backed production deployment; authenticated systemadmin `/health/ready` reports database, writable, directory, SHA, and tree readiness |
 
 ## Release entries
 
@@ -65,6 +65,43 @@ Documented limitations:
 - SMTP `Authentication-Results` header inspection was not captured.
 - The optional edge maintenance sentinel incorrectly made `/health` return 503 and was removed immediately; the `.htaccess` correction is part of the v1.2.0 release train.
 - The deployment predates release metadata, so current live-SHA equality cannot be independently verified from the application until v1.2.0 ships.
+
+### `v1.2.0` — release traceability, protected staging, and deployment hardening
+
+| Field | Value |
+| --- | --- |
+| Commit | `f41da1ee9db1d78cc99b8a9eb134c9e5fad63a59` |
+| Tree | `81a5ab5a8b5b3f6d9638574fa6a51a4b02f50835` |
+| Annotated tag | `v1.2.0` |
+| Production sync metadata | `2026-12-28T01:51:59Z` |
+| Maintenance window | `2026-12-28T01:48:58Z`–`2026-12-28T01:53:54Z` |
+| Release/rollback owner | Guelmy |
+| Go/no-go approver | Operator approval after protected staging sign-off |
+| Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `1760446da956579b953f8d4c88c2b874103055691ae59dbf5e12f2e959b297e6` |
+| Staging evidence | `writable/reports/staging-smoke-366b44c-20261228.txt` (operator-local, gitignored) |
+
+Operational actions completed and evidenced:
+
+- PR #236 release-operations hardening, PR #237 protected staging support, PR #238 staging authorization hardening, and PR #239 `.work` deployment hardening passed required CI, CodeQL, and Devin Review before merge.
+- Protected staging ran the reviewed pre-release candidate with independent secrets/data, production security posture, device verification, admin email 2FA, AutoSSL, and Basic Auth edge protection.
+- Staging authorization smoke passed the public registration/parish-search and province/diocese scope matrix; authenticated systemadmin `/health/ready` matched the staging release SHA/tree.
+- Production backup preflight, restore preflight, strict hierarchy readiness, and route compilation passed before mutation.
+- Fresh pre-deploy code, public-docroot, and database archives were created; the database archive passed `gzip -t` and SHA256 was recorded in the evidence report.
+- HostGator split-layout sync completed from a production-dependency worktree at `f41da1e`; `.env` remained outside the docroot at mode `0600`.
+- The `.work` sender-side hide filter removed legacy remote diagnostic artifacts without uploading local diagnostics.
+- `2026_12_26_000001 AddParishAdminAssignmentToProfile` and `2026_12_27_000001 AddParishAdminAssignmentIndex` migrated in one guarded pass.
+- Cache clear, route compilation (797 routes), strict directory readiness, PHP 8.5 handler verification, and release metadata verification passed.
+- Public post-release checks passed: `/health` `200`, `/` `200`, `/login` `200`, `/register` `200`, and unauthenticated `/health/ready` redirected to login.
+- Authenticated systemadmin `/health/ready` returned `ready` with database, writable, and directory components ready and release SHA/tree matching `f41da1e`/`81a5ab5`.
+- Application maintenance mode was disabled after post-sync checks.
+- Conservative Cloudflare HSTS was enabled after DNS and HTTPS inventory: `max-age=300`, without `includeSubDomains` or preload; apex/www responses were externally verified, and login/register/health remained reachable.
+
+Documented limitations:
+
+- HostGator temporarily throttled SSH between rsync and maintenance-off steps; the first public sync attempt was retried only after SSH recovered, and no partial-release rollback was required.
+- The pre-release `.htaccess` did not exempt internally rewritten `/health` from the hard edge sentinel, so application maintenance mode was used instead of retaining the sentinel during sync. The corrected edge rule shipped in this release.
+- No production write smoke was intentionally submitted.
+- HSTS is intentionally limited to the initial `max-age=300` observation window; any increase requires a clean monitoring window and explicit operator approval.
 
 ## Required fields for future entries
 

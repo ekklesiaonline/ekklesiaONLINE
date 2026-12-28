@@ -3,6 +3,7 @@
 Date: 2026-05-10
 Scope: Dormant-Not-Wired table group
 Decision: Defer formally for launch; no UI/routes until explicitly approved
+Status: **Historical launch decision reconciled for v1.2.0** — several domains below are now implemented; use the v1.2.0 reconciliation section before treating any table as deferred.
 
 ## Objective
 
@@ -18,7 +19,31 @@ Keep dormant schema out of production feature scope unless a promised/contracted
 
 A route keyword audit was executed across module route files for dormant domains (facility, vendor, bank/journal, communication campaigns, notification stack, portal access requests, preregistration, worship templates, person subdomain tables, electoral roll, sacramental records, governance/ministry terms).
 
-Result: no matching route entries found in current module route files.
+Result at that time: no matching route entries found in the then-current module route files.
+
+## v1.2.0 reconciliation (current disposition)
+
+The launch-only blanket deferral is no longer accurate. As of v1.2.0:
+
+### Canonical and active — do not treat as dormant
+
+- `person` and `user_person` are canonical identity/linkage tables.
+- Sacramental record routes are live under `people`: create/update/delete sacraments and create/update/delete sacramental participants use `sacramental_record` and `sacramental_participant` as canonical records.
+- Banking and double-entry finance routes are live under `banking`, `journal-entries`, and `accounting-periods`; the active finance domain includes bank accounts/transactions/reconciliations, journal entries/lines/balances, and accounting periods.
+- `event_recurrence_day`, `event_registration_response`, and service/member standing tables are implementation details of live event and membership features even when they do not expose direct standalone CRUD routes.
+- `user_scope_assignment` is permanently dropped and must never be reintroduced as an authority source.
+
+### Still deferred or route-closed unless separately approved
+
+- Facility/resource reservation expansion (`facility*`).
+- Vendor bill/payment expansion (`vendor*`).
+- Communication campaigns, notification stack, and webhook delivery surfaces.
+- Worship-template expansion (`worship_template`).
+- Electoral roll, governance/ministry term catalog expansion, and personalization/dashboard KPI expansions.
+- Portal-access-request and pre-registration expansions beyond the implemented portal-access and registration flows.
+- Data-backfill/data-quality/idempotency auxiliary tables that have no standalone operator route surface.
+
+Operational rule: consult current routes, migrations, and canonical module documentation before using this file. This document now explains the historical launch decision and the remaining deferred expansion areas; it is not a current inventory of unwired tables.
 
 ## Dormant domains (grouped)
 
@@ -89,7 +114,7 @@ Result: no matching route entries found in current module route files.
 - portal_access_request
 - pre_registration
 - user_setting
-- user_scope_assignment
+- user_scope_assignment *(historical only; permanently dropped, never reintroduce)*
 - dashboard_personalization
 - kpi_target
 - social_media_post

@@ -4,7 +4,7 @@
 
 ## Overview
 
-The old multi-phase migration chain has been replaced with a clean baseline and new seeders. All existing database tables (148) are now captured in a canonical baseline, and all new features will build on top of this.
+The old multi-phase migration chain has been replaced with a canonical baseline, incremental migrations, and seeders. The migration chain — not a fixed historical table count — is the source of schema truth.
 
 ## Migrations
 
@@ -24,7 +24,7 @@ Creates the Shield authentication framework tables required for roles and permis
 
 **Status:** ✅ Active
 
-Creates all 138 remaining application tables in correct dependency order. This migration:
+Creates the remaining baseline application tables in dependency order. This migration:
 
 - Reads from `app/Database/canonical_schema_tables.sql`
 - Disables foreign key checks during creation to handle table dependencies
@@ -130,14 +130,14 @@ php spark migrate:rollback --batch=1
 
 ## Current Database State
 
-| Component    | Count |
-| ------------ | ----- |
-| Total Tables | 148   |
-| Migrations   | 2     |
-| Permissions  | 49    |
-| Roles/Groups | 9     |
-| Provinces    | 10    |
-| Dioceses     | 2     |
+Do not rely on fixed table, permission, role, or hierarchy counts copied into documentation. Verify the live migration chain and seeded hierarchy with:
+
+```bash
+php spark migrate:status --all
+php spark directory:verify-readiness --strict
+```
+
+The baseline intentionally does not recreate `user_scope_assignment`; that deprecated authority table was permanently dropped by migration and must not be reintroduced.
 
 ## Migration Files
 
@@ -165,7 +165,7 @@ and `localhost.sql` dumps were retired for exactly that reason.)
 - All migrations use idempotent patterns (`IF NOT EXISTS`, error suppression)
 - Foreign key checks are disabled during baseline schema creation to handle dependency order
 - Seeders check for existing data before inserting (safe for re-running)
-- The canonical schema file contains all 138 application tables with proper indexing and constraints
+- The canonical schema file contains the current fresh-install baseline tables with proper indexing and constraints; later migrations intentionally change that end state
 - Future migrations should add incrementally to the baseline, not replace it
 
 ## Deployment Checklist
