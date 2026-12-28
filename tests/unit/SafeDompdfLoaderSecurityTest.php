@@ -43,6 +43,69 @@ final class SafeDompdfLoaderSecurityTest extends CIUnitTestCase
         $this->assertStringStartsWith('%PDF-', (string) $dompdfFrag->output());
     }
 
+    public function testEmbeddedDataUriCharsetDoesNotGarbleUtf8FragmentText(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $fragmentWithSvgLogo = '<img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E">'
+            . '<p>Hola José María — Bienvenue à l’Église!</p>';
+
+        $dompdf = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdf, $fragmentWithSvgLogo);
+
+        $domText = (string) $dompdf->getDom()->textContent;
+        $this->assertStringContainsString('Hola José María — Bienvenue à l’Église!', $domText);
+        $this->assertStringNotContainsString('JosÃ©', $domText);
+
+        $dompdf->setPaper('letter', 'portrait');
+        $dompdf->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdf->output());
+    }
+
+    public function testHtml5NamedEntitiesDecodeWhileEscapedMarkupStaysText(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $html = '<p>Dinner is &dollar;15 &amp; literal &lt;script&gt;alert(1)&lt;/script&gt;.</p>';
+
+        $dompdf = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdf, $html);
+
+        $dom     = $dompdf->getDom();
+        $domText = (string) $dom->textContent;
+        $this->assertStringContainsString('Dinner is $15 & literal <script>alert(1)</script>.', $domText);
+        $this->assertStringNotContainsString('&dollar;15', $domText);
+        $this->assertSame(0, $dom->getElementsByTagName('script')->length);
+
+        $dompdf->setPaper('letter', 'portrait');
+        $dompdf->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdf->output());
+    }
+
+    public function testIso88591MetaDocumentConvertsToUtf8Cleanly(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $latin1Greeting = mb_convert_encoding('Hola José', 'ISO-8859-1', 'UTF-8');
+        $html           = '<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body><p>'
+            . $latin1Greeting
+            . '</p></body></html>';
+
+        $dompdf = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdf, $html);
+
+        $this->assertStringContainsString('Hola José', (string) $dompdf->getDom()->textContent);
+    }
+
     public function testRejectsExcessiveNestingDepthAbove128Levels(): void
     {
         $deepHtml = str_repeat('<div>', 140) . 'nested' . str_repeat('</div>', 140);

@@ -225,12 +225,58 @@ final class ParishDashboardDataServiceTest extends CIUnitTestCase
         ]);
 
         $model = new CallTaskModel();
-        $this->assertSame(2, $model->countDueToday(1));
+        $this->assertSame(2, $model->countDueToday(1, 'call'));
 
-        $dueTasks = $model->getDueTodayForParish(1, 5);
+        $dueTasks = $model->getDueTodayForParish(1, 5, 'call');
         $this->assertCount(2, $dueTasks);
         $this->assertSame('Doris', $dueTasks[0]['first_name']);
         $this->assertSame('Roberto', $dueTasks[1]['first_name']);
+
+        // Removed/soft-deleted visitor with an unfinished dispatched call must be excluded
+        $this->db->table('person')->insert([
+            'id'         => 104,
+            'first_name' => 'Removed',
+            'last_name'  => 'Visitor',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->db->table('parish_affiliation')->insert([
+            'parish_id'         => 1,
+            'person_id'         => 104,
+            'membership_status' => 'visitor',
+            'deleted_at'        => $now,
+            'created_at'        => $now,
+        ]);
+        $this->db->table('call_task')->insert([
+            'parish_id'      => 1,
+            'person_id'      => 104,
+            'task_type'      => 'call',
+            'title'          => 'Stale call for removed visitor',
+            'status'         => 'pending',
+            'scheduled_date' => $yesterday,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ]);
+
+        // Overdue manual tasks must not crowd out phone calls when taskType='call'
+        for ($i = 1; $i <= 5; $i++) {
+            $this->db->table('call_task')->insert([
+                'parish_id'      => 1,
+                'person_id'      => 101,
+                'task_type'      => 'manual',
+                'title'          => 'Manual social invite #' . $i,
+                'status'         => 'pending',
+                'scheduled_date' => $yesterday,
+                'created_at'     => $now,
+                'updated_at'     => $now,
+            ]);
+        }
+
+        $this->assertSame(2, $model->countDueToday(1, 'call'));
+        $filteredCalls = $model->getDueTodayForParish(1, 5, 'call');
+        $this->assertCount(2, $filteredCalls);
+        $this->assertSame('Doris', $filteredCalls[0]['first_name']);
+        $this->assertSame('Roberto', $filteredCalls[1]['first_name']);
     }
 
     public function testParishDashboardViewRendersRefinedVariantAOrderAndBootstrapCompliance(): void
@@ -355,6 +401,7 @@ final class ParishDashboardDataServiceTest extends CIUnitTestCase
         $this->assertStringNotContainsString('bg-white', $dashboardContent);
         $this->assertStringNotContainsString('alert-light', $dashboardContent);
         $this->assertStringNotContainsString('badge bg-', $dashboardContent);
+        $this->assertStringContainsString('followup-workflow/tasks?status=pending&type=call', $dashboardContent);
         $this->assertStringContainsString('id="newVisitorsPerWeekChart"', $html);
 
         Services::reset(true);

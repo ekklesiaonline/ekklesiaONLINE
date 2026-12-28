@@ -341,7 +341,7 @@ $canViewServices = auth()->user() !== null && auth()->user()->can('service.view'
                         <?php endif; ?>
                     </div>
                     <div class="card-footer d-flex justify-content-end">
-                        <a href="<?= base_url('followup-workflow/tasks?status=pending') ?>" class="btn btn-sm btn-outline-secondary">
+                        <a href="<?= base_url('followup-workflow/tasks?status=pending&type=call') ?>" class="btn btn-sm btn-outline-secondary">
                             <?= esc(lang('Dashboard.openCallQueueBtn')) ?>
                         </a>
                     </div>

@@ -176,10 +176,16 @@ class CallTaskModel extends BaseTenantModel
      *
      * @return list<array<string, mixed>>
      */
-    public function getDueTodayForParish(int $parishId, int $limit = 5): array
+    public function getDueTodayForParish(int $parishId, int $limit = 5, ?string $taskType = null): array
     {
-        return $this->pendingBuilder($parishId)
-            ->where('ct.scheduled_date <=', date('Y-m-d'))
+        $builder = $this->pendingBuilder($parishId)
+            ->where('ct.scheduled_date <=', date('Y-m-d'));
+
+        if ($taskType !== null && in_array($taskType, ['call', 'manual'], true)) {
+            $builder->where('ct.task_type', $taskType);
+        }
+
+        return $builder
             ->orderBy('ct.scheduled_date', 'ASC')
             ->orderBy('ct.id', 'ASC')
             ->limit($limit)
@@ -190,10 +196,16 @@ class CallTaskModel extends BaseTenantModel
     /**
      * Count pending tasks due on or before today for a parish.
      */
-    public function countDueToday(int $parishId): int
+    public function countDueToday(int $parishId, ?string $taskType = null): int
     {
-        return (int) $this->pendingBuilder($parishId)
-            ->where('ct.scheduled_date <=', date('Y-m-d'))
+        $builder = $this->pendingBuilder($parishId)
+            ->where('ct.scheduled_date <=', date('Y-m-d'));
+
+        if ($taskType !== null && in_array($taskType, ['call', 'manual'], true)) {
+            $builder->where('ct.task_type', $taskType);
+        }
+
+        return (int) $builder
             ->select('ct.id')
             ->countAllResults();
     }

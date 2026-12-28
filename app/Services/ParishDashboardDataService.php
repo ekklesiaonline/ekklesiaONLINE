@@ -115,8 +115,8 @@ class ParishDashboardDataService
         $pendingCallTasksToday      = [];
         if ($canViewFollowup) {
             $callTaskModel              = model('CallTaskModel');
-            $pendingCallTasksTodayCount = $callTaskModel->countDueToday($parishId);
-            $pendingCallTasksToday      = $callTaskModel->getDueTodayForParish($parishId, 5);
+            $pendingCallTasksTodayCount = $callTaskModel->countDueToday($parishId, 'call');
+            $pendingCallTasksToday      = $callTaskModel->getDueTodayForParish($parishId, 5, 'call');
         }
 
         return [
