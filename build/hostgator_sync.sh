@@ -21,10 +21,14 @@ Environment:
                          host enforces the version another way (e.g. PHP-FPM).
   HOSTGATOR_BASIC_AUTH_FILE
                          Optional private htpasswd path relative to the SSH home
-                         directory. When set, the uploaded .htaccess requires
-                         Basic Auth for the application while exempting minimal
-                         /health and AutoSSL certificate-validation paths.
-                         Use only for protected staging; never for production.
+                         directory. Must be outside every web docroot and synced
+                         application root, and must already exist and be non-empty
+                         on the remote host before syncing. When set, the uploaded
+                         .htaccess redirects plain HTTP requests (except AutoSSL
+                         validation paths) to HTTPS and requires Basic Auth only
+                         over HTTPS while exempting minimal /health and AutoSSL
+                         certificate-validation paths. Use only for protected
+                         staging; never for production.
   HOSTGATOR_PUBLIC_PRESERVE_DIRS
                          Optional comma-separated docroot-relative directory
                          paths to preserve when --delete-public is used. Use
@@ -69,7 +73,6 @@ PUBLIC_HTML="${HOSTGATOR_PUBLIC_HTML:-public_html}"
 BASIC_AUTH_FILE="${HOSTGATOR_BASIC_AUTH_FILE:-}"
 APP_ROOT="${APP_ROOT%/}"
 PUBLIC_HTML="${PUBLIC_HTML%/}"
-BASIC_AUTH_FILE="${BASIC_AUTH_FILE%/}"
 
 [ -n "$SSH_TARGET" ] || { usage >&2; die 'Set HOSTGATOR_SSH=user@host'; }
 
@@ -80,25 +83,68 @@ validate_relative_path() {
     [[ "$value" =~ ^[A-Za-z0-9._/-]+$ ]] || die "$name contains unsupported characters: $value"
     [[ "$value" != /* ]] || die "$name must be relative to the SSH home directory: $value"
     [[ "$value" != *..* ]] || die "$name must not contain '..': $value"
+    [[ "$value" != ./* && "$value" != */./* && "$value" != */. && "$value" != */ && "$value" != *//* ]] \
+        || die "$name must be a normalized relative path: $value"
     [[ "$value" != '.' && -n "$value" ]] || die "$name must not be empty"
-    # Require canonical paths so prefix comparisons and rsync anchors match.
-    [[ "$value" != ./* && "$value" != */./* && "$value" != */. && "$value" != *//* ]] \
-        || die "$name must be a canonical path without '.' segments or repeated slashes: $value"
+}
+
+normalize_relative_subpath() {
+    local name="$1"
+    local value="$2"
+
+    [[ "$value" =~ ^[A-Za-z0-9._/-]+$ ]] || die "$name contains unsupported characters: $value"
+    [[ "$value" != /* ]] || die "$name must be relative to the web docroot: $value"
+    [[ "$value" != *..* ]] || die "$name must not contain '..': $value"
+
+    while [[ "$value" == *//* ]]; do
+        value="${value//\/\///}"
+    done
+    while [[ "$value" == ./* ]]; do
+        value="${value#./}"
+    done
+    while [[ "$value" == */./* ]]; do
+        value="${value//\/.\///}"
+    done
+    while [[ "$value" == */ || "$value" == */. ]]; do
+        if [[ "$value" == */. ]]; then
+            value="${value%/.}"
+        else
+            value="${value%/}"
+        fi
+    done
+
+    [[ "$value" != '.' && -n "$value" ]] || die "$name must not resolve to '.' or empty"
+    validate_relative_path "$name" "$value"
+    printf '%s' "$value"
+}
+
+tolower_ascii() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
 validate_relative_path HOSTGATOR_APP_ROOT "$APP_ROOT"
 validate_relative_path HOSTGATOR_PUBLIC_HTML "$PUBLIC_HTML"
+
+APP_ROOT_LOWER="$(tolower_ascii "$APP_ROOT")"
+PUBLIC_HTML_LOWER="$(tolower_ascii "$PUBLIC_HTML")"
+
 if [ -n "$BASIC_AUTH_FILE" ]; then
     validate_relative_path HOSTGATOR_BASIC_AUTH_FILE "$BASIC_AUTH_FILE"
-    if [[ "$BASIC_AUTH_FILE" == "$PUBLIC_HTML" || "$BASIC_AUTH_FILE" == "$PUBLIC_HTML"/* \
-        || "$BASIC_AUTH_FILE" == 'public_html' || "$BASIC_AUTH_FILE" == public_html/* ]]; then
+    BASIC_AUTH_LOWER="$(tolower_ascii "$BASIC_AUTH_FILE")"
+    if [[ "$BASIC_AUTH_LOWER" == "$PUBLIC_HTML_LOWER" || "$BASIC_AUTH_LOWER" == "$PUBLIC_HTML_LOWER"/* \
+        || "$BASIC_AUTH_LOWER" == 'public_html' || "$BASIC_AUTH_LOWER" == public_html/* \
+        || "$BASIC_AUTH_LOWER" == 'www' || "$BASIC_AUTH_LOWER" == www/* ]]; then
         die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot'
     fi
-    if [[ "$BASIC_AUTH_FILE" == "$APP_ROOT" || "$BASIC_AUTH_FILE" == "$APP_ROOT"/* ]]; then
-        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside the synced app root (rsync --delete would remove it)'
+    if [[ "$BASIC_AUTH_LOWER" == "$APP_ROOT_LOWER" || "$BASIC_AUTH_LOWER" == "$APP_ROOT_LOWER"/* \
+        || "$BASIC_AUTH_LOWER" == 'ekklesia' || "$BASIC_AUTH_LOWER" == ekklesia/* ]]; then
+        die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every synced application root'
     fi
 fi
-if [[ "$APP_ROOT" == "$PUBLIC_HTML" || "$APP_ROOT" == "$PUBLIC_HTML"/* || "$PUBLIC_HTML" == "$APP_ROOT"/* ]]; then
+if [[ "$APP_ROOT_LOWER" == "$PUBLIC_HTML_LOWER" || "$APP_ROOT_LOWER" == "$PUBLIC_HTML_LOWER"/* \
+    || "$PUBLIC_HTML_LOWER" == "$APP_ROOT_LOWER"/* \
+    || "$APP_ROOT_LOWER" == 'public_html' || "$APP_ROOT_LOWER" == public_html/* \
+    || "$APP_ROOT_LOWER" == 'www' || "$APP_ROOT_LOWER" == www/* ]]; then
     die 'HOSTGATOR_APP_ROOT and HOSTGATOR_PUBLIC_HTML must be separate, non-nested paths'
 fi
 [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || die 'HOSTGATOR_SSH_PORT must be numeric'
@@ -195,11 +241,12 @@ PUBLIC_PRESERVE_DIRS="${HOSTGATOR_PUBLIC_PRESERVE_DIRS:-}"
 if [ -n "$PUBLIC_PRESERVE_DIRS" ]; then
     IFS=',' read -r -a PUBLIC_PRESERVE_ENTRIES <<< "$PUBLIC_PRESERVE_DIRS"
     for preserve_entry in "${PUBLIC_PRESERVE_ENTRIES[@]}"; do
-        preserve_entry="${preserve_entry%/}"
         [ -n "$preserve_entry" ] || continue
-        validate_relative_path HOSTGATOR_PUBLIC_PRESERVE_DIRS "$preserve_entry"
+        preserve_entry="$(normalize_relative_subpath HOSTGATOR_PUBLIC_PRESERVE_DIRS "$preserve_entry")" || exit $?
         PUBLIC_PRESERVE_ARGS+=(--exclude="/$preserve_entry/")
     done
+    [ "${#PUBLIC_PRESERVE_ARGS[@]}" -gt 0 ] \
+        || die 'HOSTGATOR_PUBLIC_PRESERVE_DIRS must contain at least one directory path'
 fi
 
 PUBLIC_ARGS=(
@@ -209,7 +256,7 @@ PUBLIC_ARGS=(
     --exclude='cgi-bin/'
     --exclude='php.ini'
     --exclude='.maintenance.flag'
-    "${PUBLIC_PRESERVE_ARGS[@]}"
+    ${PUBLIC_PRESERVE_ARGS[@]+"${PUBLIC_PRESERVE_ARGS[@]}"}
 )
 if [ "$DELETE_PUBLIC" -eq 1 ]; then
     PUBLIC_ARGS=(--delete "${PUBLIC_ARGS[@]}")
@@ -220,9 +267,40 @@ if [ -n "$PHP_HANDLER" ]; then
     [[ "$PHP_HANDLER" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || die "HOSTGATOR_PHP_HANDLER contains unsupported characters: $PHP_HANDLER"
 fi
 
+verify_remote_basic_auth_file() {
+    local rc=0
+    local remote_cmd
+
+    [ -n "$BASIC_AUTH_FILE" ] || return 0
+
+    remote_cmd="test -f \"\$HOME/$BASIC_AUTH_FILE\" && test -r \"\$HOME/$BASIC_AUTH_FILE\" && test -s \"\$HOME/$BASIC_AUTH_FILE\" || exit 1; "
+    remote_cmd+='home_real="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)" || exit 4; '
+    remote_cmd+="t=\"\$HOME/$BASIC_AUTH_FILE\"; i=0; "
+    remote_cmd+='while [ -L "$t" ]; do i=$((i + 1)); [ "$i" -le 40 ] || exit 4; l="$(readlink "$t")" || exit 4; case "$l" in /*) t="$l" ;; *) t="$(dirname -- "$t")/$l" ;; esac; done; '
+    remote_cmd+='d="$(cd -P -- "$(dirname -- "$t")" 2>/dev/null && pwd -P)" || exit 4; '
+    remote_cmd+='auth_real="$d/$(basename -- "$t")"; '
+    remote_cmd+='case "$auth_real" in "$home_real"/*) ;; *) exit 4 ;; esac; '
+    remote_cmd+="for cand in \"\$HOME/$PUBLIC_HTML\" \"\$HOME/public_html\" \"\$HOME/www\"; do "
+    remote_cmd+='[ -e "$cand" ] || continue; cand_real="$(cd -P -- "$cand" 2>/dev/null && pwd -P || true)"; '
+    remote_cmd+='[ -n "$cand_real" ] && case "$auth_real" in "$cand_real"/*) exit 2 ;; esac; done; '
+    remote_cmd+="for cand in \"\$HOME/$APP_ROOT\" \"\$HOME/ekklesia\"; do "
+    remote_cmd+='[ -e "$cand" ] || continue; cand_real="$(cd -P -- "$cand" 2>/dev/null && pwd -P || true)"; '
+    remote_cmd+='[ -n "$cand_real" ] && case "$auth_real" in "$cand_real"/*) exit 3 ;; esac; done'
+
+    ssh -p "$SSH_PORT" "$SSH_TARGET" "$remote_cmd" >/dev/null || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        2) die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every web docroot' ;;
+        3) die 'HOSTGATOR_BASIC_AUTH_FILE must be outside every synced application root' ;;
+        4) die 'Remote HOSTGATOR_BASIC_AUTH_FILE must resolve inside $HOME' ;;
+        *) die "Remote HOSTGATOR_BASIC_AUTH_FILE is missing, unreadable, or empty: \$HOME/$BASIC_AUTH_FILE" ;;
+    esac
+}
+
 REMOTE_HOME="$(ssh -p "$SSH_PORT" "$SSH_TARGET" 'printf %s "$HOME"')"
 [[ "$REMOTE_HOME" =~ ^/[A-Za-z0-9._/-]+$ ]] || die 'Unable to determine a safe remote HOME path'
 REMOTE_APP_ROOT="$REMOTE_HOME/$APP_ROOT"
+verify_remote_basic_auth_file
 
 PUBLIC_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/ekk-hostgator-public.XXXXXX")"
 trap 'rm -rf "$PUBLIC_STAGE"' EXIT HUP INT TERM
@@ -299,6 +377,10 @@ if [ -n "$BASIC_AUTH_FILE" ]; then
 # Auth challenge. The minimal health endpoint and certificate-validation paths
 # remain public.
 <If "$EDGE_SECURE_EXPR">
+    <IfModule mod_headers.c>
+        Header always set Strict-Transport-Security "max-age=31536000"
+    </IfModule>
+    AuthMerging And
     AuthType Basic
     AuthName "ekklesiaONLINE protected staging"
     AuthUserFile "$REMOTE_HOME/$BASIC_AUTH_FILE"
@@ -320,6 +402,8 @@ fi
 
 echo "Syncing private app root to $SSH_TARGET:$APP_ROOT/"
 "${RSYNC_BASE[@]}" --delete "${PRIVATE_EXCLUDES[@]}" ./ "$SSH_TARGET:$APP_ROOT/"
+
+verify_remote_basic_auth_file
 
 echo "Syncing public docroot to $SSH_TARGET:$PUBLIC_HTML/"
 "${RSYNC_BASE[@]}" "${PUBLIC_ARGS[@]}" \

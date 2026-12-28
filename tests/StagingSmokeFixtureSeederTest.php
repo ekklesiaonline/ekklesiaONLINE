@@ -3,13 +3,22 @@
 namespace Tests;
 
 use App\Database\Seeds\StagingSmokeFixtureSeeder;
+use App\Filters\DeviceVerificationFilter;
+use App\Filters\SessionTrackingFilter;
 use App\Models\PersonModel;
 use App\Services\DirectoryReadinessService;
+use App\Services\TrustedDeviceService;
 use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\HTTP\IncomingRequest;
+use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\SiteURI;
+use CodeIgniter\HTTP\UserAgent;
+use CodeIgniter\Shield\Auth;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Shield\Entities\User;
 use Config\Database;
+use Config\Services;
 use RuntimeException;
 use Tests\Support\Database\CanonicalTestSchema;
 
@@ -423,6 +432,170 @@ final class StagingSmokeFixtureSeederTest extends CIUnitTestCase
         $this->assertSame(0, $this->countRows('auth_groups_users', ['user_id' => $systemUserId, 'group' => 'parishadmin']));
     }
 
+    public function testFreshFixtureAdminsTriggerDeviceChallengeAndIssueRoleScopedTrust(): void
+    {
+        $this->enableFixtureEnvironment();
+        $this->runSeeder();
+
+        $provinceUserId = $this->userIdForGroup('provinceadmin');
+        $dioceseUserId = $this->userIdForGroup('dioceseadmin');
+        $this->assertSame(0, $this->countRows('user_session', ['user_id' => $provinceUserId]));
+        $this->assertSame(0, $this->countRows('user_trusted_device', ['user_id' => $provinceUserId]));
+        $this->assertSame(0, $this->countRows('user_session', ['user_id' => $dioceseUserId]));
+        $this->assertSame(0, $this->countRows('user_trusted_device', ['user_id' => $dioceseUserId]));
+
+        $flagKey = 'security.disableDeviceVerificationForTesting';
+        $prevServer = $_SERVER[$flagKey] ?? null;
+        $prevEnv = $_ENV[$flagKey] ?? null;
+        $prevGet = getenv($flagKey);
+        $_SERVER[$flagKey] = '0';
+        $_ENV[$flagKey] = '0';
+        putenv($flagKey . '=0');
+
+        try {
+            Services::reset(true);
+            $this->injectFakeMailer();
+
+            $provinceUser = auth()->getProvider()->findById($provinceUserId);
+            $this->assertInstanceOf(User::class, $provinceUser);
+            $this->injectAuth($provinceUser);
+
+            // 1. Fresh provinceadmin has no session history or trusted device:
+            //    SessionTrackingFilter + DeviceVerificationFilter must redirect to /session/device-verify.
+            $request = $this->makeRequest('province/dashboard');
+            $this->assertNull((new SessionTrackingFilter())->before($request));
+            $this->assertTrue((bool) session()->get('device_verification_required'));
+
+            $challengeResponse = (new DeviceVerificationFilter())->before($request);
+            $this->assertInstanceOf(RedirectResponse::class, $challengeResponse);
+            $this->assertStringContainsString('session/device-verify', $challengeResponse->getHeaderLine('Location'));
+            $this->assertSame(1, $this->countRows('user_session', ['user_id' => $provinceUserId, 'is_new_device' => 1]));
+
+            // 2. Issuing a trusted-device cookie for provinceadmin suppresses re-challenge
+            //    even when user_session history is cleared.
+            $trustedService = new TrustedDeviceService();
+            $deviceId = $trustedService->issue($provinceUserId, 'curl/8.0', '127.0.0.1');
+            $this->assertNotNull($deviceId);
+            $cookie = service('response')->getCookie(TrustedDeviceService::COOKIE_NAME);
+            $this->assertNotNull($cookie);
+
+            $this->db->table('user_session')->where('user_id', $provinceUserId)->delete();
+            session()->remove([
+                'ekklesia_session_token',
+                'device_verification_required',
+                'device_verification_code_hash',
+                'device_verification_expires_at',
+                'device_verification_attempts',
+                'device_verification_sent_at',
+            ]);
+
+            $trustedRequest = $this->makeRequest('province/dashboard', $cookie->getValue());
+            $this->assertNull((new SessionTrackingFilter())->before($trustedRequest));
+            $this->assertNull(session()->get('device_verification_required'));
+            $this->assertNull((new DeviceVerificationFilter())->before($trustedRequest));
+
+            // 3. The provinceadmin trusted-device cookie must NOT trust dioceseadmin.
+            $dioceseUser = auth()->getProvider()->findById($dioceseUserId);
+            $this->assertInstanceOf(User::class, $dioceseUser);
+            $this->injectAuth($dioceseUser);
+            session()->remove([
+                'ekklesia_session_token',
+                'device_verification_required',
+                'device_verification_code_hash',
+                'device_verification_expires_at',
+                'device_verification_attempts',
+                'device_verification_sent_at',
+            ]);
+
+            $crossRoleRequest = $this->makeRequest('chart-accounts', $cookie->getValue());
+            $this->assertNull((new SessionTrackingFilter())->before($crossRoleRequest));
+            $this->assertTrue((bool) session()->get('device_verification_required'));
+            $crossRoleRedirect = (new DeviceVerificationFilter())->before($crossRoleRequest);
+            $this->assertInstanceOf(RedirectResponse::class, $crossRoleRedirect);
+            $this->assertStringContainsString('session/device-verify', $crossRoleRedirect->getHeaderLine('Location'));
+        } finally {
+            unset($_COOKIE[TrustedDeviceService::COOKIE_NAME]);
+            Services::reset(true);
+            if ($prevServer === null) {
+                unset($_SERVER[$flagKey]);
+            } else {
+                $_SERVER[$flagKey] = $prevServer;
+            }
+            if ($prevEnv === null) {
+                unset($_ENV[$flagKey]);
+            } else {
+                $_ENV[$flagKey] = $prevEnv;
+            }
+            if ($prevGet === false) {
+                putenv($flagKey);
+            } else {
+                putenv($flagKey . '=' . $prevGet);
+            }
+        }
+    }
+
+    private function makeRequest(string $path, ?string $trustedCookie = null): IncomingRequest
+    {
+        if ($trustedCookie !== null) {
+            $_COOKIE[TrustedDeviceService::COOKIE_NAME] = $trustedCookie;
+        } else {
+            unset($_COOKIE[TrustedDeviceService::COOKIE_NAME]);
+        }
+        service('superglobals')->setCookieArray($_COOKIE);
+
+        $config = new \Config\App();
+        $uri = new SiteURI($config, $path);
+        $request = new IncomingRequest($config, $uri, 'php://input', new UserAgent());
+        $request->setMethod('GET');
+        Services::injectMock('request', $request);
+
+        return $request;
+    }
+
+    private function injectFakeMailer(): void
+    {
+        $mock = new class (new \Config\Email()) extends \CodeIgniter\Email\Email {
+            public function send($autoClear = true): bool
+            {
+                return false;
+            }
+        };
+
+        Services::injectMock('email', $mock);
+    }
+
+    private function injectAuth(User $user): void
+    {
+        $auth = new class ($user) extends Auth {
+            public function __construct(private User $testUser)
+            {
+                parent::__construct(config('Auth'));
+            }
+
+            public function setAuthenticator(?string $alias = null): self
+            {
+                return $this;
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function id(): ?int
+            {
+                return (int) $this->testUser->id;
+            }
+
+            public function user(): ?User
+            {
+                return $this->testUser;
+            }
+        };
+
+        Services::injectMock('auth', $auth);
+    }
+
     private function newSeeder(): StagingSmokeFixtureSeeder
     {
         return new StagingSmokeFixtureSeeder(new Database(), $this->db);
@@ -499,6 +672,8 @@ final class StagingSmokeFixtureSeederTest extends CIUnitTestCase
     private function resetFixtureTables(): void
     {
         foreach ([
+            'user_trusted_device',
+            'user_session',
             'permission_role_sync_managed',
             'auth_permissions_users',
             'auth_groups_users',
