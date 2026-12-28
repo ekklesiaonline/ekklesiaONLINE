@@ -68,4 +68,15 @@ final class SchemaHygieneTest extends CIUnitTestCase
             );
         }
     }
+
+    public function testBaselineSchemaDoesNotRecreateDroppedUserScopeAssignment(): void
+    {
+        $sql = (string) file_get_contents(APPPATH . 'Database/canonical_schema_tables.sql');
+
+        $this->assertStringNotContainsString(
+            'CREATE TABLE `user_scope_assignment`',
+            $sql,
+            'user_scope_assignment was permanently dropped and must not be recreated by the fresh-install baseline.'
+        );
+    }
 }

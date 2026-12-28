@@ -77,6 +77,39 @@ This file is the single source of truth for which documentation should be retain
   Active launch-readiness execution plan: findings summary, phased implementation steps with prompts, verification gates, and evidence register. Operationalizes `docs/DEPLOYMENT_RUNBOOK.md` §12.
 - `docs/RELEASE_LEDGER.md`
   Canonical sanitized production release ledger: immutable commit/tree identifiers, deployment evidence hashes, operational mutations, rollback ownership, smoke limitations, and required evidence for future releases.
+- `docs/EDGE_RATE_LIMIT_AND_WAF_PLAYBOOK.md`
+  Canonical edge/WAF, Cloudflare, rate-limit, and staged HSTS operations playbook.
+- `docs/OBSERVABILITY_POLICY.md`
+  Canonical logging, audit, monitoring, alert, and redaction policy.
+- `docs/ENCRYPTION_AT_REST_RELEASE_GATE.md`, `docs/ENCRYPTION_KEY_ROTATION_SOP.md`, and `docs/ENCRYPTION_DECRYPT_FAILURE_ALERTING.md`
+  Canonical encryption-at-rest release gate, rotation, alerting, and incident-response operations.
+- `docs/MEMBERSHIP_STATUS_SIMPLIFICATION_PLAN.md`
+  Canonical membership lifecycle and data-integrity simplification plan.
+- `docs/USER_MANUAL.md`, `docs/USER_MANUAL_EN.md`, `docs/USER_MANUAL_ES.md`, and `docs/USER_GUIDE_PORTAL_NON_PORTAL_PEOPLE_OPERATIONS.md`
+  Current operator-facing manuals and people-operations guidance.
+
+## Archived Historical Evidence
+
+Historical evidence is retained only where it has continuing audit, implementation, or incident-review value. It is not active operational guidance unless a canonical document explicitly references it.
+
+- `docs/archive/security-audits/`
+  Completed per-module security audit snapshots. Active security invariants and the reporting flow live in root `SECURITY.md`; these snapshots are not the active remediation tracker.
+- `docs/archive/reference/EPISCOPAL_PAROCHIAL_REPORT_REFERENCE.md`
+  Historical raw Parochial Report field-mapping reference. The active implementation contract is `docs/EPISCOPAL_PAROCHIAL_REPORT_FOR_REFERENCE.md`.
+
+Date-stamped reports that remain under `docs/` are retained in place as historical evidence only when they document migrations, launch evidence, incident drills, or implementation decisions that are still referenced by canonical docs. They must not be treated as current operational procedure when a canonical runbook or policy exists.
+
+### v1.2.0 disposition batch
+
+The v1.2.0 hygiene batch made the first explicit dispositions without mass-moving files by filename alone:
+
+- **Canonical/current:** documents listed in “Keep These Docs,” plus the encryption, observability, edge/WAF, membership, and operator-manual documents added above.
+- **Archived evidence:** seven completed root-level module security audits moved to `docs/archive/security-audits/`; the raw Parochial Report reference moved to `docs/archive/reference/`.
+- **Removed redundant artifacts:** the six-line clergy/deanery redirect stub and three implemented prompt/status artifacts listed below.
+- **Retained in place pending future small batches:** date-stamped implementation and incident reports whose evidence is still referenced or whose unique content has not yet been reconciled into canonical docs. These are historical evidence, not active procedure.
+- **Canonical schema correction:** `user_scope_assignment` was removed from the fresh-install baseline input because the migration chain permanently drops it and project rules forbid reintroducing it.
+
+Future cleanup must continue in small reviewable batches and must reconcile unique content before moving or deleting additional report files.
 
 ## Removed as Redundant or Historical
 
@@ -98,7 +131,10 @@ The following were removed because they were superseded, iterative pass artifact
 - `docs/LOGIN_TO_PROVINCE_DASHBOARD_FLOW_REPORT_THIRD_PASS.md`
 - `docs/role_based_mudule_strtucture_report.md`
 - `README_EKKLESIAHELP.md`
-- `docs/EPISCOPAL_PAROCHIAL_REPORT_REFERENCE.md`
+- `docs/CLERGY_DEANERY_AUTHORIZATION.md` (six-line redirect stub superseded by `docs/ORDINARY_AUTHORIZATION.md` and `docs/DEANERY_AUTHORIZATION.md`)
+- `docs/plan-actualStatusReport20260728.prompt.md`
+- `docs/plan-pendingProfileLifecycle.prompt.md`
+- `docs/plan_for_Bug_Fixes_for_Onboarding_Visitor_Conversion_and_Role_Scoping.md`
 - `MEMBERPORTAL_SECURITY_AUDIT.md` (invariants live in `.devin/skills/member-portal-security/SKILL.md` and `docs/SYSTEM_ADMINS_PAGE_WORKFLOW_2026-07-14.md`)
 
 ## Rule for Future Docs
