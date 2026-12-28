@@ -77,6 +77,8 @@ This file is the single source of truth for which documentation should be retain
   Active launch-readiness execution plan: findings summary, phased implementation steps with prompts, verification gates, and evidence register. Operationalizes `docs/DEPLOYMENT_RUNBOOK.md` §12.
 - `docs/RELEASE_LEDGER.md`
   Canonical sanitized production release ledger: immutable commit/tree identifiers, deployment evidence hashes, operational mutations, rollback ownership, smoke limitations, and required evidence for future releases.
+- `docs/DOCUMENTATION_DISPOSITION_INDEX.md`
+  Canonical per-file documentation inventory. Every root, archived, and removed document must have exactly one explicit canonical/current, historical-evidence, raw-source, archived-evidence, or removed-redundant disposition.
 - `docs/EDGE_RATE_LIMIT_AND_WAF_PLAYBOOK.md`
   Canonical edge/WAF, Cloudflare, rate-limit, and staged HSTS operations playbook.
 - `docs/OBSERVABILITY_POLICY.md`
@@ -96,16 +98,19 @@ Historical evidence is retained only where it has continuing audit, implementati
   Completed per-module security audit snapshots. Active security invariants and the reporting flow live in root `SECURITY.md`; these snapshots are not the active remediation tracker.
 - `docs/archive/reference/EPISCOPAL_PAROCHIAL_REPORT_REFERENCE.md`
   Historical raw Parochial Report field-mapping reference. The active implementation contract is `docs/EPISCOPAL_PAROCHIAL_REPORT_FOR_REFERENCE.md`.
+- `docs/archive/guest-era/`
+  Superseded guest-table-era lifecycle and board/diagram material retained only for historical traceability. Active lifecycle guidance is `docs/VISITOR_LIFECYCLE.md` and `docs/FOLLOWUP_WORKFLOW_SYSTEM.md`.
 
-Date-stamped reports that remain under `docs/` are retained in place as historical evidence only when they document migrations, launch evidence, incident drills, or implementation decisions that are still referenced by canonical docs. They must not be treated as current operational procedure when a canonical runbook or policy exists.
+Date-stamped reports that remain under `docs/` are retained in place as historical evidence only when they document migrations, launch evidence, incident drills, or implementation decisions that are still referenced by canonical docs. They must not be treated as current operational procedure when a canonical runbook or policy exists. The per-file authority is `docs/DOCUMENTATION_DISPOSITION_INDEX.md`.
 
 ### v1.2.0 disposition batch
 
 The v1.2.0 hygiene batch made the first explicit dispositions without mass-moving files by filename alone:
 
 - **Canonical/current:** documents listed in “Keep These Docs,” plus the encryption, observability, edge/WAF, membership, and operator-manual documents added above.
-- **Archived evidence:** seven completed root-level module security audits moved to `docs/archive/security-audits/`; the raw Parochial Report reference moved to `docs/archive/reference/`.
+- **Archived evidence:** seven completed root-level module security audits moved to `docs/archive/security-audits/`; the raw Parochial Report reference moved to `docs/archive/reference/`; four explicitly superseded guest-era lifecycle artifacts moved to `docs/archive/guest-era/`.
 - **Removed redundant artifacts:** the six-line clergy/deanery redirect stub and three implemented prompt/status artifacts listed below.
+- **Indexed:** every remaining root documentation file has an explicit disposition row in `docs/DOCUMENTATION_DISPOSITION_INDEX.md`.
 - **Retained in place pending future small batches:** date-stamped implementation and incident reports whose evidence is still referenced or whose unique content has not yet been reconciled into canonical docs. These are historical evidence, not active procedure.
 - **Canonical schema correction:** `user_scope_assignment` was removed from the fresh-install baseline input because the migration chain permanently drops it and project rules forbid reintroducing it.
 
