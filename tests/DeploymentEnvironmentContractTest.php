@@ -207,6 +207,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertStringContainsString('--exclude=.well-known/*', $rsyncLines[1]);
             $this->assertStringContainsString('cgi-bin/', $rsyncLines[1]);
             $this->assertStringContainsString('php.ini', $rsyncLines[1]);
+            $this->assertStringContainsString('.ftpquota', $rsyncLines[1]);
             $this->assertStringContainsString('.maintenance.flag', $rsyncLines[1]);
             $this->assertStringContainsString('--exclude=/staging.ekklessia.online/', $rsyncLines[1]);
 
@@ -591,6 +592,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
         file_put_contents($remoteHome . '/public_html/staging.ekklessia.online/nested/app.js', "console.log(1);\n");
         file_put_contents($remoteHome . '/public_html/sub/second-staging/index.php', "second\n");
         file_put_contents($remoteHome . '/public_html/obsolete-dir/remove-me.txt', "obsolete\n");
+        file_put_contents($remoteHome . '/public_html/.ftpquota', "26 42354\n");
 
         file_put_contents(
             $base . '/bin/ssh',
@@ -649,6 +651,7 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             $this->assertMatchesRegularExpression('/^\*deleting\s+obsolete-dir\/remove-me\.txt$/m', $res['output']);
             $this->assertDoesNotMatchRegularExpression('/\*deleting\s+staging\.ekklessia\.online/', $res['output']);
             $this->assertDoesNotMatchRegularExpression('/\*deleting\s+sub\/second-staging/', $res['output']);
+            $this->assertDoesNotMatchRegularExpression('/\*deleting\s+\.ftpquota/', $res['output']);
             $this->assertFileExists($remoteHome . '/public_html/obsolete-dir/remove-me.txt');
             $this->assertFileExists($remoteHome . '/public_html/staging.ekklessia.online/index.php');
 

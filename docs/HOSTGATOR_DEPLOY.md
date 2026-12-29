@@ -97,7 +97,7 @@ git worktree remove --force "$BUILD_DIR"
    private `~/ekklesia/` root, excluding `.env`, tests, runtime logs/sessions,
    backups, reports, uploads, and local dev artifacts; and
 2. only `public/` contents to `~/public_html/` (preserving `.well-known/`,
-   `cgi-bin/`, `.maintenance.flag`, and cPanel MultiPHP INI Editor's `php.ini`).
+   `cgi-bin/`, `.ftpquota`, `.maintenance.flag`, and cPanel MultiPHP INI Editor's `php.ini`).
 
 While syncing, `hostgator_sync.sh` injects:
 
