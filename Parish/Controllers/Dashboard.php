@@ -35,9 +35,10 @@ class Dashboard extends BaseController
         }
 
         $canModerateRegistrations = $this->canModerateParishRegistrations((int) $parishId);
+        $canViewFollowup          = $user->can('followup.view');
 
         $service = new ParishDashboardDataService();
-        $data    = $service->assemble((int) $parishId, (int) $user->id, $canModerateRegistrations);
+        $data    = $service->assemble((int) $parishId, (int) $user->id, $canModerateRegistrations, $canViewFollowup);
         $metrics = $data['people_metrics'];
 
         // Sunday attendance trend
@@ -60,10 +61,15 @@ class Dashboard extends BaseController
             'birthdays_this_week'                 => $data['birthdays_this_week'],
             'pending_visitor_followups'           => $data['pending_visitor_followups'],
             'done_followups_this_month_admins'    => $data['done_followups_this_month'],
+            'default_followup_sequence_missing'   => (bool) ($data['default_followup_sequence_missing'] ?? false),
             'events_this_month'                   => $data['events_this_month'],
             'status_counts'                       => $data['status_counts'],
             'can_moderate_registrations'          => $canModerateRegistrations,
             'pending_registrations_count'         => $data['pending_registrations_count'],
+            'pending_registrations'               => $data['pending_registrations'],
+            'can_view_followup'                   => $canViewFollowup,
+            'pending_call_tasks_today'            => $data['pending_call_tasks_today'],
+            'pending_call_tasks_today_count'      => (int) ($data['pending_call_tasks_today_count'] ?? 0),
             'recent_services'                     => $data['recent_services'],
             'recent_visitors'                       => $data['recent_visitors'],
             'sunday_attendance_labels'            => $sundayAttendanceTrend['labels'],

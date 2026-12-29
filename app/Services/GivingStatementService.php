@@ -500,7 +500,7 @@ class GivingStatementService
         </html>';
 
         $dompdf = $this->createDompdfInstance();
-        $dompdf->loadHtml($fullHtml);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $fullHtml);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -553,7 +553,7 @@ class GivingStatementService
             $donorHtml = $this->buildStatementHtml($st, $parish, true);
 
             $dompdf = $this->createDompdfInstance();
-            $dompdf->loadHtml($donorHtml);
+            \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $donorHtml);
             $dompdf->setPaper('A4', 'portrait');
             $dompdf->render();
             $pdfBytes = (string) $dompdf->output();
@@ -606,7 +606,7 @@ class GivingStatementService
         $html = $this->buildStatementHtml($st, $parish, true);
 
         $dompdf = $this->createDompdfInstance();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
@@ -624,7 +624,7 @@ class GivingStatementService
     private function createDompdfInstance(): Dompdf
     {
         $options = new Options();
-        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isHtml5ParserEnabled', false);
         $options->set('isRemoteEnabled', false);
         $options->set('defaultFont', 'DejaVu Sans');
 

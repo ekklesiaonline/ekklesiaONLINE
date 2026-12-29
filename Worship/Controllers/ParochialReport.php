@@ -470,7 +470,7 @@ class ParochialReport extends BaseController
     private function buildPdfWithDompdf(string $html, string $paperSize): string
     {
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper($paperSize === 'a4' ? 'A4' : 'letter', 'portrait');
         $dompdf->render();
 

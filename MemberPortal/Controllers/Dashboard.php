@@ -465,12 +465,8 @@ class Dashboard extends BaseController
         $visitorsInFollowup = (new \App\Services\VisitorFollowupService($db))
             ->pendingDistinctPersonsCount($parishId);
 
-        // 2. Pending call tasks scheduled on or before today.
-        $callTasksToday = (int) $db->table('call_task')
-            ->where('parish_id', $parishId)
-            ->where('status', 'pending')
-            ->where('scheduled_date <=', date('Y-m-d'))
-            ->countAllResults();
+        // 2. Pending call tasks scheduled on or before today (live visitors only).
+        $callTasksToday = model('CallTaskModel')->countDueToday($parishId, 'call');
 
         // 3. Failed SMS entries in the last 7 days.
         $failedMessages7d = (int) $db->table('sms_queue')
