@@ -311,7 +311,7 @@ class Budgets extends BaseController
         </html>';
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('letter', 'portrait');
         $dompdf->render();
 

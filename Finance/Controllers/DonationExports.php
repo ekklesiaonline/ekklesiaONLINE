@@ -116,7 +116,7 @@ class DonationExports extends Donations
         $summary = $this->donationModel->getParishSummary($parishId, $filters['start_date'], $filters['end_date']);
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($this->buildDonationsPdfHtml($parishId, $filters, $donations, $summary, $pdfTruncated));
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $this->buildDonationsPdfHtml($parishId, $filters, $donations, $summary, $pdfTruncated));
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 

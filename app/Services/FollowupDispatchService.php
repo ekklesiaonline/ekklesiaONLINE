@@ -333,7 +333,7 @@ class FollowupDispatchService
             }
 
             $pdf = new \Dompdf\Dompdf();
-            $pdf->loadHtml($bodyHtml);
+            \App\Libraries\SafeDompdfLoader::loadHtml($pdf, $bodyHtml, \App\Libraries\SafeDompdfLoader::DEFAULT_MAX_DEPTH, 'UTF-8');
             $pdf->setPaper('letter', 'portrait');
             $pdf->render();
             file_put_contents($filePath, $pdf->output());
