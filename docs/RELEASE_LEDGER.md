@@ -8,7 +8,7 @@ Raw deployment evidence remains outside git in operator-controlled locations suc
 
 | Release | Commit | Status |
 | --- | --- | --- |
-| `v1.2.0` | `f41da1ee9db1d78cc99b8a9eb134c9e5fad63a59` | Evidence-backed production deployment; authenticated systemadmin `/health/ready` reports database, writable, directory, SHA, and tree readiness |
+| `v1.3.0` | `41a2e94d34f8671bcec18e8667fc0dbf7d0c63b5` | Evidence-backed production deployment; authenticated systemadmin `/health/ready` reports database, writable, directory, SHA, and tree readiness |
 
 ## Release entries
 
@@ -113,8 +113,49 @@ Documented limitations:
 - The current Cloudflare plan did not expose a 10-minute mitigation-duration option for `ekklesiaONLINE-write-burst-guard`; the expanded rule remains active with the prior 10-second duration. The documented 10-minute target requires a plan/entitlement change.
 - Province-level event and calendar management links are visible to the provinceadmin account as province-level capabilities. Whether provinceadmin should retain those capabilities or become strictly read-only oversight remains an explicit authorization-policy decision; no event mutation was submitted during smoke.
 - Trusted-device inventory is functional but concentrated (46 active unexpired devices overall, including 8 for systemadmin, 5 for provinceadmin, and 15 for each dioceseadmin). Elevated operators should review and revoke unfamiliar devices; this is a hygiene follow-up rather than a detected access-control failure.
-- Neither `SafeDompdfLoader` nor the `masterminds/html5` security upgrade is deployed to production. Production `v1.2.0` still contains `masterminds/html5` `2.13.0`; remediation requires an explicit release or hotfix decision through the deployment gate.
+- At the time of the `v1.2.0` closeout, neither `SafeDompdfLoader` nor the `masterminds/html5` security upgrade was deployed to production. Production `v1.2.0` still contained `masterminds/html5` `2.13.0`; both remediations were subsequently deployed in `v1.3.0`.
 - The edge burst guard covers the documented enumerated write-path set rather than every write method. Before further expansion, inventory system, finance, follow-up, and other mutation prefixes and evaluate whether a simpler all-write-methods rule would improve coverage without false positives.
+
+
+### `v1.3.0` — dependency security remediation and device-verification hardening
+
+| Field | Value |
+| --- | --- |
+| Commit | `41a2e94d34f8671bcec18e8667fc0dbf7d0c63b5` |
+| Tree | `9f5c4d94cacef877e36f00cf347f1a1716948216` |
+| Annotated tag | `v1.3.0` |
+| Production sync metadata | `2026-12-29T03:02:16Z` |
+| Maintenance window | `2026-12-29T03:02:03Z`–`2026-12-29T03:28:35Z` |
+| Release/rollback owner | Guelmy |
+| Go/no-go approver | Operator selected the full v1.3.0-candidate production release after protected-staging sign-off |
+| Evidence report | `writable/reports/production-v1.3.0-candidate-41a2e94-20261229.txt` (operator-local, gitignored), SHA256 `88ac85429b8db8929fddc60603b79cf3c9f957c8c778d20a4af9814aa500d170` |
+| Staging evidence | `writable/reports/staging-smoke-41a2e94-20261229.txt` (operator-local, gitignored), SHA256 `fe02e06fbadab16425c33558be4f1c2bb38c05f599cda06f123c3eb1ddc4102d` |
+
+Operational actions completed and evidenced:
+
+- PR #242 dashboard/layout work and `SafeDompdfLoader` defense-in-depth, PR #244 `masterminds/html5` `2.14.0` remediation and parser-security regression coverage, and PR #245 device-verification hardening passed required CI, CodeQL, and Devin Review before merge.
+- Post-merge release-candidate `composer validate --strict` passed and `composer audit` reported no advisories.
+- Protected staging validation at `41a2e94` passed: fresh-browser login 2FA and first-time device verification for systemadmin, provinceadmin, and dioceseadmin fixtures; strict directory readiness; route compilation; protected-edge behavior; release SHA/tree readiness; authorization smoke; and clean post-sync logs.
+- Production preflight passed with HTTPS `/health` `200`, PHP 8.5.14, production posture, independent encryption/blind-index keys, device verification enabled, backup/restore preflight success, strict directory readiness, and 797 compiled route-output lines.
+- Fresh pre-deploy database, application, and public-docroot backups were created, copied to operator-controlled off-host storage, and SHA256-recorded. Off-host archive digests matched the remote digests exactly. Database archive `zhvdeqte_ekklesiaonline_20261228_204531.sql.gz` passed `gzip -t`; SHA256 `42d98fae33b663b04fbd4d0cd0f7690eaa36830b2c6f9e2a33080099e68fa169`.
+- Application maintenance mode and the short-lived edge maintenance sentinel were enabled for the file-sync window; `/health` remained externally available at HTTP `200` and non-exempt public traffic returned maintenance status.
+- HostGator split-layout sync completed from a production-dependency worktree at `41a2e94`; deployed release metadata matched commit `41a2e94` and tree `9f5c4d9`; `.env` remained mode `0600`; remote `.work` remained absent.
+- The cPanel `.ftpquota` runtime file was copied aside before public-docroot replacement and restored afterward; this was a hosting runtime artifact, not application data.
+- `php spark migrate --all` completed successfully. Strict directory readiness passed afterward with 9 provinces, 106 linked dioceses, 6,751 active linked parishes, and no orphaned, placeholder, or unlinked directory rows. Cache clear and route compilation passed.
+- Deployed dependency verification confirmed `masterminds/html5` `2.14.0`; deployed source verification confirmed the verified-fingerprint device check.
+- Authenticated systemadmin `/health/ready` returned `ready` with database, writable, and directory components ready and release SHA/tree matching `41a2e94`/`9f5c4d9`. Systemadmin dashboard and system health pages rendered successfully.
+- Post-sync audit evidence showed one successful completed systemadmin login, one device-verification challenge, one verification email sent, one verified device, and one trusted device issued. There were zero mail failures, zero lockouts, zero application CRITICAL/ERROR lines, zero production-posture warnings, zero decrypt/encryption errors, zero HTTP 429 lines, and zero HTTP 5xx lines in the post-sync scan window.
+- Application maintenance mode was disabled after validation. Public `/`, `/login`, `/register`, and `/health` returned HTTP `200`; unauthenticated `/health/ready` redirected to login; TLS verification remained successful.
+- The immutable annotated `v1.3.0` tag was created after production validation and points to commit `41a2e94`.
+
+Documented limitations:
+
+- No production write smoke was intentionally submitted; production write-path assurance remains through local, CI, and protected-staging coverage rather than synthetic production mutation.
+- Parish `1401` and registration request `7` were not modified as part of this release.
+- The origin-verification secret was not rotated, per explicit operator decision.
+- HSTS remains intentionally conservative at `max-age=300` without `includeSubDomains` or preload; any increase requires a clean monitoring window and explicit operator approval.
+- Deployed release metadata was generated before the post-validation tag was created, so its `tag` field remains null even though repository tag `v1.3.0` now points at the deployed commit.
+- Health verification used `GET /health`; operators should use GET rather than HEAD for uptime checks.
 
 ## Required fields for future entries
 
