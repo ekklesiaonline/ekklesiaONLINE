@@ -15,7 +15,8 @@
 		"codeigniter4/shield": "^1.5",
 		"dompdf/dompdf": "^3.1",
 		"google/apiclient": "^2.20.1",
-		"google/apiclient-services": "0.471.0"
+		"google/apiclient-services": "0.471.0",
+		"masterminds/html5": "~2.14.0"
 	},
 	"require-dev": {
 		"fakerphp/faker": "^1.9",
@@ -53,16 +54,7 @@
 	"config": {
 		"optimize-autoloader": true,
 		"preferred-install": "dist",
-		"sort-packages": true,
-		"policy": {
-			"advisories": {
-				"ignore-id": {
-					"PKSA-6wck-thwd-6py1": "Mitigated: masterminds/html5 <=2.13.0 has no upstream fix yet; Masterminds\\HTML5 is bypassed across all Dompdf call sites via App\\Libraries\\SafeDompdfLoader::loadHtml(). Remove once >2.13.0 is released.",
-					"PKSA-7dv8-vm1j-5q8t": "Mitigated: masterminds/html5 <=2.13.0 has no upstream fix yet; Masterminds\\HTML5 is bypassed via App\\Libraries\\SafeDompdfLoader::loadHtml() using C-backed libxml2 DOMDocument with a 128-element depth cap. Remove once >2.13.0 is released.",
-					"PKSA-bhsb-cczp-5nys": "Mitigated: masterminds/html5 <=2.13.0 has no upstream fix yet; Masterminds\\HTML5::saveHTML() is never called because App\\Libraries\\SafeDompdfLoader::loadHtml() passes DOMDocument directly to Dompdf::loadDOM(). Remove once >2.13.0 is released."
-				}
-			}
-		}
+		"sort-packages": true
 	},
 	"scripts": {
 		"pre-autoload-dump": "Google\\Task\\Composer::cleanup",

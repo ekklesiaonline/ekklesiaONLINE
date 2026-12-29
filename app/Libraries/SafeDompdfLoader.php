@@ -17,13 +17,17 @@ final class SafeDompdfLoader
      * Parse $html safely, enforce $maxDepth, and pass the resulting \DOMDocument
      * to Dompdf::loadDOM().
      */
-    public static function loadHtml(Dompdf $dompdf, string $html, int $maxDepth = self::DEFAULT_MAX_DEPTH): void
-    {
+    public static function loadHtml(
+        Dompdf $dompdf,
+        string $html,
+        int $maxDepth = self::DEFAULT_MAX_DEPTH,
+        ?string $encoding = null
+    ): void {
         if ($maxDepth < 1) {
             throw new \InvalidArgumentException('HTML maxDepth must be at least 1.');
         }
 
-        $normalized = self::normalizeToUtf8Html($html);
+        $normalized = self::normalizeToUtf8Html($html, $encoding);
 
         // Fast C-level depth gate before full HTML5 tree construction (~0.1ms on 30k-level bombs).
         self::assertLibxmlDepthSafe($normalized);
@@ -138,20 +142,31 @@ final class SafeDompdfLoader
         return $el;
     }
 
-    private static function normalizeToUtf8Html(string $html): string
+    private static function normalizeToUtf8Html(string $html, ?string $encoding = null): string
     {
-        $bomConverted = false;
+        $alreadyUtf8 = false;
         if (strncmp($html, "\xFE\xFF", 2) === 0) {
-            $converted    = mb_convert_encoding(substr($html, 2), 'UTF-8', 'UTF-16BE');
-            $html         = $converted !== false ? $converted : substr($html, 2);
-            $bomConverted = true;
+            $converted   = mb_convert_encoding(substr($html, 2), 'UTF-8', 'UTF-16BE');
+            $html        = $converted !== false ? $converted : substr($html, 2);
+            $alreadyUtf8 = true;
         } elseif (strncmp($html, "\xFF\xFE", 2) === 0) {
-            $converted    = mb_convert_encoding(substr($html, 2), 'UTF-8', 'UTF-16LE');
-            $html         = $converted !== false ? $converted : substr($html, 2);
-            $bomConverted = true;
+            $converted   = mb_convert_encoding(substr($html, 2), 'UTF-8', 'UTF-16LE');
+            $html        = $converted !== false ? $converted : substr($html, 2);
+            $alreadyUtf8 = true;
         } elseif (strncmp($html, "\xEF\xBB\xBF", 3) === 0) {
-            $html         = substr($html, 3);
-            $bomConverted = true;
+            $html        = substr($html, 3);
+            $alreadyUtf8 = true;
+        }
+
+        if (! $alreadyUtf8 && $encoding !== null && trim($encoding) !== '') {
+            $normalizedEncoding = strtoupper(trim($encoding));
+            if (! in_array($normalizedEncoding, ['UTF-8', 'UTF8'], true)) {
+                $converted = @mb_convert_encoding($html, 'UTF-8', $encoding);
+                if ($converted !== false) {
+                    $html = $converted;
+                }
+            }
+            $alreadyUtf8 = true;
         }
 
         // Detect declared encoding only inside actual <meta> elements (never inside
@@ -182,7 +197,11 @@ final class SafeDompdfLoader
                     . 'UTF-8'
                     . substr($html, $charsetOffset + strlen($documentEncoding));
 
-                if (! $bomConverted) {
+                // Per WHATWG HTML5 encoding sniffing, BOM-less UTF-16/UTF-32 <meta>
+                // declarations map to UTF-8 without re-decoding bytes; only convert
+                // genuine non-UTF-8 byte streams when caller encoding wasn't already UTF-8.
+                $isBomlessMultiByte = preg_match('/^UTF-(?:16|32)(?:BE|LE)?$/i', $documentEncoding) === 1;
+                if (! $alreadyUtf8 && ! $isBomlessMultiByte && ! mb_check_encoding($html, 'UTF-8')) {
                     $converted = @mb_convert_encoding($html, 'UTF-8', $documentEncoding);
                     if ($converted !== false) {
                         $html = $converted;

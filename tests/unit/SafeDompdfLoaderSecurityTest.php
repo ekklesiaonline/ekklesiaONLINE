@@ -106,6 +106,75 @@ final class SafeDompdfLoaderSecurityTest extends CIUnitTestCase
         $this->assertStringContainsString('Hola José', (string) $dompdf->getDom()->textContent);
     }
 
+    public function testUtf8TemplateWithBomlessUtf16MetaDeclarationPreservesText(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $pastedUtf8Html = '<meta charset="UTF-16"><p>Welcome, José.</p>';
+
+        // Default encoding (auto-sniffed per HTML5 rules)
+        $dompdfAuto = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdfAuto, $pastedUtf8Html);
+        $this->assertStringContainsString('Welcome, José.', (string) $dompdfAuto->getDom()->textContent);
+        $dompdfAuto->setPaper('letter', 'portrait');
+        $dompdfAuto->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdfAuto->output());
+
+        // Explicit UTF-8 encoding (as passed by FollowupDispatchService::dispatchMail)
+        $dompdfExplicit = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdfExplicit, $pastedUtf8Html, SafeDompdfLoader::DEFAULT_MAX_DEPTH, 'UTF-8');
+        $this->assertStringContainsString('Welcome, José.', (string) $dompdfExplicit->getDom()->textContent);
+        $dompdfExplicit->setPaper('letter', 'portrait');
+        $dompdfExplicit->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdfExplicit->output());
+    }
+
+    public function testActualUtf16BomDocumentsConvertCleanlyToUtf8(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $utf8Source = '<!DOCTYPE html><html><head><meta charset="UTF-16"></head><body><p>Welcome, José.</p></body></html>';
+
+        $utf16Be  = "\xFE\xFF" . mb_convert_encoding($utf8Source, 'UTF-16BE', 'UTF-8');
+        $dompdfBe = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdfBe, $utf16Be);
+        $this->assertStringContainsString('Welcome, José.', (string) $dompdfBe->getDom()->textContent);
+        $dompdfBe->setPaper('letter', 'portrait');
+        $dompdfBe->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdfBe->output());
+
+        $utf16Le  = "\xFF\xFE" . mb_convert_encoding($utf8Source, 'UTF-16LE', 'UTF-8');
+        $dompdfLe = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdfLe, $utf16Le);
+        $this->assertStringContainsString('Welcome, José.', (string) $dompdfLe->getDom()->textContent);
+        $dompdfLe->setPaper('letter', 'portrait');
+        $dompdfLe->render();
+        $this->assertStringStartsWith('%PDF-', (string) $dompdfLe->output());
+    }
+
+    public function testUtf8TemplateWithPastedWindows1252MetaDoesNotDoubleEncodeUtf8(): void
+    {
+        $options = new Options();
+        $options->set('isHtml5ParserEnabled', false);
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $pastedUtf8Html = '<meta charset="windows-1252"><p>Welcome, José.</p>';
+
+        $dompdf = new Dompdf($options);
+        SafeDompdfLoader::loadHtml($dompdf, $pastedUtf8Html);
+
+        $domText = (string) $dompdf->getDom()->textContent;
+        $this->assertStringContainsString('Welcome, José.', $domText);
+        $this->assertStringNotContainsString('JosÃ©', $domText);
+    }
+
     public function testRejectsExcessiveNestingDepthAbove128Levels(): void
     {
         $deepHtml = str_repeat('<div>', 140) . 'nested' . str_repeat('</div>', 140);
