@@ -61,3 +61,9 @@ phpunit.xml.bak
 
 # PHP runtime errors
 php_errors.log
+
+# Stitch temporary capture artifacts (keep .stitch/DESIGN.md)
+.stitch/*.html
+.stitch/*.png
+.stitch/storage.json
+.stitch/signin.js

@@ -99,7 +99,7 @@ class ExpenseExports extends Expenses
         $summary = $this->expenseModel->getParishSummary($parishId, $filters['start_date'], $filters['end_date']);
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($this->buildExpensesPdfHtml($parishId, $filters, $expenses, $summary));
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $this->buildExpensesPdfHtml($parishId, $filters, $expenses, $summary));
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 

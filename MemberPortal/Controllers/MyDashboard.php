@@ -161,7 +161,7 @@ class MyDashboard extends BaseController
         $parishName = (string) ($parish['name'] ?? lang('Treasurer.unknownParish'));
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($this->buildStatementPdfHtml($parishName, $profile, $user, $startDate, $endDate, $donations, $totalAmount));
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $this->buildStatementPdfHtml($parishName, $profile, $user, $startDate, $endDate, $donations, $totalAmount));
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 

@@ -200,6 +200,10 @@
             border-left-color: #0dcaf0;
         }
 
+        .stat-card.secondary {
+            border-left-color: #6c757d;
+        }
+
         .navbar-brand {
             font-weight: 600;
             font-size: 1.25rem;
