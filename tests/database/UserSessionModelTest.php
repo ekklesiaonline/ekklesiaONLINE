@@ -50,6 +50,58 @@ final class UserSessionModelTest extends CIUnitTestCase
         $this->assertContains('fresh-token', $tokens);
     }
 
+    public function testUnverifiedChallengeDoesNotMakeFingerprintKnown(): void
+    {
+        $model = model(UserSessionModel::class);
+        $userId = 13;
+        $userAgent = 'Mozilla/5.0 Unverified Browser';
+        $fingerprint = hash('sha256', $userAgent);
+
+        $this->insertSessionWithFingerprint($userId, 'abandoned-challenge', $fingerprint, 1);
+
+        $isNew = $model->registerSession(
+            $userId,
+            'second-session',
+            '127.0.0.1',
+            $userAgent,
+            $fingerprint
+        );
+
+        $this->assertTrue($isNew);
+        $row = $this->db->table('user_session')
+            ->where('session_token', 'second-session')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($row);
+        $this->assertSame(1, (int) ($row['is_new_device'] ?? 0));
+    }
+
+    public function testVerifiedSessionMakesFingerprintKnown(): void
+    {
+        $model = model(UserSessionModel::class);
+        $userId = 14;
+        $userAgent = 'Mozilla/5.0 Verified Browser';
+        $fingerprint = hash('sha256', $userAgent);
+
+        $this->insertSessionWithFingerprint($userId, 'verified-session', $fingerprint, 0);
+
+        $isNew = $model->registerSession(
+            $userId,
+            'later-session',
+            '127.0.0.1',
+            $userAgent,
+            $fingerprint
+        );
+
+        $this->assertFalse($isNew);
+        $row = $this->db->table('user_session')
+            ->where('session_token', 'later-session')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($row);
+        $this->assertSame(0, (int) ($row['is_new_device'] ?? 1));
+    }
+
     public function testPruneStaleForUserRemovesExpiredRows(): void
     {
         $model = model(UserSessionModel::class);
@@ -112,6 +164,22 @@ final class UserSessionModelTest extends CIUnitTestCase
         $forge->addKey('id', true);
         $forge->addUniqueKey('session_token');
         $forge->createTable('user_session', true);
+    }
+
+    private function insertSessionWithFingerprint(int $userId, string $token, string $fingerprint, int $isNewDevice): void
+    {
+        $at = date('Y-m-d H:i:s');
+
+        $this->db->table('user_session')->insert([
+            'user_id' => $userId,
+            'session_token' => $token,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'fixture-agent',
+            'device_fingerprint' => $fingerprint,
+            'is_new_device' => $isNewDevice,
+            'last_active' => $at,
+            'created_at' => $at,
+        ]);
     }
 
     private function insertSession(int $userId, string $token, string $relativeTime): void

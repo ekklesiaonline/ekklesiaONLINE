@@ -67,10 +67,11 @@ class UserSessionModel extends Model
         $ttl        = (int) ($sessionCfg->expiration ?? 7200);
         $this->pruneStaleForUser($userId, $ttl);
 
-        // Is this fingerprint new for this user?
+        // Is this fingerprint new for this user? Only verified/known sessions establish it.
         $isNewDevice = ! $knownDevice
             && $this->where('user_id', $userId)
                 ->where('device_fingerprint', $fingerprint)
+                ->where('is_new_device', 0)
                 ->countAllResults() === 0;
 
         // Enforce concurrent session cap: delete oldest sessions over limit.
