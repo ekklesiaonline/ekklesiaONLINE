@@ -176,7 +176,7 @@ class AuditLogExports extends AuditLogs
         $html = $this->generatePdfHtml($rows);
 
         $dompdf = new \Dompdf\Dompdf();
-        $dompdf->loadHtml($html);
+        \App\Libraries\SafeDompdfLoader::loadHtml($dompdf, $html);
         $dompdf->setPaper('A4', 'landscape');
         $dompdf->render();
 
