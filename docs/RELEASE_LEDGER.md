@@ -78,7 +78,7 @@ Documented limitations:
 | Release/rollback owner | Guelmy |
 | Go/no-go approver | Operator approval after protected staging sign-off |
 | Evidence report | `writable/reports/production-v1.2.0-f41da1e-20261228.txt` (operator-local, gitignored), SHA256 `ac1148d056277c5c0e8e781b2e0c7fffcdb7321befb9675ee34434ed30918fd1` |
-| Security-hardening evidence | `writable/reports/security-hardening-2026-12-28.txt` (operator-local, gitignored), SHA256 `b5b74f1ec12262ab30edbdbd686e3df1f569a990279f4b0256696b3dc5ecf73e` |
+| Security-hardening evidence | `writable/reports/security-hardening-2026-12-28.txt` (operator-local, gitignored), SHA256 `2cba5fa30f747d2ca2ab22d80c0acca0c1519418fb5bd3a25a703e6b6a574025` |
 | Staging evidence | `writable/reports/staging-smoke-366b44c-20261228.txt` (operator-local, gitignored) |
 
 Operational actions completed and evidenced:
@@ -102,6 +102,7 @@ Operational actions completed and evidenced:
 - Cloudflare edge hardening was applied with explicit operator approval: `ekklesiaONLINE-write-burst-guard` was expanded to the documented high-risk write-path set using plan-compatible `starts_with` expressions, while remaining active, first in execution order, IP-keyed, `Block` action, and approximately `120 requests/minute/IP` (`20` per `10 seconds`). Minimum TLS Version was raised to TLS 1.2. `/health`, `/login`, `/register`, and a TLS 1.2 handshake were externally verified afterward; HSTS remained `max-age=300` without `includeSubDomains` or preload.
 - Provinceadmin interactive production smoke passed read-only checks: the province dashboard, directory, health, events, calendar, liturgical source, and diocese-admin list loaded with only the six expected Province IX dioceses visible. Direct GET probes for `/parish_list`, `/parish_list/1401/staff`, `/diocese/dashboard`, `/chart-accounts`, and `/system/dashboard` redirected back to the province dashboard rather than exposing operational or cross-scope surfaces. No write or mutation was submitted.
 - Redacted elevated-account/session posture review found one active systemadmin, one active provinceadmin, two active dioceseadmins, and no parishadmin accounts. All elevated accounts were active, portal-enabled, appropriately scoped, non-dormant, and had email/password identities; none had forced reset set, multiple elevated groups, or missing required scope. Real-client-IP attribution remained correct: zero successful logins were recorded from Cloudflare-range IPs in the prior 24 hours.
+- Post-release dependency-security remediation merged to `main` but did not move production: PR #242 introduced `SafeDompdfLoader` defense-in-depth, and PR #244 upgraded `masterminds/html5` from `2.13.0` to `2.14.0`, pinned `~2.14.0`, added parser round-trip regression coverage, passed required CI and Devin Review, and merged as `7b66c6f`. Post-merge `composer audit` reports no advisories.
 
 Documented limitations:
 
@@ -112,6 +113,8 @@ Documented limitations:
 - The current Cloudflare plan did not expose a 10-minute mitigation-duration option for `ekklesiaONLINE-write-burst-guard`; the expanded rule remains active with the prior 10-second duration. The documented 10-minute target requires a plan/entitlement change.
 - Province-level event and calendar management links are visible to the provinceadmin account as province-level capabilities. Whether provinceadmin should retain those capabilities or become strictly read-only oversight remains an explicit authorization-policy decision; no event mutation was submitted during smoke.
 - Trusted-device inventory is functional but concentrated (46 active unexpired devices overall, including 8 for systemadmin, 5 for provinceadmin, and 15 for each dioceseadmin). Elevated operators should review and revoke unfamiliar devices; this is a hygiene follow-up rather than a detected access-control failure.
+- Neither `SafeDompdfLoader` nor the `masterminds/html5` security upgrade is deployed to production. Production `v1.2.0` still contains `masterminds/html5` `2.13.0`; remediation requires an explicit release or hotfix decision through the deployment gate.
+- The edge burst guard covers the documented enumerated write-path set rather than every write method. Before further expansion, inventory system, finance, follow-up, and other mutation prefixes and evaluate whether a simpler all-write-methods rule would improve coverage without false positives.
 
 ## Required fields for future entries
 
