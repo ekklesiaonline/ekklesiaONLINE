@@ -369,6 +369,7 @@ class Filters extends BaseFilters
         // controller enforce an explicitly assigned diocese and target scope.
         'diocesanOperationalBoundary' => [
             'before' => [
+                'parish/followup',
                 'members',
                 'members/*',
                 'families',

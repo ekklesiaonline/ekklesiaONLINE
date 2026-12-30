@@ -463,6 +463,7 @@ return [
     'parishSecretaryDashboard'     => 'Panel de Secretaría Vestry',
     'parishWorshipDashboard'       => 'Panel de Adoración',
     'parishVolunteerDashboard'     => 'Panel de Voluntarios',
+    'parishFollowupDashboard'      => 'Panel de Seguimiento',
 
     // -------------------------------------------------------------------------
     // Vestry governance

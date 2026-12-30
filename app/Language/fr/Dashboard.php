@@ -460,6 +460,7 @@ return [
     'parishSecretaryDashboard'     => 'Tableau de Bord du Secrétaire du Vestry',
     'parishWorshipDashboard'       => 'Tableau de Bord du Culte',
     'parishVolunteerDashboard'     => 'Tableau de Bord des Bénévoles',
+    'parishFollowupDashboard'      => 'Tableau de Bord de Suivi',
 
     // -------------------------------------------------------------------------
     // Vestry governance

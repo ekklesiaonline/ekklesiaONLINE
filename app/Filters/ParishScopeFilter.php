@@ -18,6 +18,15 @@ class ParishScopeFilter implements FilterInterface
     public function before(RequestInterface $request, $arguments = null)
     {
         $incoming = service('request');
+        // Optional first filter argument overrides the denied-user landing path.
+        $redirectPath = '/dashboard';
+
+        if (is_array($arguments) && isset($arguments[0])) {
+            $candidate = '/' . ltrim(trim((string) $arguments[0]), '/');
+            if (preg_match('#^/[A-Za-z0-9][A-Za-z0-9/_-]*$#', $candidate) === 1) {
+                $redirectPath = $candidate;
+            }
+        }
 
         if (!auth()->loggedIn()) {
             return null;
@@ -32,8 +41,10 @@ class ParishScopeFilter implements FilterInterface
             return null;
         }
 
+        $userId = (int) auth()->id();
+        $liveHomeParishId = model(\App\Models\MemberParishAffiliationModel::class)->liveHomeParishIdForUser($userId);
+
         if ($user->inGroup(AuthGroups::CLERGY)) {
-            $userId = (int) auth()->id();
             $authz = new \App\Services\ClergyAuthorizationService();
             $grantedParishes = $authz->authorizedParishIds($userId);
 
@@ -91,7 +102,7 @@ class ParishScopeFilter implements FilterInterface
                         ]);
                 }
 
-                return redirect()->to('/dashboard')->with('error', 'No parish scope is assigned to your account.');
+                return redirect()->to($redirectPath)->with('error', 'No parish scope is assigned to your account.');
             }
         }
 
@@ -102,8 +113,11 @@ class ParishScopeFilter implements FilterInterface
 
         session()->remove('selected_parish_id');
 
-        $profile = model('ProfileModel')->where('user_id', (int) auth()->id())->first();
+        $profile = model('ProfileModel')->where('user_id', $userId)->first();
         $parishId = (int) ($profile['parish_id'] ?? 0);
+        if ($parishId <= 0) {
+            $parishId = $liveHomeParishId;
+        }
 
         if ($parishId > 0) {
             session()->set('selected_parish_id', $parishId);
@@ -135,7 +149,7 @@ class ParishScopeFilter implements FilterInterface
                 ]);
         }
 
-        return redirect()->to('/dashboard')->with('error', 'No parish scope is assigned to your account.');
+        return redirect()->to($redirectPath)->with('error', 'No parish scope is assigned to your account.');
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)

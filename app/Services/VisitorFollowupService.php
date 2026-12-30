@@ -28,16 +28,21 @@ class VisitorFollowupService
      * @param list<int> $personIds
      * @return array<int, array{done: int, pending: int}>
      */
-    public function progressMapForPersons(array $personIds): array
+    public function progressMapForPersons(array $personIds, ?int $parishId = null): array
     {
         $personIds = array_values(array_filter(array_map('intval', $personIds), static fn(int $id): bool => $id > 0));
         if ($personIds === []) {
             return [];
         }
 
-        $rows = $this->db->table('followup_log')
+        $builder = $this->db->table('followup_log')
             ->select('person_id, SUM(status IN ("sent","skipped")) AS done_count, SUM(status = "pending") AS pending_count')
-            ->whereIn('person_id', $personIds)
+            ->whereIn('person_id', $personIds);
+        if ($parishId !== null) {
+            $builder->where('parish_id', $parishId);
+        }
+
+        $rows = $builder
             ->groupBy('person_id')
             ->get()
             ->getResultArray();
@@ -172,16 +177,18 @@ class VisitorFollowupService
     {
         return (int) $this->db->table('parish_affiliation pa')
             ->where('pa.parish_id', $parishId)
-            ->where('pa.membership_status', 'visitor')
+            ->whereIn('pa.membership_status', ['visitor', 'regular_attender'])
             ->where('pa.followed_up', 0)
             ->where('pa.converted_to_member_at IS NULL', null, false)
             ->where('pa.deleted_at IS NULL', null, false)
-            ->whereIn('pa.person_id', function ($subQ) {
+            ->whereIn('pa.person_id', function ($subQ) use ($parishId) {
                 $subQ->select('person_id')->from('followup_log')
+                    ->where('parish_id', $parishId)
                     ->whereIn('status', ['sent', 'skipped']);
             })
-            ->whereIn('pa.person_id', function ($subQ) {
+            ->whereIn('pa.person_id', function ($subQ) use ($parishId) {
                 $subQ->select('person_id')->from('followup_log')
+                    ->where('parish_id', $parishId)
                     ->where('status', 'pending');
             })
             ->countAllResults();

@@ -491,6 +491,7 @@ return [
     'parishSecretaryDashboard'     => 'Vestry Secretary Dashboard',
     'parishWorshipDashboard'       => 'Worship Dashboard',
     'parishVolunteerDashboard'     => 'Volunteer Dashboard',
+    'parishFollowupDashboard'      => 'Follow-up Dashboard',
 
     // -------------------------------------------------------------------------
     // Vestry governance

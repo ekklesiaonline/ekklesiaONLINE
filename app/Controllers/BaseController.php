@@ -482,64 +482,7 @@ abstract class BaseController extends Controller
      */
     protected function resolveLiveHomeParishId(int $userId): int
     {
-        if ($userId <= 0) {
-            return 0;
-        }
-
-        $db = db_connect();
-        $today = date('Y-m-d');
-        $hasEndDate = false;
-        $hasIsMember = false;
-        $hasMembershipStatus = false;
-
-        try {
-            if (! $db->tableExists('parish_affiliation')) {
-                return 0;
-            }
-            $hasEndDate          = $db->fieldExists('end_date', 'parish_affiliation');
-            $hasIsMember         = $db->fieldExists('is_member', 'parish_affiliation');
-            $hasMembershipStatus = $db->fieldExists('membership_status', 'parish_affiliation');
-        } catch (\Throwable $e) {
-            return 0;
-        }
-
-        try {
-            $builder = $db->table('parish_affiliation')
-                ->select('parish_id')
-                ->where('linked_user_id', $userId)
-                ->where('deleted_at IS NULL', null, false);
-
-            if ($hasEndDate) {
-                $builder->groupStart()
-                    ->where('end_date IS NULL', null, false)
-                    ->orWhere('end_date >', $today)
-                    ->groupEnd();
-            }
-
-            if ($hasIsMember) {
-                $builder->groupStart()
-                    ->where('is_primary', 1)
-                    ->orWhere('is_member', 1)
-                    ->groupEnd();
-            } elseif ($hasMembershipStatus) {
-                $builder->groupStart()
-                    ->where('is_primary', 1)
-                    ->orWhereIn('membership_status', ['member', 'inactive'])
-                    ->groupEnd();
-            } else {
-                $builder->where('is_primary', 1);
-            }
-
-            $affiliation = $builder
-                ->orderBy('is_primary', 'DESC')
-                ->orderBy('updated_at', 'DESC')
-                ->get()
-                ->getRowArray();
-
-            return (int) ($affiliation['parish_id'] ?? 0);
-        } catch (\Throwable $e) {
-            return 0;
-        }
+        return model(\App\Models\MemberParishAffiliationModel::class)->liveHomeParishIdForUser($userId);
     }
 
     /**
