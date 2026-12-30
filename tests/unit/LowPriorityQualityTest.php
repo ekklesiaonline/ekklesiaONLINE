@@ -42,6 +42,7 @@ final class LowPriorityQualityTest extends CIUnitTestCase
     {
         $this->assertTrue(class_exists(\Parish\Controllers\Dashboard::class));
         $this->assertTrue(class_exists(\Parish\Controllers\FinanceDashboard::class));
+        $this->assertTrue(class_exists(\Parish\Controllers\FollowupDashboard::class));
     }
 
     /**

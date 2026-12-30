@@ -16,6 +16,7 @@ $routes->group('', ['filter' => 'session'], function ($routes) {
         $routes->get('secretary', '\\Parish\\Controllers\\SecretaryDashboard::index', ['filter' => 'permission:report.view']);
         $routes->get('worship', '\\Parish\\Controllers\\WorshipDashboard::index', ['filter' => 'permission:service.view']);
         $routes->get('volunteers', '\\Parish\\Controllers\\VolunteerDashboard::index', ['filter' => 'permission:volunteer.view']);
+        $routes->get('followup', '\\Parish\\Controllers\\FollowupDashboard::index', ['filter' => 'permission:followup.manage']);
         $routes->post('report-signatures/submit/(:num)', '\\App\\Controllers\\Parish\\ReportApprovals::submit/$1', ['filter' => 'permission:report.parochial']);
         $routes->post('report-signatures/(:num)/clerk', '\\App\\Controllers\\Parish\\ReportApprovals::certifyClerk/$1', ['filter' => 'permission:governance.report.certify_clerk']);
         $routes->post('report-signatures/(:num)/warden', '\\App\\Controllers\\Parish\\ReportApprovals::approveWarden/$1', ['filter' => 'permission:governance.report.approve_warden']);
