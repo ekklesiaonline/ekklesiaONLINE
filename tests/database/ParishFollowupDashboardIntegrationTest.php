@@ -107,6 +107,7 @@ final class ParishFollowupDashboardIntegrationTest extends CIUnitTestCase
 
         $dashboardResponse = $this->get('parish/followup');
         self::assertSame(200, $dashboardResponse->response()->getStatusCode());
+        self::assertSame($parishA, (int) session()->get('selected_parish_id'));
 
         $body = (string) $dashboardResponse->response()->getBody();
         self::assertStringContainsString(lang('Dashboard.parishFollowupDashboard'), $body);

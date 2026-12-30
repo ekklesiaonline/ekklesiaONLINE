@@ -18,6 +18,15 @@ class ParishScopeFilter implements FilterInterface
     public function before(RequestInterface $request, $arguments = null)
     {
         $incoming = service('request');
+        // Optional first filter argument overrides the denied-user landing path.
+        $redirectPath = '/dashboard';
+
+        if (is_array($arguments) && isset($arguments[0])) {
+            $candidate = '/' . ltrim(trim((string) $arguments[0]), '/');
+            if (preg_match('#^/[A-Za-z0-9][A-Za-z0-9/_-]*$#', $candidate) === 1) {
+                $redirectPath = $candidate;
+            }
+        }
 
         if (!auth()->loggedIn()) {
             return null;
@@ -91,7 +100,7 @@ class ParishScopeFilter implements FilterInterface
                         ]);
                 }
 
-                return redirect()->to('/dashboard')->with('error', 'No parish scope is assigned to your account.');
+                return redirect()->to($redirectPath)->with('error', 'No parish scope is assigned to your account.');
             }
         }
 
@@ -135,7 +144,7 @@ class ParishScopeFilter implements FilterInterface
                 ]);
         }
 
-        return redirect()->to('/dashboard')->with('error', 'No parish scope is assigned to your account.');
+        return redirect()->to($redirectPath)->with('error', 'No parish scope is assigned to your account.');
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
