@@ -147,7 +147,9 @@ if command -v mysqladmin >/dev/null 2>&1 && sudo mysqladmin ping --silent >/dev/
   if [ ! -f "$SEED_MARKER" ]; then
     SEED_OUT="$(php spark db:seed DatabaseSeeder 2>&1)"
     printf '%s\n' "$SEED_OUT"
-    ! printf '%s\n' "$SEED_OUT" | grep -q "Exception"
+    if grep -q 'Exception' <<< "$SEED_OUT"; then
+      exit 1
+    fi
     mkdir -p writable
     touch "$SEED_MARKER"
   fi
