@@ -460,6 +460,71 @@ class MemberParishAffiliationModel extends BaseTenantModel
         return false;
     }
 
+    /**
+     * Resolve the user's live primary/member parish affiliation ID without
+     * falling back to the legacy profile.parish_id mirror.
+     */
+    public function liveHomeParishIdForUser(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $today = date('Y-m-d');
+        $hasEndDate = false;
+        $hasIsMember = false;
+        $hasMembershipStatus = false;
+
+        try {
+            if (! $this->db->tableExists('parish_affiliation')) {
+                return 0;
+            }
+            $hasEndDate          = $this->db->fieldExists('end_date', 'parish_affiliation');
+            $hasIsMember         = $this->db->fieldExists('is_member', 'parish_affiliation');
+            $hasMembershipStatus = $this->db->fieldExists('membership_status', 'parish_affiliation');
+        } catch (\Throwable $e) {
+            return 0;
+        }
+
+        try {
+            $builder = $this->db->table('parish_affiliation')
+                ->select('parish_id')
+                ->where('linked_user_id', $userId)
+                ->where('deleted_at IS NULL', null, false);
+
+            if ($hasEndDate) {
+                $builder->groupStart()
+                    ->where('end_date IS NULL', null, false)
+                    ->orWhere('end_date >', $today)
+                    ->groupEnd();
+            }
+
+            if ($hasIsMember) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhere('is_member', 1)
+                    ->groupEnd();
+            } elseif ($hasMembershipStatus) {
+                $builder->groupStart()
+                    ->where('is_primary', 1)
+                    ->orWhereIn('membership_status', ['member', 'inactive'])
+                    ->groupEnd();
+            } else {
+                $builder->where('is_primary', 1);
+            }
+
+            $affiliation = $builder
+                ->orderBy('is_primary', 'DESC')
+                ->orderBy('updated_at', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            return (int) ($affiliation['parish_id'] ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
     public function getUserAffiliations(int $userId): array
     {
         return $this->db->table('parish_affiliation mca')

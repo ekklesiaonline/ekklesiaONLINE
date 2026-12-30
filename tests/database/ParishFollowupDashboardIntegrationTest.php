@@ -118,6 +118,26 @@ final class ParishFollowupDashboardIntegrationTest extends CIUnitTestCase
         self::assertStringNotContainsString('visitors/reports/followup-completion', $body);
     }
 
+    public function testClergyFollowupCoordinatorWithRetainedAffiliationPassesScopeWithoutProfileParish(): void
+    {
+        [, $dioceseId, $parishA] = $this->seedHierarchy();
+
+        $coordinatorId = $this->createUserWithGroups(
+            'coord.clergy.retained',
+            $dioceseId,
+            $parishA,
+            ['clergy', 'followup_coordinator']
+        );
+        $this->db->table('profile')->where('user_id', $coordinatorId)->update(['parish_id' => null]);
+
+        $this->injectRealAuth($coordinatorId);
+        session()->remove('selected_parish_id');
+
+        $response = $this->get('parish/followup');
+        self::assertSame(200, $response->response()->getStatusCode());
+        self::assertSame($parishA, (int) session()->get('selected_parish_id'));
+    }
+
     public function testFollowupVolunteerAndPlainMemberAreDeniedFromParishFollowupDashboard(): void
     {
         [, $dioceseId, $parishA] = $this->seedHierarchy();

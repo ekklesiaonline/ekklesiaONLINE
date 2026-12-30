@@ -41,8 +41,10 @@ class ParishScopeFilter implements FilterInterface
             return null;
         }
 
+        $userId = (int) auth()->id();
+        $liveHomeParishId = model(\App\Models\MemberParishAffiliationModel::class)->liveHomeParishIdForUser($userId);
+
         if ($user->inGroup(AuthGroups::CLERGY)) {
-            $userId = (int) auth()->id();
             $authz = new \App\Services\ClergyAuthorizationService();
             $grantedParishes = $authz->authorizedParishIds($userId);
 
@@ -111,8 +113,11 @@ class ParishScopeFilter implements FilterInterface
 
         session()->remove('selected_parish_id');
 
-        $profile = model('ProfileModel')->where('user_id', (int) auth()->id())->first();
+        $profile = model('ProfileModel')->where('user_id', $userId)->first();
         $parishId = (int) ($profile['parish_id'] ?? 0);
+        if ($parishId <= 0) {
+            $parishId = $liveHomeParishId;
+        }
 
         if ($parishId > 0) {
             session()->set('selected_parish_id', $parishId);
