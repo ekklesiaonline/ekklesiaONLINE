@@ -6,6 +6,7 @@
 $canViewVisitors   = !empty($can_view_visitors);
 $canCreateVisitors = !empty($can_create_visitors);
 $canViewReports    = !empty($can_view_reports);
+$canViewFollowup   = !empty($can_view_followup);
 
 $pendingFollowups   = (int) ($pending_followups ?? 0);
 $inProgressCount    = (int) ($in_progress_count ?? 0);
@@ -47,23 +48,27 @@ $renderKpiTile = static function (
                 <i class="bi bi-exclamation-triangle text-warning fs-5" aria-hidden="true"></i>
                 <strong><?= esc(lang('Visitors.noDefaultFollowupSequence')) ?></strong>
             </div>
-            <a href="<?= base_url('followup-workflow/sequences') ?>" class="btn btn-sm btn-outline-warning">
-                <i class="bi bi-gear me-1" aria-hidden="true"></i><?= esc(lang('Visitors.manageFollowupSequences')) ?>
-            </a>
+            <?php if ($canViewFollowup): ?>
+                <a href="<?= base_url('followup-workflow/sequences') ?>" class="btn btn-sm btn-outline-warning">
+                    <i class="bi bi-gear me-1" aria-hidden="true"></i><?= esc(lang('Visitors.manageFollowupSequences')) ?>
+                </a>
+            <?php endif; ?>
         </div>
     </div>
 <?php endif; ?>
 
 <div class="d-flex justify-content-start align-items-center flex-wrap gap-2 mb-3">
-    <a href="<?= base_url('followup-workflow/tasks') ?>" class="btn btn-outline-primary btn-sm">
-        <i class="bi bi-list-task me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkCallTasks')) ?>
-    </a>
-    <a href="<?= base_url('followup-workflow/sequences') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkSequences')) ?>
-    </a>
-    <a href="<?= base_url('followup-workflow/templates') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkTemplates')) ?>
-    </a>
+    <?php if ($canViewFollowup): ?>
+        <a href="<?= base_url('followup-workflow/tasks') ?>" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-list-task me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkCallTasks')) ?>
+        </a>
+        <a href="<?= base_url('followup-workflow/sequences') ?>" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkSequences')) ?>
+        </a>
+        <a href="<?= base_url('followup-workflow/templates') ?>" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkTemplates')) ?>
+        </a>
+    <?php endif; ?>
     <?php if ($canCreateVisitors): ?>
         <a href="<?= base_url('visitors/create') ?>" class="btn btn-outline-success btn-sm">
             <i class="bi bi-person-plus me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkAddVisitor')) ?>
@@ -106,7 +111,7 @@ $renderKpiTile = static function (
             $dueTodayTasksCount,
             lang('Dashboard.callTasksToday'),
             'info',
-            base_url('followup-workflow/tasks?status=pending')
+            $canViewFollowup ? base_url('followup-workflow/tasks?status=pending&type=call') : ''
         ) ?>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
@@ -114,7 +119,7 @@ $renderKpiTile = static function (
             $pendingTasksCount,
             lang('Visitors.hubKpiPendingCalls'),
             $pendingTasksCount > 0 ? 'danger' : 'secondary',
-            base_url('followup-workflow/tasks?status=pending')
+            $canViewFollowup ? base_url('followup-workflow/tasks?status=pending') : ''
         ) ?>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
@@ -122,7 +127,7 @@ $renderKpiTile = static function (
             $completedThisMonth,
             lang('Dashboard.followupCompletedMonthShort'),
             'success',
-            base_url('followup-workflow/tasks?status=completed')
+            $canViewFollowup ? base_url('followup-workflow/tasks?status=completed') : ''
         ) ?>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
@@ -130,7 +135,7 @@ $renderKpiTile = static function (
             $sequenceCount,
             lang('Visitors.hubKpiActiveSequences'),
             'info',
-            base_url('followup-workflow/sequences')
+            $canViewFollowup ? base_url('followup-workflow/sequences') : ''
         ) ?>
     </div>
 </div>
@@ -140,7 +145,9 @@ $renderKpiTile = static function (
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="bi bi-list-task me-1" aria-hidden="true"></i><?= esc(lang('Visitors.hubLinkCallTasks')) ?></h5>
-                <a href="<?= base_url('followup-workflow/tasks') ?>" class="btn btn-sm btn-outline-primary"><?= esc(lang('App.viewAll')) ?></a>
+                <?php if ($canViewFollowup): ?>
+                    <a href="<?= base_url('followup-workflow/tasks') ?>" class="btn btn-sm btn-outline-primary"><?= esc(lang('App.viewAll')) ?></a>
+                <?php endif; ?>
             </div>
             <div class="card-body p-0">
                 <?php if (empty($pendingTasks)): ?>

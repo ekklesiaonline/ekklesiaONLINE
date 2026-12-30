@@ -45,6 +45,7 @@ class FollowupDashboard extends BaseController
         $canViewVisitors   = $user->can('visitor.view');
         $canCreateVisitors = $user->can('visitor.create');
         $canViewReports    = $user->can('report.view');
+        $canViewFollowup   = $user->can('followup.view');
 
         $followupQueries  = new VisitorFollowupService();
         $visitorDirectory = new VisitorDirectoryService();
@@ -56,7 +57,7 @@ class FollowupDashboard extends BaseController
         $defaultSequenceMissing = !$sequenceService->hasDefaultForParish($parishId);
         $pendingFollowups       = $followupQueries->pendingDistinctPersonsCount($parishId);
         $inProgressCount        = $followupQueries->inProgressVisitorsCount($parishId);
-        $dueTodayTasksCount     = $callTaskModel->countDueToday($parishId);
+        $dueTodayTasksCount     = $callTaskModel->countDueToday($parishId, 'call');
         $pendingTasksCount      = $callTaskModel->countPending($parishId);
 
         $now        = new \DateTimeImmutable('now');
@@ -78,13 +79,14 @@ class FollowupDashboard extends BaseController
         $recentVisitors = $canViewVisitors ? $visitorDirectory->recentForParish($parishId, 10) : [];
 
         $recentPersonIds = array_values(array_filter(array_map('intval', array_column($recentVisitors, 'person_id'))));
-        $recentProgressMap = $recentPersonIds !== [] ? $followupQueries->progressMapForPersons($recentPersonIds) : [];
+        $recentProgressMap = $recentPersonIds !== [] ? $followupQueries->progressMapForPersons($recentPersonIds, $parishId) : [];
 
         $data = array_merge($this->getCommonViewData(lang('Dashboard.parishFollowupDashboard')), [
             'parish_id'                         => $parishId,
             'can_view_visitors'                 => $canViewVisitors,
             'can_create_visitors'               => $canCreateVisitors,
             'can_view_reports'                  => $canViewReports,
+            'can_view_followup'                 => $canViewFollowup,
             'default_followup_sequence_missing' => $defaultSequenceMissing,
             'pending_followups'                 => $pendingFollowups,
             'in_progress_count'                 => $inProgressCount,
