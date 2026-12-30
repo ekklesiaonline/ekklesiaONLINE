@@ -104,6 +104,7 @@ final class ParishFollowupDashboardIntegrationTest extends CIUnitTestCase
 
         $homeResponse = $this->get('/');
         $homeResponse->assertRedirectTo('/parish/followup');
+        session()->remove('selected_parish_id');
 
         $dashboardResponse = $this->get('parish/followup');
         self::assertSame(200, $dashboardResponse->response()->getStatusCode());
