@@ -99,7 +99,7 @@ $canViewServices = auth()->user() !== null && auth()->user()->can('service.view'
         <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
             <div class="d-flex align-items-center gap-2 min-w-0">
                 <i class="bi bi-exclamation-triangle text-warning fs-5 flex-shrink-0" aria-hidden="true"></i>
-                <strong class="small text-truncate"><?= esc(lang('Visitors.noDefaultFollowupSequence')) ?></strong>
+                <strong class="small"><?= esc(lang('Visitors.noDefaultFollowupSequence')) ?></strong>
             </div>
             <a href="<?= base_url('followup-workflow/sequences') ?>" class="btn btn-sm btn-outline-warning flex-shrink-0">
                 <i class="bi bi-gear me-1" aria-hidden="true"></i><?= esc(lang('Visitors.manageFollowupSequences')) ?>
