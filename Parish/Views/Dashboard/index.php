@@ -341,14 +341,14 @@ $canViewServices = auth()->user() !== null && auth()->user()->can('service.view'
                         <i class="bi bi-list-check me-1" aria-hidden="true"></i><?= esc(lang('Dashboard.todaysTriageTitle')) ?>
                     </h5>
                     <?php if ($canModerateRegs && $canViewFollowup): ?>
-                        <div class="btn-group btn-group-sm parish-triage-tabs" role="tablist" aria-label="<?= esc(lang('Dashboard.todaysTriageTitle'), 'attr') ?>">
-                            <button type="button" class="btn btn-outline-secondary active" data-triage-tab="all" role="tab" aria-selected="true">
+                        <div class="btn-group btn-group-sm parish-triage-tabs" role="group" aria-label="<?= esc(lang('Dashboard.todaysTriageTitle'), 'attr') ?>">
+                            <button type="button" class="btn btn-outline-secondary active" data-triage-tab="all" aria-pressed="true" aria-controls="triageRegistrations triageCalls">
                                 <?= esc(lang('Dashboard.triageFilterAll')) ?>
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" data-triage-tab="registrations" role="tab" aria-selected="false">
+                            <button type="button" class="btn btn-outline-secondary" data-triage-tab="registrations" aria-pressed="false" aria-controls="triageRegistrations triageCalls">
                                 <?= esc(lang('Dashboard.triageFilterRegsShort', [$pendingRegCount])) ?>
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" data-triage-tab="calls" role="tab" aria-selected="false" id="triageCallsTabBtn">
+                            <button type="button" class="btn btn-outline-secondary" data-triage-tab="calls" aria-pressed="false" aria-controls="triageRegistrations triageCalls" id="triageCallsTabBtn">
                                 <?= esc(lang('Dashboard.triageFilterCallsShort', [$pendingCallTasksTodayCount])) ?>
                             </button>
                         </div>
@@ -540,7 +540,7 @@ $canViewServices = auth()->user() !== null && auth()->user()->can('service.view'
                     triageTabs.forEach(function (btn) {
                         const isActive = btn === tab;
                         btn.classList.toggle('active', isActive);
-                        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
                     });
 
                     if (triageRegsSection) {
