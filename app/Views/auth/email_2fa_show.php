@@ -25,7 +25,7 @@ use CodeIgniter\Shield\Entities\User;
                 <div class="alert alert-danger" role="alert"><?= esc((string) session('error')) ?></div>
             <?php endif ?>
 
-            <form action="<?= esc(url_to('auth-action-handle'), 'attr') ?>" method="post">
+            <form action="<?= esc(url_to('auth-action-handle')) ?>" method="post">
                 <?= csrf_field() ?>
 
                 <div class="form-floating mb-3">
