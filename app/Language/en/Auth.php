@@ -212,4 +212,9 @@ return [
     'passwordChangedAt'      => 'Time:',
     'passwordChangedNotYou'  => 'If you did not make this change, please <strong>change your password immediately</strong> and contact your parish administrator.',
     'registerClergyNotice'   => 'This form is for parish newcomers and lay members. Ordained clergy should request a clergy portal invitation from their Diocesan Office.',
+    'portalBadge'            => 'Portal',
+    'registerBadge'          => 'New Member',
+    'registerStep1'          => '1. Parish & Account',
+    'registerStep2'          => '2. Confirm Email',
+    'registerStep3'          => '3. Parish Review',
 ];

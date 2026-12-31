@@ -190,4 +190,9 @@ return [
     'passwordChangedAt'      => 'Hora:',
     'passwordChangedNotYou'  => 'Si no realizaste este cambio, <strong>cambia tu contraseña de inmediato</strong> y contacta al administrador de tu parroquia.',
     'registerClergyNotice'   => 'Este formulario es para recién llegados y miembros laicos de la parroquia. El clero ordenado debe solicitar una invitación al portal del clero en su Oficina Diocesana.',
+    'portalBadge'            => 'Portal',
+    'registerBadge'          => 'Nuevo Miembro',
+    'registerStep1'          => '1. Parroquia y Cuenta',
+    'registerStep2'          => '2. Confirmar Correo',
+    'registerStep3'          => '3. Revisión Parroquial',
 ];
