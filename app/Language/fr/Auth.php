@@ -198,4 +198,8 @@ return [
     'magicLinkBadge'         => 'Lien',
     'magicLinkSubheading'    => 'Saisissez votre adresse e-mail et nous vous enverrons un lien de connexion à usage unique.',
     'magicLinkSendButton'    => 'Envoyer le lien de connexion',
+    'securityBadge'          => 'Sécurité',
+    'pendingBadge'           => 'En attente',
+    'twoFactorBadge'         => '2FA',
+    'verifyBadge'            => 'Vérifier',
 ];

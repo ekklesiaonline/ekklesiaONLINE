@@ -220,4 +220,8 @@ return [
     'magicLinkBadge'         => 'Login Link',
     'magicLinkSubheading'    => "Enter your email address and we'll send you a one-time sign-in link.",
     'magicLinkSendButton'    => 'Send login link',
+    'securityBadge'          => 'Security',
+    'pendingBadge'           => 'Pending',
+    'twoFactorBadge'         => '2FA',
+    'verifyBadge'            => 'Verify',
 ];

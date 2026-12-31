@@ -198,4 +198,8 @@ return [
     'magicLinkBadge'         => 'Enlace',
     'magicLinkSubheading'    => 'Ingresa tu correo electrónico y te enviaremos un enlace de acceso de un solo uso.',
     'magicLinkSendButton'    => 'Enviar enlace de acceso',
+    'securityBadge'          => 'Seguridad',
+    'pendingBadge'           => 'Pendiente',
+    'twoFactorBadge'         => '2FA',
+    'verifyBadge'            => 'Verificar',
 ];
