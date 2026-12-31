@@ -48,7 +48,7 @@ if ($requireSpecial) {
                 </div>
             <?php endif ?>
 
-            <form action="<?= site_url('auth/set-password') ?>" method="post" id="setPasswordForm">
+            <form action="<?= esc(site_url('auth/set-password'), 'attr') ?>" method="post" id="setPasswordForm">
                 <?= csrf_field() ?>
 
                 <div class="mb-3">
@@ -73,11 +73,11 @@ if ($requireSpecial) {
                     </div>
                     <div class="form-text">
                         <ul class="list-unstyled small mb-0" id="passwordRequirements">
-                            <li id="req-length" class="text-danger"><?= lang('System.passwordTooShort', [$minLength]) ?></li>
-                            <?php if ($requireUppercase): ?><li id="req-uppercase" class="text-danger"><?= lang('System.passwordRequiresUppercase') ?></li><?php endif; ?>
-                            <?php if ($requireLowercase): ?><li id="req-lowercase" class="text-danger"><?= lang('System.passwordRequiresLowercase') ?></li><?php endif; ?>
-                            <?php if ($requireDigit): ?><li id="req-digit" class="text-danger"><?= lang('System.passwordRequiresDigit') ?></li><?php endif; ?>
-                            <?php if ($requireSpecial): ?><li id="req-special" class="text-danger"><?= lang('System.passwordRequiresSpecial') ?></li><?php endif; ?>
+                            <li id="req-length" class="text-danger"><?= esc(lang('System.passwordTooShort', [$minLength])) ?></li>
+                            <?php if ($requireUppercase): ?><li id="req-uppercase" class="text-danger"><?= esc(lang('System.passwordRequiresUppercase')) ?></li><?php endif; ?>
+                            <?php if ($requireLowercase): ?><li id="req-lowercase" class="text-danger"><?= esc(lang('System.passwordRequiresLowercase')) ?></li><?php endif; ?>
+                            <?php if ($requireDigit): ?><li id="req-digit" class="text-danger"><?= esc(lang('System.passwordRequiresDigit')) ?></li><?php endif; ?>
+                            <?php if ($requireSpecial): ?><li id="req-special" class="text-danger"><?= esc(lang('System.passwordRequiresSpecial')) ?></li><?php endif; ?>
                         </ul>
                     </div>
                 </div>
