@@ -26,95 +26,93 @@ if ($requireSpecial) {
 ?>
 
 <?= $this->section('main') ?>
-<div class="row justify-content-center mt-5">
-    <div class="col-sm-10 col-md-6 col-lg-5">
-
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-
-                <h4 class="mb-1"><?= lang('Auth.setPasswordTitle') ?></h4>
-                <p class="text-body-secondary small mb-3">
-                    <?= lang('Auth.setPasswordDescription') ?>
-                </p>
-
-                <?php if (session()->has('errors')) : ?>
-                    <div class="alert alert-danger py-2">
-                        <ul class="mb-0 ps-3">
-                            <?php foreach (session('errors') as $error) : ?>
-                                <li><?= esc($error) ?></li>
-                            <?php endforeach ?>
-                        </ul>
-                    </div>
-                <?php endif ?>
-
-                <form action="<?= site_url('auth/set-password') ?>" method="post" id="setPasswordForm">
-                    <?= csrf_field() ?>
-
-                    <div class="mb-3">
-                        <label for="new_password" class="form-label"><?= lang('Auth.resetNewPassword') ?></label>
-                        <div class="input-group">
-                            <input
-                                type="password"
-                                id="new_password"
-                                name="new_password"
-                                class="form-control"
-                                autocomplete="new-password"
-                                required
-                                minlength="<?= (int) $minLength ?>">
-                            <button
-                                type="button"
-                                class="btn btn-outline-secondary password-toggle-btn"
-                                data-target="new_password"
-                                aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
-                                aria-pressed="false">
-                                <i class="bi bi-eye" aria-hidden="true"></i>
-                            </button>
-                        </div>
-                        <div class="form-text">
-                            <ul class="list-unstyled small mb-0" id="passwordRequirements">
-                                <li id="req-length" class="text-danger"><?= lang('System.passwordTooShort', [$minLength]) ?></li>
-                                <?php if ($requireUppercase): ?><li id="req-uppercase" class="text-danger"><?= lang('System.passwordRequiresUppercase') ?></li><?php endif; ?>
-                                <?php if ($requireLowercase): ?><li id="req-lowercase" class="text-danger"><?= lang('System.passwordRequiresLowercase') ?></li><?php endif; ?>
-                                <?php if ($requireDigit): ?><li id="req-digit" class="text-danger"><?= lang('System.passwordRequiresDigit') ?></li><?php endif; ?>
-                                <?php if ($requireSpecial): ?><li id="req-special" class="text-danger"><?= lang('System.passwordRequiresSpecial') ?></li><?php endif; ?>
-                            </ul>
-                        </div>
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="new_password_confirm" class="form-label"><?= lang('Auth.resetConfirmPass') ?></label>
-                        <div class="input-group has-validation">
-                            <input
-                                type="password"
-                                id="new_password_confirm"
-                                name="new_password_confirm"
-                                class="form-control"
-                                autocomplete="new-password"
-                                required
-                                minlength="<?= (int) $minLength ?>">
-                            <button
-                                type="button"
-                                class="btn btn-outline-secondary password-toggle-btn"
-                                data-target="new_password_confirm"
-                                aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
-                                aria-pressed="false">
-                                <i class="bi bi-eye" aria-hidden="true"></i>
-                            </button>
-                            <div class="invalid-feedback" id="confirmMismatch">
-                                <?= lang('System.passwordsDoNotMatch') ?>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="d-grid">
-                        <button type="submit" class="btn btn-primary" id="submitBtn" disabled><?= lang('Auth.setPasswordButton') ?></button>
-                    </div>
-                </form>
-
+<div class="py-4 my-auto w-100 d-flex justify-content-center">
+    <article class="card auth-card-public auth-login-card w-100 mb-0">
+        <!-- Signature Slate Brand Bar -->
+        <div class="auth-brand-bar px-4 py-3 d-flex align-items-start justify-content-between gap-2">
+            <div>
+                <h1 class="h5 fw-semibold mb-1 text-white"><?= esc(lang('Auth.setPasswordTitle')) ?></h1>
+                <p class="small auth-brand-bar-subtitle mb-0"><?= esc(lang('Auth.setPasswordDescription')) ?></p>
             </div>
+            <span class="badge rounded-pill border border-light text-white fw-normal flex-shrink-0"><?= esc(lang('Auth.securityBadge')) ?></span>
         </div>
 
-    </div>
+        <div class="card-body p-4">
+            <?php if (session()->has('errors')) : ?>
+                <div class="alert alert-danger py-2" role="alert">
+                    <ul class="mb-0 ps-3">
+                        <?php foreach (session('errors') as $error) : ?>
+                            <li><?= esc($error) ?></li>
+                        <?php endforeach ?>
+                    </ul>
+                </div>
+            <?php endif ?>
+
+            <form action="<?= site_url('auth/set-password') ?>" method="post" id="setPasswordForm">
+                <?= csrf_field() ?>
+
+                <div class="mb-3">
+                    <label for="new_password" class="form-label"><?= esc(lang('Auth.resetNewPassword')) ?></label>
+                    <div class="input-group">
+                        <input
+                            type="password"
+                            id="new_password"
+                            name="new_password"
+                            class="form-control"
+                            autocomplete="new-password"
+                            required
+                            minlength="<?= (int) $minLength ?>">
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary password-toggle-btn"
+                            data-target="new_password"
+                            aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
+                            aria-pressed="false">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="form-text">
+                        <ul class="list-unstyled small mb-0" id="passwordRequirements">
+                            <li id="req-length" class="text-danger"><?= lang('System.passwordTooShort', [$minLength]) ?></li>
+                            <?php if ($requireUppercase): ?><li id="req-uppercase" class="text-danger"><?= lang('System.passwordRequiresUppercase') ?></li><?php endif; ?>
+                            <?php if ($requireLowercase): ?><li id="req-lowercase" class="text-danger"><?= lang('System.passwordRequiresLowercase') ?></li><?php endif; ?>
+                            <?php if ($requireDigit): ?><li id="req-digit" class="text-danger"><?= lang('System.passwordRequiresDigit') ?></li><?php endif; ?>
+                            <?php if ($requireSpecial): ?><li id="req-special" class="text-danger"><?= lang('System.passwordRequiresSpecial') ?></li><?php endif; ?>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="new_password_confirm" class="form-label"><?= esc(lang('Auth.resetConfirmPass')) ?></label>
+                    <div class="input-group has-validation">
+                        <input
+                            type="password"
+                            id="new_password_confirm"
+                            name="new_password_confirm"
+                            class="form-control"
+                            autocomplete="new-password"
+                            required
+                            minlength="<?= (int) $minLength ?>">
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary password-toggle-btn"
+                            data-target="new_password_confirm"
+                            aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>"
+                            aria-pressed="false">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </button>
+                        <div class="invalid-feedback" id="confirmMismatch">
+                            <?= lang('System.passwordsDoNotMatch') ?>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-grid">
+                    <button type="submit" class="btn btn-outline-primary" id="submitBtn" disabled><?= esc(lang('Auth.setPasswordButton')) ?></button>
+                </div>
+            </form>
+        </div>
+    </article>
 </div>
 <?= $this->endSection() ?>
 

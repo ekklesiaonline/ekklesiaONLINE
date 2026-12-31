@@ -1,8 +1,9 @@
 <!-- Sidebar -->
 <nav class="col-md-3 col-lg-2 d-md-block sidebar p-3">
     <div class="position-sticky">
-        <h4 class="text-center mb-4">
-            <i class="bi bi-parish" aria-hidden="true"></i> ekklesiaONLINE
+        <h4 class="d-flex align-items-center justify-content-center gap-2 mb-4">
+            <img src="<?= esc(base_url('assets/images/brand/eo-mark-light.png'), 'attr') ?>" alt="" width="28" height="28" class="rounded flex-shrink-0">
+            <span>ekklesiaONLINE</span>
         </h4>
 
         <?php $isProvinceAdminSidebar = auth()->user()->inGroup('provinceadmin') || auth()->user()->can('province.admin'); ?>
