@@ -52,7 +52,7 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
 
     <!-- Bootstrap core CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="<?= base_url('assets/css/ui-utilities.css') ?>">
+    <link rel="stylesheet" href="<?= esc(base_url('assets/css/ui-utilities.css'), 'attr') ?>">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
@@ -182,7 +182,6 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
 
         .auth-card-public {
             border-radius: 1rem;
-            overflow: hidden;
             background-color: var(--app-surface);
             border-color: var(--app-border);
             box-shadow: var(--app-shadow);
@@ -191,6 +190,13 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
         .auth-brand-bar {
             background: var(--app-sidebar-bg);
             color: #ffffff;
+            border-top-left-radius: calc(1rem - 1px);
+            border-top-right-radius: calc(1rem - 1px);
+        }
+
+        .auth-card-footer {
+            border-bottom-left-radius: calc(1rem - 1px);
+            border-bottom-right-radius: calc(1rem - 1px);
         }
 
         .auth-brand-bar-subtitle {
@@ -281,10 +287,17 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
         <div class="container">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small text-body-secondary">
                 <span>&copy; <?= date('Y') ?> ekklesiaONLINE. <?= esc(lang('Home.footerRights')) ?></span>
+                <?php
+                ob_start();
+                $hideLegalSection = $this->renderSection('hideLegalLinks');
+                $hideLegalLinks   = trim(ob_get_clean() . (string) $hideLegalSection) !== '';
+                ?>
+                <?php if (! $hideLegalLinks): ?>
                 <div class="d-flex flex-wrap align-items-center gap-3">
                     <a href="<?= esc(base_url('privacy-policy'), 'attr') ?>" class="public-footer-link text-body-secondary text-decoration-none"><?= esc(lang('Legal.privacyTitle')) ?></a>
                     <a href="<?= esc(base_url('terms-of-service'), 'attr') ?>" class="public-footer-link text-body-secondary text-decoration-none"><?= esc(lang('Legal.termsTitle')) ?></a>
                 </div>
+                <?php endif; ?>
             </div>
         </div>
     </footer>
