@@ -190,4 +190,12 @@ return [
     'passwordChangedAt'      => 'Heure :',
     'passwordChangedNotYou'  => 'Si vous n’êtes pas à l’origine de ce changement, veuillez <strong>changer immédiatement votre mot de passe</strong> et contacter l’administrateur de votre paroisse.',
     'registerClergyNotice'   => 'Ce formulaire est destiné aux nouveaux arrivants et aux membres laïcs de la paroisse. Le clergé ordonné doit demander une invitation au portail du clergé auprès de son bureau diocésain.',
+    'portalBadge'            => 'Portail',
+    'registerBadge'          => 'Nouveau membre',
+    'registerStep1'          => '1. Paroisse et compte',
+    'registerStep2'          => '2. Confirmer l\'e-mail',
+    'registerStep3'          => '3. Validation paroissiale',
+    'magicLinkBadge'         => 'Lien',
+    'magicLinkSubheading'    => 'Saisissez votre adresse e-mail et nous vous enverrons un lien de connexion à usage unique.',
+    'magicLinkSendButton'    => 'Envoyer le lien de connexion',
 ];

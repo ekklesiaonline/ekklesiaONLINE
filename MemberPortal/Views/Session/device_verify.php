@@ -2,6 +2,8 @@
 
 <?= $this->section('title') ?><?= esc($title ?? lang('Auth.verifyDeviceTitle')) ?><?= $this->endSection() ?>
 
+<?= $this->section('hideLegalLinks') ?>1<?= $this->endSection() ?>
+
 <?= $this->section('main') ?>
 <div class="row justify-content-center">
     <div class="col-md-6 col-lg-5 mt-5">

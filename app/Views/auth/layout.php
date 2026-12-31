@@ -1,14 +1,30 @@
+<?php
+$request = service('request');
+$activeLocale = strtolower((string) ($request->getLocale() ?: config('App')->defaultLocale));
+if (!in_array($activeLocale, ['en', 'es', 'fr'], true)) {
+    $activeLocale = 'en';
+}
+$localeMap = [
+    'en' => ['label' => 'EN', 'name' => 'English'],
+    'es' => ['label' => 'ES', 'name' => 'Español'],
+    'fr' => ['label' => 'FR', 'name' => 'Français'],
+];
+$queryString = (string) $request->getServer('QUERY_STRING');
+$returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '');
+?>
 <!doctype html>
-<html lang="<?= service('request')->getLocale() ?>" data-bs-theme="light">
+<html lang="<?= esc($activeLocale, 'attr') ?>" data-bs-theme="light">
 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="color-scheme" content="light dark">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
     <meta name="csrf-header" content="X-CSRF-TOKEN">
     <script {csp-script-nonce}>
         (function () {
             var storageKey = 'ekklesiaONLINE-theme';
+            var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
             var savedTheme = null;
 
             try {
@@ -17,67 +33,274 @@
                 savedTheme = null;
             }
 
-            var theme = savedTheme;
-            if (theme !== 'dark' && theme !== 'light') {
-                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ?
-                    'dark' :
-                    'light';
+            if (savedTheme === 'dark' || savedTheme === 'light') {
+                if (colorSchemeMeta) {
+                    colorSchemeMeta.content = savedTheme;
+                }
+                document.documentElement.setAttribute('data-bs-theme', savedTheme);
+            } else {
+                var preferredTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                    ? 'dark'
+                    : 'light';
+                document.documentElement.setAttribute('data-bs-theme', preferredTheme);
             }
-
-            document.documentElement.setAttribute('data-bs-theme', theme);
         }());
     </script>
 
     <title><?= $this->renderSection('title') ?></title>
+    <link rel="icon" type="image/png" href="<?= esc(base_url('assets/images/brand/eo-mark-dark.png'), 'attr') ?>">
 
     <!-- Bootstrap core CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <link rel="stylesheet" href="<?= esc(base_url('assets/css/ui-utilities.css'), 'attr') ?>">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     <script {csp-script-nonce} src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js"></script>
 
+    <style {csp-style-nonce}>
+        :root {
+            color-scheme: light dark;
+            --app-body-bg: #f1f5f9;
+            --app-main-bg: #f8f9fa;
+            --app-surface: #ffffff;
+            --app-surface-muted: #f8f9fa;
+            --app-border: rgba(15, 23, 42, 0.08);
+            --app-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+            --app-sidebar-bg: linear-gradient(180deg, #2c3e50 0%, #34495e 100%);
+            --app-topbar-bg: rgba(255, 255, 255, 0.9);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --app-body-bg: #0b1220;
+                --app-main-bg: #111827;
+                --app-surface: #182233;
+                --app-surface-muted: #1f2937;
+                --app-border: rgba(148, 163, 184, 0.18);
+                --app-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.28);
+                --app-sidebar-bg: linear-gradient(180deg, #0f172a 0%, #172033 100%);
+                --app-topbar-bg: rgba(24, 34, 51, 0.92);
+            }
+        }
+
+        :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+            color-scheme: dark;
+        }
+
+        :root:has(> head > meta[name="color-scheme"][content="light"]) {
+            color-scheme: light;
+        }
+
+        [data-bs-theme="light"] {
+            color-scheme: light;
+            --app-body-bg: #f1f5f9;
+            --app-main-bg: #f8f9fa;
+            --app-surface: #ffffff;
+            --app-surface-muted: #f8f9fa;
+            --app-border: rgba(15, 23, 42, 0.08);
+            --app-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+            --app-sidebar-bg: linear-gradient(180deg, #2c3e50 0%, #34495e 100%);
+            --app-topbar-bg: rgba(255, 255, 255, 0.9);
+        }
+
+        [data-bs-theme="dark"] {
+            color-scheme: dark;
+            --app-body-bg: #0b1220;
+            --app-main-bg: #111827;
+            --app-surface: #182233;
+            --app-surface-muted: #1f2937;
+            --app-border: rgba(148, 163, 184, 0.18);
+            --app-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.28);
+            --app-sidebar-bg: linear-gradient(180deg, #0f172a 0%, #172033 100%);
+            --app-topbar-bg: rgba(24, 34, 51, 0.92);
+        }
+
+        body {
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--app-main-bg);
+        }
+
+        .public-header {
+            position: relative;
+            z-index: 1030;
+            background-color: var(--app-topbar-bg);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-color: var(--app-border) !important;
+        }
+
+        .public-header .dropdown-menu {
+            z-index: 1040;
+        }
+
+        .public-brand-mark {
+            width: 2rem;
+            height: 2rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .public-brand-logo {
+            width: 2rem;
+            height: 2rem;
+            display: block;
+            object-fit: contain;
+        }
+
+        .public-brand-logo-dark-mode {
+            display: none;
+        }
+
+        [data-bs-theme="dark"] .public-brand-logo-light-mode {
+            display: none;
+        }
+
+        [data-bs-theme="dark"] .public-brand-logo-dark-mode {
+            display: block;
+        }
+
+        .public-icon-btn {
+            width: 2rem;
+            height: 2rem;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .public-footer {
+            background-color: var(--app-surface);
+            border-color: var(--app-border) !important;
+        }
+
+        .public-footer-link:hover {
+            color: var(--bs-body-color) !important;
+        }
+
+        .auth-card-public {
+            border-radius: 1rem;
+            background-color: var(--app-surface);
+            border-color: var(--app-border);
+            box-shadow: var(--app-shadow);
+        }
+
+        .auth-brand-bar {
+            background: var(--app-sidebar-bg);
+            color: #ffffff;
+            border-top-left-radius: calc(1rem - 1px);
+            border-top-right-radius: calc(1rem - 1px);
+        }
+
+        .auth-card-footer {
+            border-bottom-left-radius: calc(1rem - 1px);
+            border-bottom-right-radius: calc(1rem - 1px);
+        }
+
+        .auth-brand-bar-subtitle {
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .auth-card-footer,
+        .auth-step-strip {
+            background-color: var(--app-surface-muted);
+            border-color: var(--app-border) !important;
+        }
+
+        .auth-info-callout {
+            background-color: var(--app-surface-muted);
+            border: 1px solid var(--app-border);
+            border-left: 4px solid #0dcaf0;
+        }
+
+        .auth-login-card {
+            max-width: 28.75rem;
+        }
+
+        .auth-register-card {
+            max-width: 38.75rem;
+        }
+    </style>
+
     <?= $this->renderSection('pageStyles') ?>
 </head>
 
-<body class="bg-body-secondary">
+<body class="min-vh-100 d-flex flex-column">
+    <header class="public-header flex-shrink-0 border-bottom py-2">
+        <div class="container">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <a href="<?= esc(base_url(), 'attr') ?>" class="d-inline-flex align-items-center gap-2 text-decoration-none text-body fw-semibold">
+                    <span class="public-brand-mark">
+                        <img src="<?= esc(base_url('assets/images/brand/eo-mark-dark.png'), 'attr') ?>" alt="" width="32" height="32" class="public-brand-logo public-brand-logo-light-mode">
+                        <img src="<?= esc(base_url('assets/images/brand/eo-mark-light.png'), 'attr') ?>" alt="" width="32" height="32" class="public-brand-logo public-brand-logo-dark-mode">
+                    </span>
+                    <span class="fs-5 tracking-tight">ekklesiaONLINE</span>
+                </a>
 
-<?php
-$activeLocale = strtolower((string) service('request')->getLocale());
-if (!in_array($activeLocale, ['en', 'es', 'fr'], true)) {
-    $activeLocale = 'en';
-}
-$localeMap = [
-    'en' => ['label' => 'EN', 'name' => 'English', 'flag' => '🇺🇸'],
-    'es' => ['label' => 'ES', 'name' => 'Español', 'flag' => '🇩🇴'],
-    'fr' => ['label' => 'FR', 'name' => 'Français', 'flag' => '🇫🇷'],
-];
-$returnUrl = current_url() . ((string) service('request')->getServer('QUERY_STRING') !== '' ? ('?' . (string) service('request')->getServer('QUERY_STRING')) : '');
-?>
-    <header class="container py-3 d-flex justify-content-end gap-2">
-        <button type="button" class="btn btn-outline-secondary btn-sm" id="themeToggleBtn" aria-label="<?= esc(lang('App.themeDark'), 'attr') ?>" aria-pressed="false">
-            <i class="bi bi-moon-stars" id="themeToggleIcon" aria-hidden="true"></i>
-            <span class="visually-hidden" id="themeToggleLabel"><?= lang('App.themeDark') ?></span>
-        </button>
-        <div class="dropdown">
-            <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="<?= esc(lang('Auth.interfaceLanguage'), 'attr') ?>">
-                <i class="bi bi-translate" aria-hidden="true"></i>
-                <span><?= esc((string) $localeMap[$activeLocale]['label']) ?></span>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-                <?php foreach ($localeMap as $localeCode => $localeMeta): ?>
-                    <li>
-                        <a class="dropdown-item <?= $activeLocale === $localeCode ? 'active' : '' ?>" href="<?= base_url('locale/set/' . $localeCode . '?return=' . rawurlencode($returnUrl)) ?>">
-                            <span class="me-2"><?= esc((string) $localeMeta['flag']) ?></span><?= esc((string) $localeMeta['name']) ?>
+                <div class="d-flex align-items-center gap-2">
+                    <!-- Language Switcher -->
+                    <div class="dropdown">
+                        <button class="btn btn-outline-secondary btn-sm dropdown-toggle d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="<?= esc(lang('Auth.interfaceLanguage'), 'attr') ?>">
+                            <i class="bi bi-globe2" aria-hidden="true"></i>
+                            <span><?= esc((string) $localeMap[$activeLocale]['label']) ?></span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                            <?php foreach ($localeMap as $localeCode => $localeMeta): ?>
+                                <li>
+                                    <a class="dropdown-item <?= $activeLocale === $localeCode ? 'active' : '' ?>" href="<?= esc(base_url('locale/set/' . $localeCode . '?return=' . rawurlencode($returnUrl)), 'attr') ?>">
+                                        <?= esc((string) $localeMeta['label']) ?> &middot; <?= esc((string) $localeMeta['name']) ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+
+                    <!-- Theme Toggle -->
+                    <button type="button" class="btn btn-outline-secondary btn-sm public-icon-btn" id="themeToggleBtn" aria-label="<?= esc(lang('App.themeDark'), 'attr') ?>" aria-pressed="false">
+                        <i class="bi bi-moon-stars" id="themeToggleIcon" aria-hidden="true"></i>
+                        <span class="visually-hidden" id="themeToggleLabel"><?= esc(lang('App.themeDark')) ?></span>
+                    </button>
+
+                    <!-- Auth / Registration Actions -->
+                    <?php if (setting('Auth.allowRegistration')): ?>
+                        <a href="<?= esc(site_url('register'), 'attr') ?>" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center">
+                            <?= esc(lang('Home.connectParish')) ?>
                         </a>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
+                    <?php endif; ?>
+                    <a href="<?= esc(base_url('login'), 'attr') ?>" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center">
+                        <?= esc(lang('Home.signIn')) ?>
+                    </a>
+                </div>
+            </div>
         </div>
     </header>
-    <main role="main" class="container">
-        <?= $this->renderSection('main') ?>
+
+    <main role="main" class="flex-grow-1 d-flex flex-column">
+        <div class="container flex-grow-1 d-flex flex-column">
+            <?= $this->renderSection('main') ?>
+        </div>
     </main>
+
+    <footer class="public-footer flex-shrink-0 border-top py-3 mt-auto">
+        <div class="container">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small text-body-secondary">
+                <span>&copy; <?= date('Y') ?> ekklesiaONLINE. <?= esc(lang('Home.footerRights')) ?></span>
+                <?php
+                ob_start();
+                $hideLegalSection = $this->renderSection('hideLegalLinks');
+                $hideLegalLinks   = trim(ob_get_clean() . (string) $hideLegalSection) !== '';
+                ?>
+                <?php if (! $hideLegalLinks): ?>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <a href="<?= esc(base_url('privacy-policy'), 'attr') ?>" class="public-footer-link text-body-secondary text-decoration-none"><?= esc(lang('Legal.privacyTitle')) ?></a>
+                    <a href="<?= esc(base_url('terms-of-service'), 'attr') ?>" class="public-footer-link text-body-secondary text-decoration-none"><?= esc(lang('Legal.termsTitle')) ?></a>
+                </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </footer>
 
     <?= $this->renderSection('pageScripts') ?>
 
@@ -194,30 +417,87 @@ $returnUrl = current_url() . ((string) service('request')->getServer('QUERY_STRI
         (function () {
             var storageKey = 'ekklesiaONLINE-theme';
             var root = document.documentElement;
+            var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+            var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
             var toggleBtn = document.getElementById('themeToggleBtn');
             var toggleIcon = document.getElementById('themeToggleIcon');
             var toggleLabel = document.getElementById('themeToggleLabel');
+            var lightLabel = <?= json_encode((string) lang('App.themeLight'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            var darkLabel = <?= json_encode((string) lang('App.themeDark'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
-            function currentTheme() {
-                return root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
+            function systemTheme() {
+                return mediaQuery && mediaQuery.matches ? 'dark' : 'light';
             }
 
-            function applyTheme(theme) {
-                root.setAttribute('data-bs-theme', theme);
-                toggleIcon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
-                toggleLabel.textContent = theme === 'dark' ? '<?= esc(lang('App.themeLight'), 'js') ?>' : '<?= esc(lang('App.themeDark'), 'js') ?>';
-                toggleBtn.setAttribute('aria-label', toggleLabel.textContent);
-                toggleBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
-
+            function readStoredTheme() {
                 try {
-                    localStorage.setItem(storageKey, theme);
+                    var value = localStorage.getItem(storageKey);
+                    return value === 'dark' || value === 'light' ? value : null;
                 } catch (error) {
+                    return null;
                 }
             }
 
-            applyTheme(currentTheme());
-            toggleBtn.addEventListener('click', function () {
-                applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+            function renderTheme(theme, storedValue) {
+                root.setAttribute('data-bs-theme', theme);
+                if (colorSchemeMeta) {
+                    colorSchemeMeta.content = storedValue === 'dark' || storedValue === 'light' ? storedValue : 'light dark';
+                }
+                if (toggleIcon) {
+                    toggleIcon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
+                }
+                var label = theme === 'dark' ? lightLabel : darkLabel;
+                if (toggleLabel) {
+                    toggleLabel.textContent = label;
+                }
+                if (toggleBtn) {
+                    toggleBtn.setAttribute('aria-label', label);
+                    toggleBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+                }
+            }
+
+            function syncFromState() {
+                var stored = readStoredTheme();
+                renderTheme(stored || systemTheme(), stored);
+            }
+
+            syncFromState();
+
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', function () {
+                    var current = root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
+                    var target = current === 'dark' ? 'light' : 'dark';
+                    var nextStored = null;
+
+                    if (target === systemTheme()) {
+                        try {
+                            localStorage.removeItem(storageKey);
+                        } catch (error) {
+                        }
+                    } else {
+                        nextStored = target;
+                        try {
+                            localStorage.setItem(storageKey, target);
+                        } catch (error) {
+                        }
+                    }
+
+                    renderTheme(target, nextStored);
+                });
+            }
+
+            if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
+                mediaQuery.addEventListener('change', function () {
+                    if (readStoredTheme() === null) {
+                        renderTheme(systemTheme(), null);
+                    }
+                });
+            }
+
+            window.addEventListener('storage', function (event) {
+                if (event.key === storageKey || event.key === null) {
+                    syncFromState();
+                }
             });
         }());
     </script>

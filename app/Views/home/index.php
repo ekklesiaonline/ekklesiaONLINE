@@ -84,6 +84,7 @@ $pillars = [
         }());
     </script>
     <title><?= esc(lang('Home.title')) ?></title>
+    <link rel="icon" type="image/png" href="<?= esc(base_url('assets/images/brand/eo-mark-dark.png'), 'attr') ?>">
 
     <!-- Bootstrap 5.3 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
@@ -180,8 +181,29 @@ $pillars = [
         .public-brand-mark {
             width: 2rem;
             height: 2rem;
-            background: var(--app-sidebar-bg);
-            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .public-brand-logo {
+            width: 2rem;
+            height: 2rem;
+            display: block;
+            object-fit: contain;
+        }
+
+        .public-brand-logo-dark-mode {
+            display: none;
+        }
+
+        [data-bs-theme="dark"] .public-brand-logo-light-mode {
+            display: none;
+        }
+
+        [data-bs-theme="dark"] .public-brand-logo-dark-mode {
+            display: block;
         }
 
         .public-icon-btn {
@@ -277,8 +299,9 @@ $pillars = [
             <div class="container">
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <a href="<?= esc(base_url(), 'attr') ?>" class="d-inline-flex align-items-center gap-2 text-decoration-none text-body fw-semibold">
-                        <span class="public-brand-mark rounded d-inline-flex align-items-center justify-content-center">
-                            <i class="bi bi-building" aria-hidden="true"></i>
+                        <span class="public-brand-mark">
+                            <img src="<?= esc(base_url('assets/images/brand/eo-mark-dark.png'), 'attr') ?>" alt="" width="32" height="32" class="public-brand-logo public-brand-logo-light-mode">
+                            <img src="<?= esc(base_url('assets/images/brand/eo-mark-light.png'), 'attr') ?>" alt="" width="32" height="32" class="public-brand-logo public-brand-logo-dark-mode">
                         </span>
                         <span class="fs-5 tracking-tight">ekklesiaONLINE</span>
                     </a>

@@ -49,6 +49,9 @@ final class PublicHomeViewTest extends CIUnitTestCase
         $this->assertNotFalse($bodyStart);
         $bodyHtml = substr($html, $bodyStart);
 
+        $this->assertStringContainsString('assets/images/brand/eo-mark-dark.png', $decodedHtml);
+        $this->assertStringContainsString('assets/images/brand/eo-mark-light.png', $decodedHtml);
+        $this->assertStringNotContainsString('bi-building', $bodyHtml);
         $this->assertMatchesRegularExpression('/\.public-header\s*\{[^}]*z-index\s*:\s*\d+/s', $source);
         $this->assertStringNotContainsString('class="public-hero', $bodyHtml);
         $this->assertStringContainsString('id="capabilities"', $bodyHtml);

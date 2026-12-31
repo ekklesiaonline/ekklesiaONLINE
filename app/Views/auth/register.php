@@ -88,12 +88,27 @@ $selectedDiocese = is_array($selectedParish) ? $formatDioceseLabel((string) ($se
 $selectedProvince = is_array($selectedParish) ? $formatProvinceLabel((string) ($selectedParish['province_name'] ?? ''), (string) lang('Auth.parishProvincePrefix')) : '';
 $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ueid'] ?? '') : '';
 ?>
-<div class="container d-flex justify-content-center p-5">
-    <div class="card col-12 col-md-6 shadow-sm">
-        <div class="card-body p-4">
-            <h4 class="mb-1"><?= esc(lang('Auth.registerHeading')) ?></h4>
-            <p class="text-body-secondary small mb-4"><?= esc(lang('Auth.registerSubheading')) ?></p>
+<div class="py-4 my-auto w-100 d-flex justify-content-center">
+    <article class="card auth-card-public auth-register-card w-100 mb-0">
+        <!-- Signature Slate Brand Bar -->
+        <div class="auth-brand-bar px-4 py-3 d-flex align-items-start justify-content-between gap-2">
+            <div>
+                <h1 class="h5 fw-semibold mb-1 text-white"><?= esc(lang('Auth.registerHeading')) ?></h1>
+                <p class="small auth-brand-bar-subtitle mb-0"><?= esc(lang('Auth.registerSubheading')) ?></p>
+            </div>
+            <span class="badge rounded-pill border border-light text-white fw-normal flex-shrink-0"><?= esc(lang('Auth.registerBadge')) ?></span>
+        </div>
 
+        <!-- Compact Inline 3-Step Onboarding Strip -->
+        <div class="auth-step-strip px-4 py-2 border-bottom d-flex flex-wrap align-items-center justify-content-center gap-2 small">
+            <span class="badge border border-primary text-primary fw-normal"><?= esc(lang('Auth.registerStep1')) ?></span>
+            <i class="bi bi-arrow-right text-body-secondary" aria-hidden="true"></i>
+            <span class="text-body-secondary"><?= esc(lang('Auth.registerStep2')) ?></span>
+            <i class="bi bi-arrow-right text-body-secondary" aria-hidden="true"></i>
+            <span class="text-body-secondary"><?= esc(lang('Auth.registerStep3')) ?></span>
+        </div>
+
+        <div class="card-body p-4">
             <?php if (session('error') !== null): ?>
                 <div class="alert alert-danger" role="alert"><?= esc((string) session('error')) ?></div>
             <?php elseif ($sessionErrors !== null): ?>
@@ -108,9 +123,9 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 </div>
             <?php endif; ?>
 
-            <div class="alert alert-info py-2 px-3 small mb-3" role="note">
-                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-                <?= esc(lang('Auth.registerClergyNotice')) ?>
+            <div class="auth-info-callout rounded px-3 py-2 small mb-3 d-flex align-items-start gap-2" role="note">
+                <i class="bi bi-info-circle text-info-emphasis mt-1 flex-shrink-0" aria-hidden="true"></i>
+                <span><?= esc(lang('Auth.registerClergyNotice')) ?></span>
             </div>
 
             <form action="<?= esc(url_to('register'), 'attr') ?>" method="post" id="selfRegisterForm">
@@ -120,7 +135,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                 <input type="hidden" id="registerParish" name="parish_id" value="<?= esc($selectedId, 'attr') ?>">
 
                 <div class="mb-3">
-                    <div id="selectedParishCard" class="card border-primary-subtle bg-body-tertiary<?= $selectedId !== '' ? '' : ' d-none' ?>">
+                    <div id="selectedParishCard" class="card border-primary-subtle bg-body-tertiary shadow-none<?= $selectedId !== '' ? '' : ' d-none' ?>">
                         <div class="card-body p-3">
                             <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
                                 <span class="small text-body-secondary"><?= esc(lang('Auth.parishSelectedLabel')) ?></span>
@@ -154,7 +169,7 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     <div id="parishSearchArea" class="<?= $selectedId !== '' ? 'd-none' : '' ?>">
                         <?php if (count($dioceses) > 1): ?>
                             <div class="mb-2" id="diocesePicker">
-                                <div id="selectedDioceseCard" class="card border-primary-subtle bg-body-tertiary mb-2 d-none">
+                                <div id="selectedDioceseCard" class="card border-primary-subtle bg-body-tertiary shadow-none mb-2 d-none">
                                     <div class="card-body p-3">
                                         <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
                                             <span class="small text-body-secondary"><?= esc(lang('Auth.dioceseSelectedLabel')) ?></span>
@@ -227,34 +242,42 @@ $selectedUeid = is_array($selectedParish) ? (string) ($selectedParish['parish_ue
                     <label for="registerEmail"><?= esc(lang('Auth.email')) ?></label>
                 </div>
 
-                <div class="input-group mb-3">
-                    <div class="form-floating">
-                        <input type="password" class="form-control" id="registerPassword" name="password" autocomplete="new-password" placeholder="<?= esc(lang('Auth.password'), 'attr') ?>" required>
-                        <label for="registerPassword"><?= esc(lang('Auth.password')) ?></label>
+                <div class="row g-3 mb-3">
+                    <div class="col-12 col-sm-6">
+                        <div class="input-group">
+                            <div class="form-floating">
+                                <input type="password" class="form-control" id="registerPassword" name="password" autocomplete="new-password" placeholder="<?= esc(lang('Auth.password'), 'attr') ?>" required>
+                                <label for="registerPassword"><?= esc(lang('Auth.password')) ?></label>
+                            </div>
+                            <button type="button" class="btn btn-outline-secondary password-toggle-btn" data-target="registerPassword" aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>" aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary password-toggle-btn" data-target="registerPassword" aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>" aria-pressed="false">
-                        <i class="bi bi-eye" aria-hidden="true"></i>
-                    </button>
-                </div>
 
-                <div class="input-group mb-4">
-                    <div class="form-floating">
-                        <input type="password" class="form-control" id="registerPasswordConfirm" name="password_confirm" autocomplete="new-password" placeholder="<?= esc(lang('Auth.passwordConfirm'), 'attr') ?>" required>
-                        <label for="registerPasswordConfirm"><?= esc(lang('Auth.passwordConfirm')) ?></label>
+                    <div class="col-12 col-sm-6">
+                        <div class="input-group">
+                            <div class="form-floating">
+                                <input type="password" class="form-control" id="registerPasswordConfirm" name="password_confirm" autocomplete="new-password" placeholder="<?= esc(lang('Auth.passwordConfirm'), 'attr') ?>" required>
+                                <label for="registerPasswordConfirm"><?= esc(lang('Auth.passwordConfirm')) ?></label>
+                            </div>
+                            <button type="button" class="btn btn-outline-secondary password-toggle-btn" data-target="registerPasswordConfirm" aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>" aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary password-toggle-btn" data-target="registerPasswordConfirm" aria-label="<?= esc(lang('Auth.showPassword'), 'attr') ?>" aria-pressed="false">
-                        <i class="bi bi-eye" aria-hidden="true"></i>
-                    </button>
                 </div>
 
                 <div class="d-grid">
-                    <button type="submit" class="btn btn-primary"><?= esc(lang('Auth.registerButton')) ?></button>
+                    <button type="submit" class="btn btn-outline-primary"><?= esc(lang('Auth.registerButton')) ?></button>
                 </div>
-
-                <p class="text-center mt-3 mb-0"><?= esc(lang('Auth.haveAccount')) ?> <a href="<?= esc(url_to('login'), 'attr') ?>"><?= esc(lang('Auth.login')) ?></a></p>
             </form>
         </div>
-    </div>
+
+        <div class="auth-card-footer px-4 py-3 border-top text-center small text-body-secondary">
+            <?= esc(lang('Auth.haveAccount')) ?> <a href="<?= esc(url_to('login'), 'attr') ?>" class="link-primary fw-medium"><?= esc(lang('Auth.login')) ?></a>
+        </div>
+    </article>
 </div>
 <?= $this->endSection() ?>
 
