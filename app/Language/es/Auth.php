@@ -195,4 +195,7 @@ return [
     'registerStep1'          => '1. Parroquia y Cuenta',
     'registerStep2'          => '2. Confirmar Correo',
     'registerStep3'          => '3. Revisión Parroquial',
+    'magicLinkBadge'         => 'Enlace',
+    'magicLinkSubheading'    => 'Ingresa tu correo electrónico y te enviaremos un enlace de acceso de un solo uso.',
+    'magicLinkSendButton'    => 'Enviar enlace de acceso',
 ];

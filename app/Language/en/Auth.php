@@ -217,4 +217,7 @@ return [
     'registerStep1'          => '1. Parish & Account',
     'registerStep2'          => '2. Confirm Email',
     'registerStep3'          => '3. Parish Review',
+    'magicLinkBadge'         => 'Login Link',
+    'magicLinkSubheading'    => "Enter your email address and we'll send you a one-time sign-in link.",
+    'magicLinkSendButton'    => 'Send login link',
 ];
