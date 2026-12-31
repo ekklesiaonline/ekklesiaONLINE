@@ -265,7 +265,7 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
 
                     <!-- Auth / Registration Actions -->
                     <?php if (setting('Auth.allowRegistration')): ?>
-                        <a href="<?= esc(base_url('register'), 'attr') ?>" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center">
+                        <a href="<?= esc(site_url('register'), 'attr') ?>" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center">
                             <?= esc(lang('Home.connectParish')) ?>
                         </a>
                     <?php endif; ?>
