@@ -163,13 +163,6 @@ $pillars = [
             min-height: 0;
         }
 
-        @media (min-width: 992px) and (min-height: 760px) {
-            .public-viewport-shell {
-                height: 100vh;
-                height: 100dvh;
-                overflow: hidden;
-            }
-        }
 
         .public-header {
             position: relative;
