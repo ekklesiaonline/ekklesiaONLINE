@@ -279,7 +279,7 @@ final class ParishDashboardDataServiceTest extends CIUnitTestCase
         $this->assertSame('Roberto', $filteredCalls[1]['first_name']);
     }
 
-    public function testParishDashboardViewRendersRefinedVariantAOrderAndBootstrapCompliance(): void
+    public function testParishDashboardViewRendersVariantBCompactHybridAndBootstrapCompliance(): void
     {
         helper('auth');
         Services::reset(true);
@@ -367,42 +367,132 @@ final class ParishDashboardDataServiceTest extends CIUnitTestCase
             'sunday_attendance_has_data'           => true,
         ]);
 
-        // Verify refined Variant A order: 6 KPI tiles -> Worship + Services -> 3 bottom sections
-        $posKpis     = strpos($html, '412');
-        $posWorship  = strpos($html, 'id="parishAttendanceChart"');
-        $posServices = strpos($html, 'Christmas Eve Holy Eucharist II');
-        $posRegs     = strpos($html, 'Mateo Valdez');
-        $posCalls    = strpos($html, 'Doris Almonte');
-        $posFollowup = strpos($html, 'id="followupStatsSection"');
-
-        $this->assertNotFalse($posKpis);
-        $this->assertNotFalse($posWorship);
-        $this->assertNotFalse($posServices);
-        $this->assertNotFalse($posRegs);
-        $this->assertNotFalse($posCalls);
-        $this->assertNotFalse($posFollowup);
-
-        $this->assertLessThan($posWorship, $posKpis);
-        $this->assertLessThan($posServices, $posWorship);
-        $this->assertLessThan($posRegs, $posServices);
-        $this->assertLessThan($posCalls, $posRegs);
-        $this->assertLessThan($posFollowup, $posCalls);
-
         // Verify Bootstrap 5 + views.md + dark/light theme compliance on the dashboard content
-        $contentStart = strpos($html, '<!-- Top 6 Congregation KPI Tiles -->');
+        $contentStart = strpos($html, '<!-- Paired Stewardship KPI Cards -->');
         $contentEnd   = strpos($html, '<!-- Bootstrap 5 JS Bundle -->');
         $this->assertNotFalse($contentStart);
         $this->assertNotFalse($contentEnd);
         $dashboardContent = substr($html, $contentStart, $contentEnd - $contentStart);
 
+        // Verify Variant B Compact (Hybrid) order inside dashboard content:
+        // 4 paired KPI cards -> Worship + Services (7/5) -> Pastoral Follow-Up + Today's Triage (7/5)
+        $posKpis       = strpos($dashboardContent, '412');
+        $posFamilies   = strpos($dashboardContent, '148');
+        $posMembers    = strpos($dashboardContent, '286');
+        $posStanding   = strpos($dashboardContent, '214');
+        $posKpiCalls   = strpos($dashboardContent, 'id="kpiCallTasksToday"');
+        $posKpiPending = strpos($dashboardContent, 'id="kpiPendingFollowups"');
+        $posWorship    = strpos($dashboardContent, 'id="parishAttendanceChart"');
+        $posServices   = strpos($dashboardContent, 'Christmas Eve Holy Eucharist II');
+        $posFollowup   = strpos($dashboardContent, 'id="followupStatsSection"');
+        $posFailedCnt  = strpos($dashboardContent, 'id="fusFailedMsgsCount"');
+        $posTriage     = strpos($dashboardContent, 'id="todaysTriageCard"');
+        $posRegs       = strpos($dashboardContent, 'Mateo Valdez');
+        $posCalls      = strpos($dashboardContent, 'Doris Almonte');
+
+        foreach ([$posKpis, $posFamilies, $posMembers, $posStanding, $posKpiCalls, $posKpiPending, $posWorship, $posServices, $posFollowup, $posFailedCnt, $posTriage, $posRegs, $posCalls] as $pos) {
+            $this->assertNotFalse($pos);
+        }
+
+        $this->assertLessThan($posFamilies, $posKpis);
+        $this->assertLessThan($posMembers, $posFamilies);
+        $this->assertLessThan($posStanding, $posMembers);
+        $this->assertLessThan($posKpiCalls, $posStanding);
+        $this->assertLessThan($posKpiPending, $posKpiCalls);
+        $this->assertLessThan($posWorship, $posKpiPending);
+        $this->assertLessThan($posServices, $posWorship);
+        $this->assertLessThan($posFollowup, $posServices);
+        $this->assertLessThan($posTriage, $posFollowup);
+        $this->assertLessThan($posRegs, $posTriage);
+        $this->assertLessThan($posCalls, $posRegs);
+
+        // Triage tabs present
+        $this->assertStringContainsString('data-triage-tab="all"', $dashboardContent);
+        $this->assertStringContainsString('data-triage-tab="registrations"', $dashboardContent);
+        $this->assertStringContainsString('data-triage-tab="calls"', $dashboardContent);
+
         $this->assertStringNotContainsString('style="', $dashboardContent);
+        $this->assertStringNotContainsString('onclick=', $dashboardContent);
         $this->assertStringNotContainsString('table-light', $dashboardContent);
         $this->assertStringNotContainsString('table-dark', $dashboardContent);
         $this->assertStringNotContainsString('bg-white', $dashboardContent);
         $this->assertStringNotContainsString('alert-light', $dashboardContent);
         $this->assertStringNotContainsString('badge bg-', $dashboardContent);
         $this->assertStringContainsString('followup-workflow/tasks?status=pending&type=call', $dashboardContent);
+        $this->assertStringContainsString('visitors?followup_stage=pending', $dashboardContent);
         $this->assertStringContainsString('id="newVisitorsPerWeekChart"', $html);
+
+        Services::reset(true);
+    }
+
+    public function testParishDashboardViewHidesPermissionGatedHybridSectionsWhenUnauthorized(): void
+    {
+        helper('auth');
+        Services::reset(true);
+
+        $user = new class extends User {
+            public function can(string ...$permissions): bool
+            {
+                return false;
+            }
+        };
+        $user->id       = 2;
+        $user->username = 'limitedviewer';
+
+        $auth = new class ($user) extends Auth {
+            public function __construct(private User $mockUser)
+            {
+                parent::__construct(config('Auth'));
+            }
+
+            public function loggedIn(): bool
+            {
+                return true;
+            }
+
+            public function user(): ?User
+            {
+                return $this->mockUser;
+            }
+
+            public function id(): ?int
+            {
+                return (int) $this->mockUser->id;
+            }
+        };
+        Services::injectMock('auth', $auth);
+
+        $html = view('Parish\Views\Dashboard\index', [
+            'title'                             => 'Parish Dashboard',
+            'page_title'                        => 'Parish Dashboard',
+            'total_people'                      => 412,
+            'total_members'                     => 286,
+            'good_standing_members'             => 214,
+            'leadership_members'                => 18,
+            'total_families'                    => 148,
+            'birthdays_this_week'               => 7,
+            'events_this_month'                 => 9,
+            'can_moderate_registrations'        => false,
+            'pending_registrations_count'       => 0,
+            'pending_registrations'             => [],
+            'can_view_followup'                 => false,
+            'pending_call_tasks_today_count'    => 0,
+            'pending_call_tasks_today'          => [],
+            'recent_services'                   => [],
+            'sunday_attendance_labels'          => [],
+            'sunday_attendance_averages'        => [],
+            'communion_attendance_averages'     => [],
+            'sunday_attendance_has_data'        => false,
+        ]);
+
+        $this->assertStringContainsString('412', $html);
+        $this->assertStringContainsString('148', $html);
+        $this->assertStringContainsString('286', $html);
+        $this->assertStringContainsString('214', $html);
+        $this->assertStringContainsString('id="parishAttendanceChart"', $html);
+        $this->assertStringNotContainsString('id="kpiCallTasksToday"', $html);
+        $this->assertStringNotContainsString('id="followupStatsSection"', $html);
+        $this->assertStringNotContainsString('id="todaysTriageCard"', $html);
 
         Services::reset(true);
     }
