@@ -258,9 +258,11 @@ $returnUrl   = current_url() . ($queryString !== '' ? ('?' . $queryString) : '')
                     </button>
 
                     <!-- Auth / Registration Actions -->
-                    <a href="<?= esc(base_url('register'), 'attr') ?>" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center">
-                        <?= esc(lang('Home.connectParish')) ?>
-                    </a>
+                    <?php if (setting('Auth.allowRegistration')): ?>
+                        <a href="<?= esc(url_to('register'), 'attr') ?>" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center">
+                            <?= esc(lang('Home.connectParish')) ?>
+                        </a>
+                    <?php endif; ?>
                     <a href="<?= esc(base_url('login'), 'attr') ?>" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center">
                         <?= esc(lang('Home.signIn')) ?>
                     </a>
