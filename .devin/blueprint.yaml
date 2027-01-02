@@ -42,9 +42,8 @@ initialize:
       sudo ln -sf "$HOME/.local/bin/uvx" /usr/local/bin/uvx
       aws --version
       uv --version
-# Install project dependencies (runs during builds, surfaced to agent at session start).
+# Install project dependencies; repo-level maintenance runs from the repository root.
 maintenance: |
-  cd ~/repos/ekklesiaONLINE
   composer install --no-interaction --no-progress
 knowledge:
   - name: test
