@@ -39,6 +39,8 @@ final class AgentRuleMirrorTest extends CIUnitTestCase
     public function testSkillsUseTheCanonicalAgentsDirectory(): void
     {
         $this->assertDirectoryExists(ROOTPATH . '.agents/skills');
+        // Intentional negative-path guard: this is the only tracked mention of the
+        // removed mirror path; runtime and documentation references were updated.
         $this->assertFalse(
             is_dir(ROOTPATH . '.devin/skills'),
             '.devin/skills must not be recreated; .agents/skills is the canonical location.'
