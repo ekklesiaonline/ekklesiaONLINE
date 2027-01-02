@@ -68,7 +68,7 @@ When explaining a feature, report the module, route, controller, service, model,
 
 - `README.md`
 - `AGENTS.md`
-- `.agents/rules/codeigniter-shield.md` (or `.devin/rules/codeigniter.md`)
+- `.agents/rules/codeigniter-shield.md` (or `.devin/rules/codeigniter-shield.md`)
 - `.agents/rules/membership-domain.md`, `.agents/rules/sacraments.md`, `.agents/rules/hierarchy-authz.md`, `.agents/rules/parish-finance.md` (or the `.devin/rules/` twins)
 - `docs/DOCUMENTATION_CANONICAL.md`
 - `docs/MODULARIZATION_CUTOVER_EXECUTION_PLAN.md`

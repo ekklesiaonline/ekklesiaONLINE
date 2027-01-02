@@ -51,9 +51,9 @@ Use `RegistrationApprovalService` for registration approve/dismiss/ban/delete op
 ## References
 
 - `.agents/rules/membership-domain.md` and `.agents/rules/hierarchy-authz.md` (or the `.devin/rules/` twins)
-- `.agents/skills/debug-no-parish/SKILL.md` (or `.devin/skills/debug-no-parish/SKILL.md`)
-- `.agents/skills/debug-person-not-found/SKILL.md` (or `.devin/skills/debug-person-not-found/SKILL.md`)
-- `.agents/skills/sacrament-sync/SKILL.md` (or `.devin/skills/sacrament-sync/SKILL.md`)
+- `.agents/skills/debug-no-parish/SKILL.md`
+- `.agents/skills/debug-person-not-found/SKILL.md`
+- `.agents/skills/sacrament-sync/SKILL.md`
 - `docs/VISITOR_LIFECYCLE.md`
 - `docs/PROFILE_PICTURE_SECURITY_AND_DELIVERY.md`
 - `build/verify_alignment.php`

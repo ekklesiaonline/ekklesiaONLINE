@@ -11,7 +11,8 @@ use Config\Services;
 
 /**
  * Regression coverage for in-place logo & banner previews in Diocese/Views/Parishes/edit.php
- * and mirrored rule/skill documentation between .agents/ and .devin/.
+ * and mirrored rule documentation between .agents/rules and .devin/rules, plus the
+ * canonical image-upload-preview skill under .agents/skills.
  *
  * @internal
  */
@@ -143,7 +144,7 @@ final class ParishEditImagePreviewUiTest extends CIUnitTestCase
         }
     }
 
-    public function testImageUploadRuleAndSkillAreMirroredBetweenAgentsAndDevin(): void
+    public function testImageUploadRuleIsMirroredAndSkillIsCanonical(): void
     {
         $agentsRule = file_get_contents(ROOTPATH . '.agents/rules/views.md');
         $devinRule = file_get_contents(ROOTPATH . '.devin/rules/views.md');
@@ -152,9 +153,7 @@ final class ParishEditImagePreviewUiTest extends CIUnitTestCase
         $this->assertStringContainsString('## Image Upload & In-Place Preview', $agentsRule);
 
         $agentsSkill = file_get_contents(ROOTPATH . '.agents/skills/image-upload-preview/SKILL.md');
-        $devinSkill = file_get_contents(ROOTPATH . '.devin/skills/image-upload-preview/SKILL.md');
         $this->assertNotFalse($agentsSkill);
-        $this->assertSame($agentsSkill, $devinSkill);
         $this->assertStringContainsString('name: image-upload-preview', $agentsSkill);
     }
 

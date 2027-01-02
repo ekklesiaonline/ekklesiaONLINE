@@ -1031,9 +1031,8 @@ final class DeploymentEnvironmentContractTest extends CIUnitTestCase
             );
         }
 
-        $releaseGate = (string) file_get_contents(ROOTPATH . '.devin/skills/deployment-release-gate/SKILL.md');
-        $agentsReleaseGate = (string) file_get_contents(ROOTPATH . '.agents/skills/deployment-release-gate/SKILL.md');
-        $this->assertSame($releaseGate, $agentsReleaseGate);
+        $releaseGate = (string) file_get_contents(ROOTPATH . '.agents/skills/deployment-release-gate/SKILL.md');
+        $this->assertNotSame('', $releaseGate);
         $this->assertStringContainsString('Documented SQLite skips are allowed only when they still match the current `docs/DEPLOYMENT_RUNBOOK.md` classifications', $releaseGate);
         $this->assertStringNotContainsString('The eighteen documented SQLite skips', $releaseGate);
         $this->assertStringNotContainsString('The twenty documented SQLite skips', $releaseGate);
