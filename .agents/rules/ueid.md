@@ -42,5 +42,5 @@ trigger: always_on
 ## References
 
 - Canonical documentation: `docs/UEID_REFERENCE.md`
-- Skill runbooks: `.agents/skills/ueid/SKILL.md` (or `.devin/skills/ueid/SKILL.md`)
+- Skill runbook: `.agents/skills/ueid/SKILL.md`
 - Sync command & tests: `app/Commands/SyncUeidDirectory.php`, `tests/database/UeidDirectorySyncTest.php`

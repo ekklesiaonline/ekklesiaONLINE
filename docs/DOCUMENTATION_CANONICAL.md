@@ -140,7 +140,7 @@ The following were removed because they were superseded, iterative pass artifact
 - `docs/plan-actualStatusReport20260728.prompt.md`
 - `docs/plan-pendingProfileLifecycle.prompt.md`
 - `docs/plan_for_Bug_Fixes_for_Onboarding_Visitor_Conversion_and_Role_Scoping.md`
-- `MEMBERPORTAL_SECURITY_AUDIT.md` (invariants live in `.devin/skills/member-portal-security/SKILL.md` and `docs/SYSTEM_ADMINS_PAGE_WORKFLOW_2026-07-14.md`)
+- `MEMBERPORTAL_SECURITY_AUDIT.md` (invariants live in `.agents/skills/member-portal-security/SKILL.md` and `docs/SYSTEM_ADMINS_PAGE_WORKFLOW_2026-07-14.md`)
 
 ## Rule for Future Docs
 
