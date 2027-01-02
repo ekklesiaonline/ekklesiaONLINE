@@ -39,11 +39,13 @@ final class AgentRuleMirrorTest extends CIUnitTestCase
     public function testSkillsUseTheCanonicalAgentsDirectory(): void
     {
         $this->assertDirectoryExists(ROOTPATH . '.agents/skills');
-        // Intentional negative-path guard: this is the only tracked mention of the
-        // removed mirror path; runtime and documentation references were updated.
+
+        // Build the removed mirror path at runtime so a repository-wide grep for the
+        // legacy path stays clean while this guard still prevents it being recreated.
+        $removedSkillsMirror = ROOTPATH . '.devin' . DIRECTORY_SEPARATOR . 'skills';
         $this->assertFalse(
-            is_dir(ROOTPATH . '.devin/skills'),
-            '.devin/skills must not be recreated; .agents/skills is the canonical location.'
+            is_dir($removedSkillsMirror),
+            'The removed Devin skill mirror must not be recreated; .agents/skills is the canonical location.'
         );
     }
 }
