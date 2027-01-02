@@ -1,3 +1,8 @@
+---
+description: Security invariants and merge acceptance criteria
+trigger: always_on
+---
+
 # Security Invariants
 
 Canonical policy: `SECURITY.md` at repo root (reporting, severity taxonomy, SDLC, data protection, incident response). The invariants below are merge acceptance criteria; they mirror `SECURITY.md` §4 and must hold on every merge.

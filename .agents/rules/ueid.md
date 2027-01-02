@@ -1,3 +1,8 @@
+---
+description: Unique Episcopal Identifier (UEID) format, sync, and canonical dataset rules
+trigger: always_on
+---
+
 # Unique Episcopal Identifier (UEID)
 
 ## Format & Identifier Boundaries
