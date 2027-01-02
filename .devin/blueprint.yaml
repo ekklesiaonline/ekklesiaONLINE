@@ -19,10 +19,11 @@ initialize:
       ./configure --prefix=/usr/local --with-config-file-path=/usr/local/etc/php --enable-intl --enable-mbstring --with-curl --with-openssl --with-zlib --enable-gd --with-jpeg --with-freetype --with-zip --with-sqlite3 --with-pdo-sqlite --with-mysqli --enable-bcmath --with-sodium --enable-sockets --enable-exif --disable-cgi --disable-phpdbg
       make -j"$(nproc)" && sudo make install
       sudo mkdir -p /usr/local/etc/php && sudo cp -n php.ini-development /usr/local/etc/php/php.ini
-  - name: Composer (official phar)
+  - name: Composer 2.10.2 (pinned and checksum-verified)
     run: |
       cd ~/phpdl
-      curl -fsSL -o composer.phar https://getcomposer.org/download/latest-stable/composer.phar
+      curl -fsSL -o composer.phar https://getcomposer.org/download/2.10.2/composer.phar
+      echo '5ee7125f8a30a34d246cefdc0bc85b8a783b28f2aec968994118512350d28027  composer.phar' | sha256sum -c -
       printf '#!/bin/sh\nexec /usr/local/bin/php %s/phpdl/composer.phar "$@"\n' "$HOME" | sudo tee /usr/local/bin/composer >/dev/null
       sudo chmod +x /usr/local/bin/composer
       composer --version
@@ -31,16 +32,21 @@ initialize:
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mysql-server-8.0
       sudo mkdir -p /etc/mysql/conf.d /etc/mysql/mysql.conf.d
       printf '[mysqld]\nsql_mode=ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\n' | sudo tee /etc/mysql/mysql.conf.d/99-strict.cnf >/dev/null
-  - name: AWS CLI v2 + uv for AWS Agent Toolkit
+  - name: AWS CLI v2
     run: |
       mkdir -p ~/awscli-install && cd ~/awscli-install
       curl -fsSL -o awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
       unzip -q -o awscliv2.zip
       sudo ./aws/install --update
-      curl -fsSL https://astral.sh/uv/install.sh | sh
-      sudo ln -sf "$HOME/.local/bin/uv" /usr/local/bin/uv
-      sudo ln -sf "$HOME/.local/bin/uvx" /usr/local/bin/uvx
       aws --version
+  - name: uv 0.14.0 (pinned and checksum-verified)
+    run: |
+      mkdir -p ~/uv-install && cd ~/uv-install
+      curl -fsSL -o uv-x86_64-unknown-linux-gnu.tar.gz https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz
+      echo '5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9  uv-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+      tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz
+      sudo install -m 0755 uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv
+      sudo install -m 0755 uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/uvx
       uv --version
 # Install project dependencies; repo-level maintenance runs from the repository root.
 maintenance: |
